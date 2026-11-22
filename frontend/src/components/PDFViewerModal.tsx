@@ -428,33 +428,10 @@ export default function PDFViewerModal({
         }
       }
 
-      const isDesktop = typeof window !== "undefined" && window.innerWidth >= 768;
-      const targetStreamUrl = resource.id
-        ? getAuthStreamUrl(resource.id, isAdminMode, false)
-        : (resource.fileUrl || "");
-
-      const isPdfLike =
-        Boolean(targetStreamUrl) &&
-        !drivePreviewUrl &&
-        !(resource.fileUrl && /\.(jpg|jpeg|png|webp)(\?|$)/i.test(resource.fileUrl));
-
-      // Senior Desktop Fast-Path:
-      // On desktop browsers (Chrome, Edge, Firefox, Safari), built-in hardware-accelerated PDF streaming
-      // handles range requests natively. We display the native document frame IMMEDIATELY (sub-200ms)
-      // while background workers fetch bytes for editing/rotation without freezing the screen!
-      if (isDesktop && isPdfLike && targetStreamUrl) {
-        setDetectedKind("pdf-embed");
-        setEmbedUrl(targetStreamUrl);
-        setDocLoading(false);
-      } else {
-        setDocLoading(true);
-      }
-
+      setDocLoading(true);
       setDocError(null);
       replaceBlobUrl(null);
-      if (!isDesktop || !isPdfLike) {
-        setEmbedUrl("");
-      }
+      setEmbedUrl("");
       setRawPdfBytes(null);
       setActivePdfBytes(null);
       setPdfPageCount(0);
@@ -462,6 +439,7 @@ export default function PDFViewerModal({
       setActiveImageBytes(null);
       setImageIsLandscape(false);
       setImageCssFallback(false);
+      setDetectedKind("pdf");
 
       try {
         let res: Response | null = null;
@@ -499,7 +477,7 @@ export default function PDFViewerModal({
         // 2. Fallback to backend streaming endpoint if direct CDN wasn't available or had CORS restrictions
         if (!res && resource.id) {
           const token = getToken();
-          const targetUrl = targetStreamUrl || getAuthStreamUrl(resource.id, isAdminMode, false);
+          const targetUrl = getAuthStreamUrl(resource.id, isAdminMode, false);
           const headers: HeadersInit = {};
           if (token && !targetUrl.includes("token=")) {
             headers.Authorization = `Bearer ${token}`;
@@ -553,9 +531,9 @@ export default function PDFViewerModal({
             setDocLoading(false);
             return;
           }
-          if (targetStreamUrl && !cancelled) {
+          if (resource.fileUrl && !cancelled) {
             setDetectedKind("pdf-embed");
-            setEmbedUrl(targetStreamUrl);
+            setEmbedUrl(resolveSafeEmbedUrl(resource.fileUrl, resource.id, isAdminMode));
             setDocError(null);
             setDocLoading(false);
             return;
@@ -667,10 +645,7 @@ export default function PDFViewerModal({
             timestamp: Date.now(),
           });
 
-          // Only switch to canvas renderer directly on mobile (< 768px)
-          if (!isDesktop) {
-            setDetectedKind("pdf");
-          }
+          setDetectedKind("pdf");
           setDocLoading(false);
 
           // Lightweight asynchronous inspection for page count and rotations
@@ -1334,30 +1309,6 @@ export default function PDFViewerModal({
                   <span>Full Page</span>
                 </button>
               </div>
-
-              {/* Desktop Engine Switcher: Native Fast Stream vs Canvas Mode */}
-              {detectedKind === "pdf-embed" && (rawPdfBytes || activePdfBytes || blobUrl) && (
-                <button
-                  type="button"
-                  onClick={() => setDetectedKind("pdf")}
-                  className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-blue-500 border border-slate-200 dark:border-slate-700 transition-all flex items-center gap-1 cursor-pointer shadow-xs"
-                  title="Switch to Interactive Canvas Reader (Page-by-page editing & rotation)"
-                >
-                  <Sparkles className="w-3 h-3 text-blue-500" />
-                  <span>Canvas View</span>
-                </button>
-              )}
-              {detectedKind === "pdf" && embedUrl && (
-                <button
-                  type="button"
-                  onClick={() => setDetectedKind("pdf-embed")}
-                  className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-blue-500 border border-slate-200 dark:border-slate-700 transition-all flex items-center gap-1 cursor-pointer shadow-xs"
-                  title="Switch to Native Fast Stream Reader"
-                >
-                  <FileText className="w-3 h-3 text-blue-500" />
-                  <span>Native Stream</span>
-                </button>
-              )}
 
               {detectedKind === "pdf" && (
                 <div className="flex items-center bg-white dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-xs">

@@ -21,7 +21,7 @@ interface PDFCanvasViewerProps {
 // Global cached PDF.js reference
 let pdfjsPromise: Promise<any> | null = null;
 
-async function getPdfJs() {
+export async function getPdfJs() {
   if (typeof window === "undefined") return null;
   if (!pdfjsPromise) {
     pdfjsPromise = (async () => {
@@ -38,6 +38,15 @@ async function getPdfJs() {
     })();
   }
   return pdfjsPromise;
+}
+
+// Background prewarm during browser idle time so PDF.js is instant on first open
+if (typeof window !== "undefined") {
+  if ("requestIdleCallback" in window) {
+    (window as any).requestIdleCallback(() => void getPdfJs());
+  } else {
+    setTimeout(() => void getPdfJs(), 1000);
+  }
 }
 
 export default function PDFCanvasViewer({
