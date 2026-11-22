@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import NotificationBell from "@/components/NotificationBell";
 import BrandLogo from "@/components/BrandLogo";
+import GlobalCampaignBanner from "@/components/GlobalCampaignBanner";
 
 export default function Navbar() {
   const pathname = usePathname() || "";
@@ -34,6 +35,7 @@ export default function Navbar() {
   const { theme, toggleTheme, isDark } = useTheme();
   const [userDropdownOpen, setUserDropdownOpen] = useState(false);
   const [notificationOpen, setNotificationOpen] = useState(false);
+  const [isBannerVisible, setIsBannerVisible] = useState(false);
   const userDropdownRef = useRef<HTMLDivElement>(null);
 
   const handlePrewarmAuth = useCallback(() => {
@@ -140,6 +142,7 @@ export default function Navbar() {
   return (
     <>
       <header className={`fixed top-0 left-0 right-0 ${userDropdownOpen || notificationOpen ? "z-50" : "z-40"} w-full border-b border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0b1120]/95 backdrop-blur-md transition-colors print:hidden`}>
+        <GlobalCampaignBanner onVisibilityChange={setIsBannerVisible} />
         <div className="max-w-7xl mx-auto px-2 sm:px-4 md:px-5 lg:px-4 xl:px-8">
         <div className="flex items-center justify-between h-16 gap-1 sm:gap-2 lg:gap-3 xl:gap-4 min-w-0">
           
@@ -343,8 +346,8 @@ export default function Navbar() {
         </div>
       </div>
     </header>
-    {/* 64px Spacer to preserve exact page flow below fixed header */}
-    <div className="h-16 w-full shrink-0 print:hidden" aria-hidden="true" />
+    {/* Dynamic Spacer to preserve exact page flow below fixed header & campaign banner */}
+    <div className={`${isBannerVisible ? "h-[102px] sm:h-[106px]" : "h-16"} w-full shrink-0 print:hidden transition-all duration-200`} aria-hidden="true" />
   </>
 );
 }

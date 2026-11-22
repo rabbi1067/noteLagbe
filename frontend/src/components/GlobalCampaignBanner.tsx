@@ -9,7 +9,11 @@ import { useDataSync } from "@/lib/sync";
 import { useLanguage } from "@/context/LanguageContext";
 import { useAuth } from "@/context/AuthContext";
 
-export default function GlobalCampaignBanner() {
+interface GlobalCampaignBannerProps {
+  onVisibilityChange?: (visible: boolean) => void;
+}
+
+export default function GlobalCampaignBanner({ onVisibilityChange }: GlobalCampaignBannerProps = {}) {
   const pathname = usePathname();
   const { language } = useLanguage();
   const { user } = useAuth();
@@ -25,7 +29,7 @@ export default function GlobalCampaignBanner() {
     }
     try {
       const data = await api.pricing.getCampaign();
-      if (data?.campaignActive && data?.expiresAt) {
+      if (data?.campaignActive) {
         setCampaign(data);
       } else {
         setCampaign(null);
@@ -45,19 +49,28 @@ export default function GlobalCampaignBanner() {
     fetchCampaign();
   });
 
-  // Real-time ticking countdown
+  // Real-time ticking countdown with multi-tier time resolution
   useEffect(() => {
-    if (!campaign?.expiresAt) {
+    if (!campaign?.campaignActive) {
       setTimeLeft(null);
       return;
     }
 
     const calculateTime = () => {
-      const target = new Date(campaign.expiresAt).getTime();
-      const now = Date.now();
-      const diff = target - now;
+      let diff = 0;
+      if (campaign.expiresAt) {
+        // Robust ISO date parsing supporting local and UTC formats
+        const target = new Date(campaign.expiresAt).getTime();
+        diff = target - Date.now();
+      }
+      // If date parsing yielded invalid or non-positive diff, fallback to server remainingSeconds
+      if (isNaN(diff) || diff <= 0) {
+        if (typeof campaign.remainingSeconds === "number" && campaign.remainingSeconds > 0) {
+          diff = campaign.remainingSeconds * 1000;
+        }
+      }
 
-      if (diff <= 0) {
+      if (isNaN(diff) || diff <= 0) {
         setTimeLeft(null);
         setCampaign(null);
         return;
@@ -74,19 +87,27 @@ export default function GlobalCampaignBanner() {
     calculateTime();
     const interval = setInterval(calculateTime, 1000);
     return () => clearInterval(interval);
-  }, [campaign?.expiresAt]);
+  }, [campaign?.campaignActive, campaign?.expiresAt, campaign?.remainingSeconds]);
 
   // DO NOT show promotional campaign banner on administrative console routes (/admin),
   // and do NOT show to administrators/staff who already have permanent unrestricted access.
-  if (
+  const isHidden = Boolean(
     pathname?.startsWith("/admin") ||
     user?.role === "ROLE_ADMIN" ||
-    user?.role === "ROLE_SUPER_ADMIN"
-  ) {
-    return null;
-  }
+    user?.role === "ROLE_SUPER_ADMIN" ||
+    dismissed ||
+    !campaign ||
+    !campaign.campaignActive
+  );
 
-  if (!campaign || !campaign.campaignActive || dismissed) {
+  useEffect(() => {
+    onVisibilityChange?.(!isHidden);
+    return () => {
+      onVisibilityChange?.(false);
+    };
+  }, [isHidden, onVisibilityChange]);
+
+  if (isHidden) {
     return null;
   }
 
