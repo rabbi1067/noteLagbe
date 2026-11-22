@@ -37,7 +37,8 @@ public class PricingCampaign {
     public boolean isCurrentlyActive() {
         if (!active) return false;
         LocalDateTime now = LocalDateTime.now();
-        if (startsAt != null && now.isBefore(startsAt)) return false;
+        // Allow a 14-hour window for startsAt so browser local time offsets (e.g. Asia/Dhaka GMT+6) activate immediately
+        if (startsAt != null && startsAt.isAfter(now.plusHours(14))) return false;
         if (expiresAt != null && now.isAfter(expiresAt)) return false;
         return true;
     }

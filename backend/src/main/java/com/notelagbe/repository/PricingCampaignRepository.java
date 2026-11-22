@@ -16,14 +16,16 @@ public interface PricingCampaignRepository extends JpaRepository<PricingCampaign
     @Query("""
         SELECT c FROM PricingCampaign c
         WHERE c.active = true
-          AND (c.startsAt IS NULL OR c.startsAt <= :now)
+          AND (c.startsAt IS NULL OR c.startsAt <= :nowWindow)
           AND (c.expiresAt IS NULL OR c.expiresAt > :now)
         ORDER BY c.updatedAt DESC
     """)
-    List<PricingCampaign> findActiveCampaigns(@Param("now") LocalDateTime now);
+    List<PricingCampaign> findActiveCampaigns(@Param("now") LocalDateTime now, @Param("nowWindow") LocalDateTime nowWindow);
 
     default Optional<PricingCampaign> findCurrentActive() {
-        List<PricingCampaign> activeList = findActiveCampaigns(LocalDateTime.now());
+        LocalDateTime now = LocalDateTime.now();
+        // 14 hours grace window for startsAt so browser local time offsets (e.g. Asia/Dhaka UTC+6) activate immediately
+        List<PricingCampaign> activeList = findActiveCampaigns(now, now.plusHours(14));
         return activeList.isEmpty() ? Optional.empty() : Optional.of(activeList.get(0));
     }
 }

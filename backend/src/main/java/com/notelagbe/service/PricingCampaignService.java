@@ -230,7 +230,13 @@ public class PricingCampaignService {
         }
 
         if (payload.get("startsAt") != null && !payload.get("startsAt").toString().isBlank()) {
-            campaign.setStartsAt(LocalDateTime.parse(payload.get("startsAt").toString().replace("Z", "")));
+            LocalDateTime parsedStart = LocalDateTime.parse(payload.get("startsAt").toString().replace("Z", ""));
+            // If the start time is set within 14 hours of now (typical local timezone offset like BST +6h), set to now - 1 minute so it starts immediately
+            LocalDateTime now = LocalDateTime.now();
+            if (campaign.isActive() && !parsedStart.isAfter(now.plusHours(14))) {
+                parsedStart = now.minusMinutes(1);
+            }
+            campaign.setStartsAt(parsedStart);
         } else {
             campaign.setStartsAt(null);
         }

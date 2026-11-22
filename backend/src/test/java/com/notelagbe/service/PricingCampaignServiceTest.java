@@ -135,9 +135,13 @@ class PricingCampaignServiceTest {
         c.setActive(true);
         assertTrue(c.isCurrentlyActive());
 
-        // 3. Active with startsAt in future -> false
-        c.setStartsAt(LocalDateTime.now().plusHours(2));
+        // 3. Active with startsAt in far future (next day) -> false (Upcoming)
+        c.setStartsAt(LocalDateTime.now().plusDays(2));
         assertFalse(c.isCurrentlyActive());
+
+        // 3b. Active with startsAt within 14h timezone tolerance (e.g. +2 hours) -> true (Live)
+        c.setStartsAt(LocalDateTime.now().plusHours(2));
+        assertTrue(c.isCurrentlyActive());
 
         // 4. Active with startsAt in past and expiresAt in past -> false (Expired)
         c.setStartsAt(LocalDateTime.now().minusDays(3));
