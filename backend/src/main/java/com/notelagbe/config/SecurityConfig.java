@@ -76,6 +76,9 @@ public class SecurityConfig {
                 // Activity & Security Audit Logs (Strictly Super Admin Only)
                 .requestMatchers("/api/admin/activity-logs/**", "/api/admin/activity-logs").hasRole("SUPER_ADMIN")
 
+                // Flash Pricing Campaigns Management (Strictly Super Admin Only)
+                .requestMatchers("/api/admin/pricing/campaigns/**", "/api/admin/pricing/campaigns").hasRole("SUPER_ADMIN")
+
                 // Admin & Staff Sync and Management Endpoints
                 .requestMatchers(HttpMethod.POST, "/api/departments/sync", "/api/teachers/sync-cse").hasAnyRole("ADMIN", "SUPER_ADMIN", "MANAGER")
                 .requestMatchers("/api/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN", "MANAGER")

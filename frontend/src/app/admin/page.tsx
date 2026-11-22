@@ -3806,8 +3806,9 @@ export default function AdminDashboardPage() {
     });
   };
 
-  // Pricing Flash Campaigns Handlers (Admin & Super Admin)
+  // Pricing Flash Campaigns Handlers (Strictly Super Admin Only)
   const loadPricingCampaigns = async () => {
+    if (!isSuperAdmin) return;
     setLoadingCampaigns(true);
     try {
       const data = await api.admin.getPricingCampaigns();
@@ -3826,6 +3827,10 @@ export default function AdminDashboardPage() {
   };
 
   const openCreateCampaignModal = () => {
+    if (!isSuperAdmin) {
+      toast.error(language === "bn" ? "শুধুমাত্র সুপার অ্যাডমিন ফ্ল্যাশ ক্যাম্পেইন তৈরি করতে পারেন।" : "Access Denied: Only Super Administrators can configure flash discount campaigns.");
+      return;
+    }
     setEditingCampaignId(null);
     setCampaignName("");
     setCampaignBadgeText("");
@@ -3841,6 +3846,10 @@ export default function AdminDashboardPage() {
   };
 
   const openEditCampaignModal = (camp: any) => {
+    if (!isSuperAdmin) {
+      toast.error(language === "bn" ? "শুধুমাত্র সুপার অ্যাডমিন ফ্ল্যাশ ক্যাম্পেইন পরিবর্তন করতে পারেন।" : "Access Denied: Only Super Administrators can edit flash discount campaigns.");
+      return;
+    }
     setEditingCampaignId(camp.id);
     setCampaignName(camp.name || "");
     setCampaignBadgeText(camp.badgeText || "");
@@ -3856,6 +3865,10 @@ export default function AdminDashboardPage() {
 
   const handleSaveCampaign = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isSuperAdmin) {
+      toast.error(language === "bn" ? "শুধুমাত্র সুপার অ্যাডমিন ফ্ল্যাশ ক্যাম্পেইন সেভ করতে পারেন।" : "Access Denied: Super Admin privilege required to save flash campaigns.");
+      return;
+    }
     if (!campaignName.trim()) {
       toast.error(language === "bn" ? "ক্যাম্পেইনের নাম দেওয়া আবশ্যক" : "Campaign name is required");
       return;
@@ -3875,6 +3888,9 @@ export default function AdminDashboardPage() {
 
     setSavingCampaign(true);
     try {
+      const formattedStartsAt = campaignStartsAt ? new Date(campaignStartsAt).toISOString() : null;
+      const formattedExpiresAt = campaignExpiresAt ? new Date(campaignExpiresAt).toISOString() : null;
+
       await api.admin.savePricingCampaign({
         id: editingCampaignId,
         name: campaignName.trim(),
@@ -3883,8 +3899,8 @@ export default function AdminDashboardPage() {
         semester1Price: campaignSem1Price !== "" ? Number(campaignSem1Price) : null,
         semester2Price: campaignSem2Price !== "" ? Number(campaignSem2Price) : null,
         year1Price: campaignYear1Price !== "" ? Number(campaignYear1Price) : null,
-        startsAt: campaignStartsAt || null,
-        expiresAt: campaignExpiresAt || null,
+        startsAt: formattedStartsAt,
+        expiresAt: formattedExpiresAt,
         active: campaignActive,
       });
 
@@ -3912,11 +3928,15 @@ export default function AdminDashboardPage() {
   };
 
   const handleQuickReactivate = async (camp: any, days = 7) => {
+    if (!isSuperAdmin) {
+      toast.error(language === "bn" ? "শুধুমাত্র সুপার অ্যাডমিন ক্যাম্পেইন রিঅ্যাক্টিভ করতে পারেন।" : "Access Denied: Super Admin privilege required to reactivate campaign.");
+      return;
+    }
     try {
       const now = new Date();
       const future = new Date(now.getTime() + days * 24 * 60 * 60 * 1000);
-      const newStartsAt = now.toISOString().slice(0, 16);
-      const newExpiresAt = future.toISOString().slice(0, 16);
+      const newStartsAt = now.toISOString();
+      const newExpiresAt = future.toISOString();
 
       await api.admin.savePricingCampaign({
         id: camp.id,
@@ -3953,6 +3973,10 @@ export default function AdminDashboardPage() {
   };
 
   const handleToggleCampaign = async (camp: any) => {
+    if (!isSuperAdmin) {
+      toast.error(language === "bn" ? "শুধুমাত্র সুপার অ্যাডমিন ক্যাম্পেইনের স্ট্যাটাস পরিবর্তন করতে পারেন।" : "Access Denied: Only Super Admin can toggle campaign status.");
+      return;
+    }
     try {
       await api.admin.togglePricingCampaign(camp.id);
       notifyDataChanged("pricing", "campaign_toggled", camp.id);
@@ -3968,6 +3992,10 @@ export default function AdminDashboardPage() {
   };
 
   const handleDeleteCampaign = (camp: any) => {
+    if (!isSuperAdmin) {
+      toast.error(language === "bn" ? "শুধুমাত্র সুপার অ্যাডমিন ক্যাম্পেইন মুছতে পারেন।" : "Access Denied: Only Super Admin can delete campaign.");
+      return;
+    }
     openDeleteConfirm({
       title: language === "bn" ? "প্রাইসিং ক্যাম্পেইন মুছুন" : "Delete Pricing Campaign",
       itemType: language === "bn" ? "প্রাইসিং ক্যাম্পেইন" : "Pricing Campaign",
@@ -7759,23 +7787,25 @@ export default function AdminDashboardPage() {
                     <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/20">{activeSubscribers.length}</span>
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setPaymentStatusFilter("CAMPAIGNS");
-                      setPaymentPage(1);
-                      loadPricingCampaigns();
-                    }}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 flex items-center gap-1.5 ${
-                      paymentStatusFilter === "CAMPAIGNS"
-                        ? "bg-gradient-to-r from-amber-500 via-rose-500 to-purple-600 text-white shadow-sm shadow-amber-500/25"
-                        : "bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
-                    }`}
-                  >
-                    <Flame className="w-3.5 h-3.5 text-amber-300 fill-current" />
-                    <span>{language === "bn" ? "ফ্ল্যাশ ক্যাম্পেইন স্টোরি" : "Flash Campaigns Story"}</span>
-                    <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/20">{pricingCampaigns.length}</span>
-                  </button>
+                  {isSuperAdmin && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPaymentStatusFilter("CAMPAIGNS");
+                        setPaymentPage(1);
+                        loadPricingCampaigns();
+                      }}
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 flex items-center gap-1.5 ${
+                        paymentStatusFilter === "CAMPAIGNS"
+                          ? "bg-gradient-to-r from-amber-500 via-rose-500 to-purple-600 text-white shadow-sm shadow-amber-500/25"
+                          : "bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      }`}
+                    >
+                      <Flame className="w-3.5 h-3.5 text-amber-300 fill-current" />
+                      <span>{language === "bn" ? "ফ্ল্যাশ ক্যাম্পেইন স্টোরি" : "Flash Campaigns Story"}</span>
+                      <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/20">{pricingCampaigns.length}</span>
+                    </button>
+                  )}
                 </div>
 
                 <div className="relative min-w-[240px]">
@@ -7808,8 +7838,8 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
-              {/* View 1: Flash Campaigns Story Cards */}
-              {paymentStatusFilter === "CAMPAIGNS" ? (
+              {/* View 1: Flash Campaigns Story Cards (Strictly Super Admin Only) */}
+              {isSuperAdmin && paymentStatusFilter === "CAMPAIGNS" ? (
                 <div className="space-y-4">
                   {/* Subheader Toolbar: Quick Summary & Create Button */}
                   <div className="p-4 rounded-2xl bg-gradient-to-r from-amber-500/10 via-rose-500/10 to-purple-500/10 border border-amber-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
@@ -14653,9 +14683,9 @@ export default function AdminDashboardPage() {
       )}
 
       {/* ========================================================================= */}
-      {/* FLASH PRICING CAMPAIGN MANAGEMENT MODAL (ADMIN & SUPER ADMIN)            */}
+      {/* FLASH PRICING CAMPAIGN MANAGEMENT MODAL (SUPER ADMIN ONLY)                 */}
       {/* ========================================================================= */}
-      {showCampaignModal && (
+      {showCampaignModal && isSuperAdmin && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="relative w-full max-w-4xl bg-white dark:bg-[#0d1527] rounded-3xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden flex flex-col max-h-[90vh]">
             {/* Modal Header */}

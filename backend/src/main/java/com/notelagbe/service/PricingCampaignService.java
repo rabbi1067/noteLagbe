@@ -12,7 +12,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.*;
 
 @Service
@@ -230,10 +233,10 @@ public class PricingCampaignService {
         }
 
         if (payload.get("startsAt") != null && !payload.get("startsAt").toString().isBlank()) {
-            LocalDateTime parsedStart = LocalDateTime.parse(payload.get("startsAt").toString().replace("Z", ""));
+            LocalDateTime parsedStart = parseDateTime(payload.get("startsAt").toString());
             // If the start time is set within 14 hours of now (typical local timezone offset like BST +6h), set to now - 1 minute so it starts immediately
             LocalDateTime now = LocalDateTime.now();
-            if (campaign.isActive() && !parsedStart.isAfter(now.plusHours(14))) {
+            if (campaign.isActive() && parsedStart != null && !parsedStart.isAfter(now.plusHours(14))) {
                 parsedStart = now.minusMinutes(1);
             }
             campaign.setStartsAt(parsedStart);
@@ -242,7 +245,7 @@ public class PricingCampaignService {
         }
 
         if (payload.get("expiresAt") != null && !payload.get("expiresAt").toString().isBlank()) {
-            campaign.setExpiresAt(LocalDateTime.parse(payload.get("expiresAt").toString().replace("Z", "")));
+            campaign.setExpiresAt(parseDateTime(payload.get("expiresAt").toString()));
         } else {
             campaign.setExpiresAt(null);
         }
@@ -255,6 +258,25 @@ public class PricingCampaignService {
     }
 
     @Transactional
+    private LocalDateTime parseDateTime(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        try {
+            if (raw.endsWith("Z") || raw.contains("+")) {
+                return Instant.parse(raw).atZone(ZoneOffset.UTC).toLocalDateTime();
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            return LocalDateTime.parse(raw.replace("Z", ""));
+        } catch (Exception e) {
+            try {
+                return OffsetDateTime.parse(raw).atZoneSameInstant(ZoneOffset.UTC).toLocalDateTime();
+            } catch (Exception ignored) {
+            }
+            throw new ApiException("Invalid date-time format: " + raw, HttpStatus.BAD_REQUEST);
+        }
+    }
+
     public PricingCampaign toggleCampaign(Long id) {
         PricingCampaign campaign = pricingCampaignRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Campaign not found with ID: " + id));
