@@ -14783,6 +14783,31 @@ export default function AdminDashboardPage() {
                   </div>
                 </div>
 
+                {/* Campaign Story & Notes */}
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300 flex items-center gap-1.5">
+                      <FileText className="w-3.5 h-3.5 text-blue-500" />
+                      <span>{language === "bn" ? "ক্যাম্পেইন স্টোরি ও ইন্টারনাল নোটস (ঐচ্ছিক)" : "Campaign Story & Description Notes (Optional)"}</span>
+                    </label>
+                    <span className="text-[10px] text-slate-400 font-medium">
+                      {language === "bn" ? "স্টোরি হিস্ট্রি কার্ড ও প্রাইসিং পেজে প্রদর্শিত হবে" : "Visible in Story Tracker & Pricing Page"}
+                    </span>
+                  </div>
+                  <textarea
+                    rows={2}
+                    maxLength={500}
+                    placeholder={
+                      language === "bn"
+                        ? "যেমন: সেমিস্টার ফাইনাল উপলক্ষ্যে সকল কোর্সের আনলকে আকর্ষণীয় ছাড়। কি কারণে বা কার অনুরোধে ক্যাম্পেইন চালু হয়েছিল তার নোট লিখে রাখুন..."
+                        : "e.g. Special semester final flash discount notes. Add campaign background, why it was launched, or custom promotional messages..."
+                    }
+                    value={campaignDescription}
+                    onChange={(e) => setCampaignDescription(e.target.value)}
+                    className="w-full text-xs p-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-amber-500 resize-none leading-relaxed"
+                  />
+                </div>
+
                 {/* 3 Tier Discount Prices */}
                 <div>
                   <label className="block text-xs font-bold text-slate-700 dark:text-slate-300 mb-2">
