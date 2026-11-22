@@ -1,14 +1,11 @@
 package com.notelagbe.dto;
 
-import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 
 public class GoogleLoginRequest {
     @NotBlank(message = "Token is required")
     private String idToken;
 
-    @Email
-    @NotBlank
     private String email;
 
     private String name;
@@ -28,3 +25,4 @@ public class GoogleLoginRequest {
     public String getAvatarUrl() { return avatarUrl; }
     public void setAvatarUrl(String avatarUrl) { this.avatarUrl = avatarUrl; }
 }
+

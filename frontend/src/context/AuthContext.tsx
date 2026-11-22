@@ -60,6 +60,7 @@ interface AuthContextType {
   isSuperAdmin: boolean;
   isStudent: boolean;
   login: (email: string, pass: string) => Promise<void>;
+  loginWithGoogle: (idToken: string, email?: string, name?: string) => Promise<void>;
   register: (name: string, email: string, pass: string, studentId?: string, phone?: string) => Promise<void>;
   logout: (showToast?: boolean) => void;
   refreshProfile: () => Promise<void>;
@@ -464,6 +465,41 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const loginWithGoogle = async (idToken: string, email?: string, name?: string) => {
+    try {
+      const res = await api.auth.googleLogin({ idToken, email, name });
+      setToken(res.token);
+      setTokenState(res.token);
+      applySessionFromAuthResponse(res);
+      setShowAuthModal(false);
+      setBlockedNotice(null);
+      const isBn = getActiveLanguage() === "bn";
+      toast.success(isBn ? `গুগল দিয়ে সফলভাবে সাইন ইন হয়েছে, ${res.name}!` : `Signed in with Google, welcome ${res.name}!`);
+
+      // Strict Role-Based Redirection
+      const isStaff = res.role === "ROLE_ADMIN" || res.role === "ROLE_SUPER_ADMIN" || res.role === "ROLE_MANAGER";
+      const targetPath = isStaff ? "/admin" : "/dashboard";
+      if (typeof window !== "undefined") {
+        if (window.location.pathname.startsWith(targetPath)) {
+          window.location.replace(targetPath);
+        } else {
+          window.location.assign(targetPath);
+        }
+      } else {
+        router.push(targetPath);
+      }
+    } catch (err: any) {
+      if (err?.code === "ACCOUNT_BLOCKED" || err?.blocked) {
+        setBlockedNotice({
+          reason: "login_denied",
+          message: err?.message,
+          email,
+        });
+      }
+      throw err;
+    }
+  };
+
   const register = async (name: string, email: string, pass: string, studentId?: string, phone?: string) => {
     const res = await api.auth.register({ name, email, password: pass, studentId, phone });
     setToken(res.token);
@@ -535,6 +571,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         isSuperAdmin: user?.role === "ROLE_SUPER_ADMIN",
         isStudent: user?.role === "ROLE_STUDENT",
         login,
+        loginWithGoogle,
         register,
         logout,
         refreshProfile,
