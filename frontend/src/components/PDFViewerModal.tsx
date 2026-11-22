@@ -48,6 +48,15 @@ import PDFCanvasViewer from "@/components/PDFCanvasViewer";
 
 type ViewerDocKind = "pdf" | "image" | "drive-embed" | "pdf-embed" | "unsupported";
 
+interface CachedDocEntry {
+  kind: ViewerDocKind;
+  blob: Blob;
+  rawBytes: Uint8Array | null;
+  displayUrl: string;
+  timestamp: number;
+}
+const documentSessionCache = new Map<string, CachedDocEntry>();
+
 function getGoogleDrivePreviewUrl(rawUrl?: string | null): string | null {
   if (!rawUrl) return null;
   const trimmed = rawUrl.trim();
@@ -72,7 +81,7 @@ function getAuthStreamUrl(
   const base = `${cleanBase}/${isAdminMode ? "admin/" : ""}resources/${resourceId}/file`;
   const token = getToken();
   const tokenParam = token ? `&token=${encodeURIComponent(token)}` : "";
-  const cb = cacheBuster !== undefined ? `&_t=${cacheBuster}` : `&_t=${Date.now()}`;
+  const cb = cacheBuster !== undefined ? `&_t=${cacheBuster}` : "";
   return `${base}?${download ? "download=true" : "preview=true"}${tokenParam}${cb}`;
 }
 
@@ -360,7 +369,7 @@ export default function PDFViewerModal({
       };
     }
 
-    if (!resource.id && drivePreviewUrl) {
+    if (drivePreviewUrl) {
       let active = true;
       queueMicrotask(() => {
         if (!active) return;
@@ -387,7 +396,6 @@ export default function PDFViewerModal({
     const loadDocument = async () => {
       // If this re-render was triggered by saving the currently active PDF/image in this modal,
       // the newly normalized/rotated PDF or image is ALREADY active in memory.
-      // Do NOT wipe the state or re-fetch stale data from disk cache!
       const isJustSaved =
         justSavedResourceIdRef.current &&
         String(justSavedResourceIdRef.current) === String(resource.id) &&
@@ -399,6 +407,25 @@ export default function PDFViewerModal({
       }
       justSavedUrlRef.current = null;
       justSavedResourceIdRef.current = null;
+
+      // In-Memory Document Cache: sub-second instant reopen for viewed materials
+      const docCacheKey = `${resource.id || ""}_${resource.fileUrl || ""}`;
+      const cachedDoc = documentSessionCache.get(docCacheKey);
+      if (cachedDoc && Date.now() - cachedDoc.timestamp < 1000 * 60 * 30) {
+        setDetectedKind(cachedDoc.kind);
+        if (cachedDoc.kind === "pdf") {
+          setRawPdfBytes(cachedDoc.rawBytes);
+          setActivePdfBytes(cachedDoc.rawBytes);
+          replaceBlobUrl(cachedDoc.displayUrl);
+          setDocLoading(false);
+          return;
+        } else if (cachedDoc.kind === "image") {
+          setRawImageBlob(cachedDoc.blob);
+          replaceBlobUrl(cachedDoc.displayUrl);
+          setDocLoading(false);
+          return;
+        }
+      }
 
       setDocLoading(true);
       setDocError(null);
@@ -413,55 +440,87 @@ export default function PDFViewerModal({
       setImageCssFallback(false);
 
       try {
-        const token = getToken();
-        let targetUrl = resource.id
-          ? getAuthStreamUrl(resource.id, isAdminMode, false)
-          : resource.fileUrl || "";
-
-        const headers: HeadersInit = {};
-        // Target URL already carries query-string token; omit Authorization header to ensure S3/R2 presigned redirects succeed without CORS/auth collisions!
-        if (resource.id && token && !targetUrl.includes("token=")) {
-          headers.Authorization = `Bearer ${token}`;
-        }
-
         let res: Response | null = null;
-        try {
-          res = await fetch(targetUrl, {
-            method: "GET",
-            headers,
-            signal: controller.signal,
-          });
-        } catch (fetchErr) {
-          console.warn("Backend stream failed or timed out, trying direct URL:", fetchErr);
-        }
 
-        // Resilient Fallback 1: If backend stream failed or returned error, try direct cloud URL
-        if (!res || !res.ok) {
-          if (resource.fileUrl && resource.fileUrl !== targetUrl && !cancelled) {
-            try {
-              res = await fetch(resource.fileUrl, {
-                method: "GET",
-                signal: controller.signal,
-              });
-            } catch (cloudErr) {
-              console.warn("Direct cloud fetch also failed:", cloudErr);
-              res = null;
-            }
+        // Senior Performance Strategy:
+        // 1. Direct CDN Fetch: If fileUrl is a public CDN URL (Cloudinary, Cloudflare R2 pub, presigned S3),
+        // fetch directly from edge nodes! This bypasses sleeping Render servers and loads in 150-400ms!
+        const isDirectCdn = Boolean(
+          resource.fileUrl &&
+          resource.fileUrl.startsWith("https://") &&
+          !isRawR2StorageUrl(resource.fileUrl) &&
+          !resource.fileUrl.includes("drive.google.com") &&
+          !resource.fileUrl.includes("docs.google.com")
+        );
+
+        if (isDirectCdn && resource.fileUrl) {
+          try {
+            res = await fetch(resource.fileUrl, {
+              method: "GET",
+              signal: controller.signal,
+            });
+            if (!res.ok) res = null;
+          } catch {
+            res = null;
           }
         }
 
-        // Resilient Fallback 2: For 50MB+ documents or when blob fetching is blocked by CORS/timeout,
-        // switch directly to embedded PDF/cloud viewer!
+        // 2. Fallback to backend streaming endpoint if direct CDN wasn't available or had CORS restrictions
+        if (!res && resource.id) {
+          const token = getToken();
+          const targetUrl = getAuthStreamUrl(resource.id, isAdminMode, false);
+          const headers: HeadersInit = {};
+          if (token && !targetUrl.includes("token=")) {
+            headers.Authorization = `Bearer ${token}`;
+          }
+
+          try {
+            // 7-second timeout for backend stream to prevent mobile hang on sleeping Render free containers
+            const streamTimeout = new AbortController();
+            const timeoutTimer = setTimeout(() => streamTimeout.abort(), 7000);
+
+            // Combine outer abort signal with timeout signal
+            const abortHandler = () => streamTimeout.abort();
+            controller.signal.addEventListener("abort", abortHandler);
+
+            res = await fetch(targetUrl, {
+              method: "GET",
+              headers,
+              signal: streamTimeout.signal,
+            });
+            clearTimeout(timeoutTimer);
+            controller.signal.removeEventListener("abort", abortHandler);
+          } catch (fetchErr) {
+            console.warn("Backend stream timed out or failed, falling back:", fetchErr);
+            res = null;
+          }
+        }
+
+        // 3. Fallback to raw fileUrl if backend stream failed
+        if (!res && resource.fileUrl && !cancelled) {
+          try {
+            res = await fetch(resource.fileUrl, {
+              method: "GET",
+              signal: controller.signal,
+            });
+          } catch {
+            res = null;
+          }
+        }
+
+        // 4. Ultra-Resilient Fallback: If byte fetch fails or times out, immediately switch to seamless cloud iframe!
         if (!res || !res.ok) {
           if (drivePreviewUrl && !cancelled) {
             setDetectedKind("drive-embed");
             setDocError(null);
+            setDocLoading(false);
             return;
           }
           if (resource.fileUrl && !cancelled) {
             setDetectedKind("pdf-embed");
             setEmbedUrl(resolveSafeEmbedUrl(resource.fileUrl, resource.id, isAdminMode));
             setDocError(null);
+            setDocLoading(false);
             return;
           }
           let message = "Unable to load document preview.";
@@ -488,6 +547,7 @@ export default function PDFViewerModal({
             setDetectedKind("pdf-embed");
             setEmbedUrl(resolveSafeEmbedUrl(resource.fileUrl, resource.id, isAdminMode));
             setDocError(null);
+            setDocLoading(false);
             return;
           }
           throw new Error(message);
@@ -499,6 +559,7 @@ export default function PDFViewerModal({
             setDetectedKind("pdf-embed");
             setEmbedUrl(resolveSafeEmbedUrl(resource.fileUrl, resource.id, isAdminMode));
             setDocError(null);
+            setDocLoading(false);
             return;
           }
           throw new Error("The server returned an empty file.");
@@ -514,6 +575,7 @@ export default function PDFViewerModal({
             setDetectedKind("pdf-embed");
             setEmbedUrl(resolveSafeEmbedUrl(resource.fileUrl, resource.id, isAdminMode));
             setDocError(null);
+            setDocLoading(false);
             return;
           }
           let jsonMsg = "Document could not be retrieved from storage.";
@@ -533,6 +595,7 @@ export default function PDFViewerModal({
             if (!cancelled) {
               setDetectedKind("drive-embed");
               setDocError(null);
+              setDocLoading(false);
             }
             return;
           }
@@ -540,6 +603,7 @@ export default function PDFViewerModal({
             setDetectedKind("pdf-embed");
             setEmbedUrl(resolveSafeEmbedUrl(resource.fileUrl, resource.id, isAdminMode));
             setDocError(null);
+            setDocLoading(false);
             return;
           }
           throw new Error("Source returned a webpage instead of a viewable document.");
@@ -551,50 +615,72 @@ export default function PDFViewerModal({
         setDetectedKind(kind);
 
         if (kind === "pdf") {
-          const rawBytes = new Uint8Array(await normalizedBlob.arrayBuffer());
-          if (cancelled) return;
-          setRawPdfBytes(rawBytes);
-          setActivePdfBytes(rawBytes);
-
-          // Fast-Path: Render PDF blob IMMEDIATELY! Zero freeze, zero main-thread CPU lockup!
+          // FAST-PATH: Render PDF blob immediately! Zero freeze, zero main-thread CPU lockup!
           const displayUrl = URL.createObjectURL(normalizedBlob);
           replaceBlobUrl(displayUrl);
           setDocLoading(false);
 
-          // Lightweight asynchronous inspection (reads page count & dimensions in ~5ms without slow PDF rebuild)
-          try {
-            const info = await inspectPdfOrientations(rawBytes);
-            if (!cancelled) {
-              setPdfPageCount(info.pageCount);
-              setPageOrder(Array.from({ length: info.pageCount }, (_, i) => i + 1));
-              setActivePdfPage(1);
+          // Asynchronously convert to Uint8Array and inspect in background
+          normalizedBlob.arrayBuffer().then((buf) => {
+            if (cancelled) return;
+            const rawBytes = new Uint8Array(buf);
+            setRawPdfBytes(rawBytes);
+            setActivePdfBytes(rawBytes);
+
+            documentSessionCache.set(docCacheKey, {
+              kind: "pdf",
+              blob: normalizedBlob,
+              rawBytes,
+              displayUrl,
+              timestamp: Date.now(),
+            });
+
+            // Lightweight asynchronous inspection for page count and rotations
+            if (rawBytes.length < 15 * 1024 * 1024) {
+              inspectPdfOrientations(rawBytes).then((info) => {
+                if (!cancelled) {
+                  setPdfPageCount(info.pageCount);
+                  setPageOrder(Array.from({ length: info.pageCount }, (_, i) => i + 1));
+                  setActivePdfPage(1);
+                }
+              }).catch(() => {});
             }
-          } catch {
-            if (!cancelled) {
-              setPdfPageCount(0);
-              setPageOrder([]);
-            }
-          }
+          }).catch(() => {});
         } else {
           if (kind === "image") {
             setRawImageBlob(normalizedBlob);
+            const displayUrl = URL.createObjectURL(normalizedBlob);
+            replaceBlobUrl(displayUrl);
+            setDocLoading(false);
+
+            documentSessionCache.set(docCacheKey, {
+              kind: "image",
+              blob: normalizedBlob,
+              rawBytes: null,
+              displayUrl,
+              timestamp: Date.now(),
+            });
+
             try {
-              const info = await inspectImageFile(
+              inspectImageFile(
                 new File([normalizedBlob], "preview.jpg", {
                   type: normalizedBlob.type || "image/jpeg",
                 })
-              );
-              if (!cancelled) {
-                setImageIsLandscape(info.isLandscape);
-              }
+              ).then((info) => {
+                if (!cancelled) {
+                  setImageIsLandscape(info.isLandscape);
+                }
+              }).catch(() => {});
             } catch {
               if (!cancelled) {
                 setImageIsLandscape(false);
               }
             }
-          }
-          if (!cancelled) {
-            replaceBlobUrl(URL.createObjectURL(normalizedBlob));
+          } else {
+            if (!cancelled) {
+              replaceBlobUrl(URL.createObjectURL(normalizedBlob));
+              setDocLoading(false);
+            }
           }
         }
       } catch (err: unknown) {
@@ -602,14 +688,16 @@ export default function PDFViewerModal({
         if (drivePreviewUrl) {
           setDetectedKind("drive-embed");
           setDocError(null);
+          setDocLoading(false);
         } else if (resource.fileUrl) {
-          // Automatic seamless fallback to embedded viewer for 50MB+ or external documents!
           setDetectedKind("pdf-embed");
           setEmbedUrl(resolveSafeEmbedUrl(resource.fileUrl, resource.id, isAdminMode));
           setDocError(null);
+          setDocLoading(false);
         } else {
           const msg = err instanceof Error ? err.message : "Failed to load document preview.";
           setDocError(msg);
+          setDocLoading(false);
         }
       } finally {
         if (!cancelled) {

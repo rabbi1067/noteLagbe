@@ -150,12 +150,12 @@ export default function PDFCanvasViewer({
           docData
             ? {
                 data: docData,
-                cMapUrl: "https://unpkg.com/pdfjs-dist@4.10.38/cmaps/",
+                cMapUrl: "/cmaps/",
                 cMapPacked: true,
               }
             : {
                 url: blobUrl,
-                cMapUrl: "https://unpkg.com/pdfjs-dist@4.10.38/cmaps/",
+                cMapUrl: "/cmaps/",
                 cMapPacked: true,
               }
         );
@@ -293,10 +293,31 @@ export default function PDFCanvasViewer({
         pageOrder && pageOrder.length === numPages
           ? pageOrder
           : Array.from({ length: numPages }, (_, i) => i + 1);
-      for (const p of orderList) {
-        const canvas = canvasRefs.current.get(p);
-        if (canvas) {
-          void renderPage(p, canvas);
+
+      // Senior Mobile Optimization: Render Page 1 immediately so user sees the document instantly!
+      // Then progressively render remaining pages in background to prevent mobile CPU/GPU choking.
+      const firstPage = orderList[0] || 1;
+      const firstCanvas = canvasRefs.current.get(firstPage);
+      if (firstCanvas) {
+        void renderPage(firstPage, firstCanvas).then(() => {
+          let delay = 20;
+          for (let i = 1; i < orderList.length; i++) {
+            const p = orderList[i];
+            const canvas = canvasRefs.current.get(p);
+            if (canvas) {
+              setTimeout(() => {
+                void renderPage(p, canvas);
+              }, delay);
+              delay += 35;
+            }
+          }
+        });
+      } else {
+        for (const p of orderList) {
+          const canvas = canvasRefs.current.get(p);
+          if (canvas) {
+            void renderPage(p, canvas);
+          }
         }
       }
     }
