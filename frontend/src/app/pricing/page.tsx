@@ -505,7 +505,18 @@ export default function PricingPage() {
         {/* ========================================================================= */}
         {/* PLAN 1: 1-SEMESTER (৳99 -> 6 COURSES • 3 MONTHS)                         */}
         {/* ========================================================================= */}
-        <div className="rounded-3xl p-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg hover:shadow-xl hover:border-blue-400 dark:hover:border-blue-600 transition-all flex flex-col justify-between group">
+        <div className={`rounded-3xl p-8 bg-white dark:bg-slate-900 border transition-all flex flex-col justify-between group relative ${
+          p1.isCampaignDiscount 
+            ? "border-2 border-amber-500/70 dark:border-amber-500/80 shadow-2xl shadow-amber-500/10 ring-2 ring-amber-500/30"
+            : "border-slate-200 dark:border-slate-800 shadow-lg hover:shadow-xl hover:border-blue-400 dark:hover:border-blue-600"
+        }`}>
+          {p1.isCampaignDiscount && (
+            <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-3.5 py-0.5 rounded-full bg-gradient-to-r from-amber-500 to-rose-600 text-white font-extrabold text-[10px] uppercase tracking-wider shadow-md shadow-amber-500/30 flex items-center gap-1 animate-pulse">
+              <Flame className="w-3 h-3 fill-current text-amber-200" />
+              <span>{pricingOverview?.badgeText || (language === "bn" ? "ফ্ল্যাশ মেগা ডিল" : "Flash Mega Deal")}</span>
+            </div>
+          )}
+
           <div className="space-y-6">
             <div className="space-y-1">
               <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-700 dark:text-blue-300 px-2.5 py-0.5 rounded-md bg-blue-100 dark:bg-blue-950/80 border border-blue-300 dark:border-blue-800/80">
@@ -522,17 +533,19 @@ export default function PricingPage() {
             </div>
 
             <div className="space-y-1 pb-2 border-b border-slate-200 dark:border-slate-800">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 line-through">৳{p1.regularPrice}</span>
-                {p1.isCampaignDiscount && (
-                  <span className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 line-through">৳{p1.basePrice}</span>
-                )}
                 <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/60">
                   {p1.discountPercent}% {language === "bn" ? "ছাড়" : "OFF"}
                 </span>
                 {p1.isCampaignDiscount && (
                   <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow-xs animate-pulse tracking-wide">
                     FLASH
+                  </span>
+                )}
+                {p1.isCampaignDiscount && (
+                  <span className="text-[9px] font-black px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
+                    {language === "bn" ? `সাশ্রয় ৳${p1.regularPrice - p1.price}` : `Save ৳${p1.regularPrice - p1.price}`}
                   </span>
                 )}
               </div>
@@ -663,17 +676,19 @@ export default function PricingPage() {
             </div>
 
             <div className="space-y-1 pb-2 border-b border-slate-200 dark:border-slate-800">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 line-through">৳{p2.regularPrice}</span>
-                {p2.isCampaignDiscount && (
-                  <span className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 line-through">৳{p2.basePrice}</span>
-                )}
                 <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/70 text-blue-800 dark:text-blue-300 border border-blue-300 dark:border-blue-700/60">
                   {p2.discountPercent}% {language === "bn" ? "ছাড়" : "OFF"}
                 </span>
                 {p2.isCampaignDiscount && (
                   <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow-xs animate-pulse tracking-wide">
                     FLASH
+                  </span>
+                )}
+                {p2.isCampaignDiscount && (
+                  <span className="text-[9px] font-black px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
+                    {language === "bn" ? `সাশ্রয় ৳${p2.regularPrice - p2.price}` : `Save ৳${p2.regularPrice - p2.price}`}
                   </span>
                 )}
               </div>
@@ -789,17 +804,19 @@ export default function PricingPage() {
             </div>
 
             <div className="space-y-1 pb-2 border-b border-slate-200 dark:border-slate-800">
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 line-through">৳{p3.regularPrice}</span>
-                {p3.isCampaignDiscount && (
-                  <span className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 line-through">৳{p3.basePrice}</span>
-                )}
                 <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950/70 text-purple-800 dark:text-purple-300 border border-purple-300 dark:border-purple-700/60">
                   {p3.discountPercent}% {language === "bn" ? "ছাড়" : "OFF"}
                 </span>
                 {p3.isCampaignDiscount && (
                   <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow-xs animate-pulse tracking-wide">
                     FLASH
+                  </span>
+                )}
+                {p3.isCampaignDiscount && (
+                  <span className="text-[9px] font-black px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
+                    {language === "bn" ? `সাশ্রয় ৳${p3.regularPrice - p3.price}` : `Save ৳${p3.regularPrice - p3.price}`}
                   </span>
                 )}
               </div>
@@ -994,6 +1011,11 @@ export default function PricingPage() {
                     {currentPlan.isCampaignDiscount && (
                       <span className="text-[9px] font-black px-2 py-0.5 rounded-md bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow-xs animate-pulse tracking-wide">
                         FLASH
+                      </span>
+                    )}
+                    {currentPlan.isCampaignDiscount && (
+                      <span className="text-[9px] font-black px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30">
+                        {language === "bn" ? `সাশ্রয় ৳${currentPlan.regularPrice - currentPlan.price}` : `Save ৳${currentPlan.regularPrice - currentPlan.price}`}
                       </span>
                     )}
                   </div>
