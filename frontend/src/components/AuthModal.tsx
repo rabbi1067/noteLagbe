@@ -19,6 +19,7 @@ import {
   CheckCircle2,
   Info,
   Phone,
+  GraduationCap,
   Clock,
   RefreshCw
 } from "lucide-react";
@@ -58,7 +59,6 @@ function AuthModalContent() {
   const [studentId, setStudentId] = useState("");
   const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(false);
-  const [showOptionalFields, setShowOptionalFields] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [showGoogleComingSoon, setShowGoogleComingSoon] = useState(false);
 
@@ -1004,70 +1004,56 @@ function AuthModalContent() {
               </div>
             </div>
 
-            {/* Collapsible Optional Fields for Registration */}
+            {/* Direct Student ID & Phone Fields for Registration */}
             {isRegister && (
-              <div className="pt-0.5">
-                <button
-                  type="button"
-                  onClick={() => setShowOptionalFields((prev) => !prev)}
-                  className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 flex items-center gap-1 cursor-pointer transition-colors"
-                >
-                  <span className="font-mono text-xs">{showOptionalFields ? "−" : "+"}</span>
-                  <span>
-                    {language === "bn"
-                      ? (showOptionalFields ? "স্টুডেন্ট আইডি ও ফোন লুকান" : "স্টুডেন্ট আইডি ও ফোন নম্বর যোগ করুন (ঐচ্ছিক)")
-                      : (showOptionalFields ? "Hide Student ID & Phone" : "Add Student ID & Phone (Optional)")}
-                  </span>
-                </button>
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    {language === "bn" ? "স্টুডেন্ট আইডি (ঐচ্ছিক)" : "Student ID (Optional)"}
+                  </label>
+                  <span className="text-[10px] text-slate-400 font-mono">{studentId.length}/20</span>
+                </div>
+                <div className="relative">
+                  <GraduationCap className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    name="studentId"
+                    type="text"
+                    inputMode="numeric"
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    maxLength={20}
+                    placeholder="e.g. 2022100010045"
+                    value={studentId}
+                    onChange={(e) => setStudentId(e.target.value.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 20))}
+                    className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-mono transition-all"
+                  />
+                </div>
+              </div>
+            )}
 
-                {showOptionalFields && (
-                  <div className="space-y-3 pt-2.5 mt-1 border-t border-slate-200/80 dark:border-white/10 animate-in fade-in duration-200">
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          {language === "bn" ? "স্টুডেন্ট আইডি" : "Student ID"}
-                        </label>
-                        <span className="text-[10px] text-slate-400 font-mono">{studentId.length}/20</span>
-                      </div>
-                      <input
-                        name="studentId"
-                        type="text"
-                        inputMode="numeric"
-                        autoComplete="off"
-                        autoCapitalize="none"
-                        spellCheck={false}
-                        maxLength={20}
-                        placeholder="e.g. 2022100010045"
-                        value={studentId}
-                        onChange={(e) => setStudentId(e.target.value.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 20))}
-                        className="w-full text-xs px-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-mono transition-all"
-                      />
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                          {language === "bn" ? "মোবাইল নম্বর" : "Mobile Number"}
-                        </label>
-                        <span className="text-[10px] text-slate-400 font-mono">01XXXXXXXXX</span>
-                      </div>
-                      <div className="relative">
-                        <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <input
-                          name="phone"
-                          type="tel"
-                          inputMode="tel"
-                          autoComplete="tel"
-                          maxLength={15}
-                          placeholder="e.g. 01712345678"
-                          value={phone}
-                          onChange={(e) => setPhone(e.target.value.replace(/[^0-9+-\s]/g, "").slice(0, 15))}
-                          className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-mono transition-all"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
+            {isRegister && (
+              <div>
+                <div className="flex items-center justify-between mb-1">
+                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    {language === "bn" ? "মোবাইল নম্বর (ঐচ্ছিক)" : "Mobile Number (Optional)"}
+                  </label>
+                  <span className="text-[10px] text-slate-400 font-mono">01XXXXXXXXX</span>
+                </div>
+                <div className="relative">
+                  <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    name="phone"
+                    type="tel"
+                    inputMode="tel"
+                    autoComplete="tel"
+                    maxLength={15}
+                    placeholder="e.g. 01712345678"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value.replace(/[^0-9+-\s]/g, "").slice(0, 15))}
+                    className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-mono transition-all"
+                  />
+                </div>
               </div>
             )}
 
