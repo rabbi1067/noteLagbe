@@ -381,15 +381,15 @@ export default function PricingPage() {
         </p>
 
         {/* Quota Highlights Pill Bar */}
-        <div className="flex flex-wrap items-center justify-center gap-2 pt-2 text-xs font-bold text-slate-600 dark:text-slate-300">
-          <span className="px-3 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
-            ⚡ ৳99 = <strong>{language === "bn" ? "৬টি কোর্স (৩ মাস)" : "6 Courses (3 Months)"}</strong>
+        <div className="flex flex-wrap items-center justify-center gap-2 pt-2 text-xs font-bold">
+          <span className="px-3 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-200 border border-slate-300 dark:border-slate-700 shadow-xs">
+            ⚡ ৳{p1.price} = <strong>{language === "bn" ? "৬টি কোর্স (৩ মাস)" : "6 Courses (3 Months)"}</strong>
           </span>
-          <span className="px-3 py-1 rounded-xl bg-blue-50 dark:bg-blue-950/50 text-blue-700 dark:text-blue-300 border border-blue-200/60 dark:border-blue-800/60">
-            🔥 ৳149 = <strong>{language === "bn" ? "১২টি কোর্স (৬ মাস)" : "12 Courses (6 Months)"}</strong>
+          <span className="px-3 py-1 rounded-xl bg-blue-100/90 dark:bg-blue-950/70 text-blue-900 dark:text-blue-200 border border-blue-300 dark:border-blue-800 shadow-xs">
+            🔥 ৳{p2.price} = <strong>{language === "bn" ? "১২টি কোর্স (৬ মাস)" : "12 Courses (6 Months)"}</strong>
           </span>
-          <span className="px-3 py-1 rounded-xl bg-purple-50 dark:bg-purple-950/50 text-purple-700 dark:text-purple-300 border border-purple-200/60 dark:border-purple-800/60">
-            👑 ৳499 = <strong>{language === "bn" ? "সকল কোর্স আনলিমিটেড (১ বছর)" : "Unlimited All Courses (1 Year)"}</strong>
+          <span className="px-3 py-1 rounded-xl bg-purple-100/90 dark:bg-purple-950/70 text-purple-900 dark:text-purple-200 border border-purple-300 dark:border-purple-800 shadow-xs">
+            👑 ৳{p3.price} = <strong>{language === "bn" ? "সকল কোর্স আনলিমিটেড (১ বছর)" : "Unlimited All Courses (1 Year)"}</strong>
           </span>
         </div>
       </div>
@@ -460,28 +460,28 @@ export default function PricingPage() {
 
       {/* Flash Campaign Live Countdown & Urgency Showcase */}
       {pricingOverview?.campaignActive && (
-        <div className="max-w-3xl mx-auto p-5 sm:p-6 rounded-3xl bg-gradient-to-r from-amber-500/15 via-rose-500/15 to-purple-500/15 border-2 border-amber-500/40 text-center space-y-3 shadow-xl mb-6 animate-in fade-in duration-300">
-          <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/30 font-black text-xs uppercase tracking-wider shadow-xs">
-            <Flame className="w-3.5 h-3.5 fill-current animate-bounce" />
+        <div className="max-w-3xl mx-auto p-5 sm:p-6 rounded-3xl bg-gradient-to-r from-amber-50 via-rose-50 to-purple-50 dark:from-amber-950/30 dark:via-rose-950/20 dark:to-purple-950/30 border-2 border-amber-400 dark:border-amber-500/50 text-center space-y-3.5 shadow-xl shadow-amber-500/5 dark:shadow-none mb-6 animate-in fade-in duration-300">
+          <div className="inline-flex items-center gap-1.5 px-3.5 py-1 rounded-full bg-gradient-to-r from-amber-500 to-rose-600 text-white font-black text-xs uppercase tracking-wider shadow-sm border border-amber-400/40">
+            <Flame className="w-3.5 h-3.5 fill-current animate-bounce text-amber-200" />
             <span>{pricingOverview.badgeText || (language === "bn" ? "স্পেশাল ফ্ল্যাশ ক্যাম্পেইন অফার" : "Special Flash Campaign Offer")}</span>
           </div>
 
-          <h3 className="font-black text-xl sm:text-2xl text-slate-900 dark:text-white">
+          <h3 className="font-black text-2xl sm:text-3xl text-slate-900 dark:text-white tracking-tight">
             {pricingOverview.campaignName || (language === "bn" ? "সীমিত সময়ের বিশেষ মেগা ডিসকাউন্ট চলছে!" : "Limited Time Mega Discount Active!")}
           </h3>
 
           {pricingOverview.description && (
-            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-xl mx-auto leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-700 dark:text-slate-300 max-w-xl mx-auto leading-relaxed font-medium">
               {pricingOverview.description}
             </p>
           )}
 
           {campaignTimeLeft && (
             <div className="pt-1 flex items-center justify-center gap-2 sm:gap-3 text-xs sm:text-sm font-mono font-black">
-              <span className="text-amber-800 dark:text-amber-200 font-sans text-xs">
+              <span className="text-amber-950 dark:text-amber-200 font-sans text-xs font-bold">
                 {language === "bn" ? "অফারের মেয়াদ বাকি:" : "Offer ends in:"}
               </span>
-              <div className="flex items-center gap-1.5 bg-slate-900/90 text-amber-300 px-3 py-1.5 rounded-2xl border border-amber-500/30 shadow-inner">
+              <div className="flex items-center gap-1.5 bg-slate-950 text-amber-300 px-3.5 py-1.5 rounded-2xl border border-amber-500/40 shadow-inner">
                 {campaignTimeLeft.days > 0 && (
                   <>
                     <span className="text-amber-200">{String(campaignTimeLeft.days).padStart(2, "0")}d</span>
@@ -508,47 +508,47 @@ export default function PricingPage() {
         <div className="rounded-3xl p-8 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-lg hover:shadow-xl hover:border-blue-400 dark:hover:border-blue-600 transition-all flex flex-col justify-between group">
           <div className="space-y-6">
             <div className="space-y-1">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400 px-2 py-0.5 rounded-md bg-blue-50 dark:bg-blue-950 border border-blue-200/60 dark:border-blue-800/60">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-700 dark:text-blue-300 px-2.5 py-0.5 rounded-md bg-blue-100 dark:bg-blue-950/80 border border-blue-300 dark:border-blue-800/80">
                 {language === "bn" ? "১ সেমিস্টার • ৩ মাস মেয়াদ" : "1 Semester • 3 Months Validity"}
               </span>
               <h3 className="font-black text-2xl text-slate-900 dark:text-white pt-2">
                 {language === "bn" ? "১-সেমিস্টার প্ল্যান" : "1-Semester Plan"}
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">
                 {language === "bn"
                   ? "৩ মাসের জন্য সক্রিয়। বর্তমান সেমিস্টারের পরীক্ষার জন্য উপযুক্ত।"
                   : "Active for 3 months. Ideal for preparing current semester exams."}
               </p>
             </div>
 
-            <div className="space-y-1 pb-2 border-b border-slate-100 dark:border-slate-800">
+            <div className="space-y-1 pb-2 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <span className="text-xs sm:text-sm font-bold text-slate-400 line-through">৳{p1.regularPrice}</span>
+                <span className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 line-through">৳{p1.regularPrice}</span>
                 {p1.isCampaignDiscount && (
-                  <span className="text-xs sm:text-sm font-bold text-slate-400 line-through">৳{p1.basePrice}</span>
+                  <span className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 line-through">৳{p1.basePrice}</span>
                 )}
-                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700/60">
                   {p1.discountPercent}% {language === "bn" ? "ছাড়" : "OFF"}
                 </span>
                 {p1.isCampaignDiscount && (
-                  <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 animate-pulse">
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow-xs animate-pulse tracking-wide">
                     FLASH
                   </span>
                 )}
               </div>
               <div className="flex items-baseline gap-1.5">
                 <span className="text-4xl sm:text-5xl font-black text-slate-900 dark:text-white">৳{p1.price}</span>
-                <span className="text-xs text-slate-500 font-semibold">{language === "bn" ? "/ ৩ মাস" : "/ 3 months"}</span>
+                <span className="text-xs text-slate-600 dark:text-slate-400 font-bold">{language === "bn" ? "/ ৩ মাস" : "/ 3 months"}</span>
               </div>
             </div>
 
             {/* Quota Feature Callout with Auto-Lock Policy */}
-            <div className="p-3 rounded-2xl bg-blue-50/70 dark:bg-blue-950/40 border border-blue-200/60 dark:border-blue-800/60 text-xs">
-              <div className="flex items-center gap-2 text-blue-900 dark:text-blue-200 font-black">
-                <Zap className="w-4 h-4 text-blue-600" />
+            <div className="p-3.5 rounded-2xl bg-blue-50/90 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-800/60 text-xs">
+              <div className="flex items-center gap-2 text-blue-950 dark:text-blue-100 font-black">
+                <Zap className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 <span>{language === "bn" ? "৬টি কোর্স আনলক কোটা (৩ মাস)" : "6 Course Unlocks Quota (3 Months)"}</span>
               </div>
-              <p className="text-[11px] text-blue-800/80 dark:text-blue-300 mt-1 leading-relaxed">
+              <p className="text-[11px] text-blue-900/90 dark:text-blue-200 mt-1 leading-relaxed font-medium">
                 {language === "bn" ? (
                   <>পছন্দের যেকোনো ৬টি কোর্স আনলক করুন। মেয়াদ ৩ মাস। <strong>৩ মাস পর আনলককৃত কোর্স স্বয়ংক্রিয়ভাবে পুনরায় লক হয়ে যাবে</strong> (রিনিউ না করা পর্যন্ত)।</>
                 ) : (
@@ -557,7 +557,7 @@ export default function PricingPage() {
               </p>
             </div>
 
-            <ul className="space-y-3 text-xs text-slate-600 dark:text-slate-300">
+            <ul className="space-y-3 text-xs text-slate-700 dark:text-slate-300 font-medium">
               <li className="flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
                 <span className="font-bold text-slate-900 dark:text-white">
@@ -581,8 +581,8 @@ export default function PricingPage() {
                 <span>{language === "bn" ? "এআই এক্সাম চিট শিট ও মূল বিষয়সমূহ" : "AI Exam Cheat Sheet & Key Topics"}</span>
               </li>
               <li className="flex items-center gap-2.5">
-                <Lock className="w-4 h-4 text-slate-400 shrink-0" />
-                <span className="text-slate-500 text-[11px]">
+                <Lock className="w-4 h-4 text-slate-500 shrink-0" />
+                <span className="text-slate-600 dark:text-slate-400 text-[11px] font-semibold">
                   {language === "bn" ? "মেয়াদ শেষে স্বয়ংক্রিয়ভাবে লক হয়ে যাবে" : "Auto-locks after 3 months unless renewed"}
                 </span>
               </li>
@@ -595,8 +595,8 @@ export default function PricingPage() {
               onClick={() => handleOpenCheckout("SEMESTER_1")}
               className={`w-full py-3.5 px-4 rounded-2xl font-black text-xs transition-all flex items-center justify-center gap-2 shadow-sm cursor-pointer ${
                 isStaff
-                  ? "bg-gradient-to-r from-blue-900/40 via-slate-900 to-cyan-900/40 hover:from-blue-800/50 hover:to-cyan-800/50 text-blue-200 border-2 border-blue-500/40 hover:border-blue-400 shadow-lg shadow-blue-500/15"
-                  : "text-slate-900 dark:text-white bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95"
+                  ? "bg-gradient-to-r from-slate-900 via-blue-950 to-slate-900 hover:from-slate-800 hover:to-blue-900 dark:from-slate-800 dark:via-blue-950 dark:to-slate-800 text-white border-2 border-blue-400/60 shadow-md shadow-blue-500/10"
+                  : "text-slate-900 dark:text-white bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 active:scale-95 border border-slate-200 dark:border-slate-700"
               }`}
             >
               {isStaff ? (
@@ -604,7 +604,7 @@ export default function PricingPage() {
                   <div className="flex items-center gap-2">
                     <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse shrink-0" />
                     <ShieldCheck className="w-4 h-4 text-cyan-400 shrink-0" />
-                    <span className="font-extrabold tracking-wide">
+                    <span className="font-extrabold tracking-wide text-white">
                       {language === "bn" ? "অ্যাডমিন অ্যাক্সেস সক্রিয়" : "Staff Access Active"}
                     </span>
                   </div>
@@ -630,8 +630,8 @@ export default function PricingPage() {
                 </a>
               </div>
             ) : (
-              <p className="text-[10px] text-center text-slate-400 dark:text-slate-500 pt-1 font-medium flex items-center justify-center gap-1">
-                <ShieldCheck className="w-3 h-3 text-cyan-400" />
+              <p className="text-[10px] text-center text-slate-500 dark:text-slate-400 pt-1 font-semibold flex items-center justify-center gap-1">
+                <ShieldCheck className="w-3 h-3 text-cyan-500" />
                 <span>{language === "bn" ? "সকল কোর্স উন্মুক্ত • প্রিভিউ দেখতে ক্লিক করুন" : "Full staff clearance active • Click to preview"}</span>
               </p>
             )}
@@ -649,47 +649,47 @@ export default function PricingPage() {
 
           <div className="space-y-6">
             <div className="space-y-1">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-600 dark:text-blue-400 px-2 py-0.5 rounded-md bg-blue-100 dark:bg-blue-950 border border-blue-300/60 dark:border-blue-700/60">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-blue-700 dark:text-blue-300 px-2.5 py-0.5 rounded-md bg-blue-100 dark:bg-blue-950 border border-blue-300/80 dark:border-blue-700/80">
                 {language === "bn" ? "২ সেমিস্টার • ৬ মাস মেয়াদ" : "2 Semesters • 6 Months Validity"}
               </span>
               <h3 className="font-black text-2xl text-slate-900 dark:text-white pt-2">
                 {language === "bn" ? "২-সেমিস্টার প্ল্যান" : "2-Semesters Plan"}
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">
                 {language === "bn"
                   ? "৬ মাসের জন্য সক্রিয়। পরপর ২টি একাডেমিক সেমিস্টার কভার করবে।"
                   : "Active for 6 months. Covers 2 consecutive academic semesters."}
               </p>
             </div>
 
-            <div className="space-y-1 pb-2 border-b border-slate-100 dark:border-slate-800">
+            <div className="space-y-1 pb-2 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <span className="text-xs sm:text-sm font-bold text-slate-400 line-through">৳{p2.regularPrice}</span>
+                <span className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 line-through">৳{p2.regularPrice}</span>
                 {p2.isCampaignDiscount && (
-                  <span className="text-xs sm:text-sm font-bold text-slate-400 line-through">৳{p2.basePrice}</span>
+                  <span className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 line-through">৳{p2.basePrice}</span>
                 )}
-                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30">
+                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/70 text-blue-800 dark:text-blue-300 border border-blue-300 dark:border-blue-700/60">
                   {p2.discountPercent}% {language === "bn" ? "ছাড়" : "OFF"}
                 </span>
                 {p2.isCampaignDiscount && (
-                  <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 animate-pulse">
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow-xs animate-pulse tracking-wide">
                     FLASH
                   </span>
                 )}
               </div>
               <div className="flex items-baseline gap-1.5">
                 <span className="text-4xl sm:text-5xl font-black text-slate-900 dark:text-white">৳{p2.price}</span>
-                <span className="text-xs text-slate-500 font-semibold">{language === "bn" ? "/ ৬ মাস" : "/ 6 months"}</span>
+                <span className="text-xs text-slate-600 dark:text-slate-400 font-bold">{language === "bn" ? "/ ৬ মাস" : "/ 6 months"}</span>
               </div>
             </div>
 
             {/* Quota Feature Callout with Auto-Lock Policy */}
-            <div className="p-3 rounded-2xl bg-blue-100/70 dark:bg-blue-900/40 border border-blue-300 dark:border-blue-700 text-xs">
-              <div className="flex items-center gap-2 text-blue-900 dark:text-blue-100 font-black">
-                <Zap className="w-4 h-4 text-blue-600" />
+            <div className="p-3.5 rounded-2xl bg-blue-100/90 dark:bg-blue-900/40 border border-blue-300 dark:border-blue-700 text-xs">
+              <div className="flex items-center gap-2 text-blue-950 dark:text-blue-100 font-black">
+                <Zap className="w-4 h-4 text-blue-600 dark:text-blue-400" />
                 <span>{language === "bn" ? "১২টি কোর্স আনলক কোটা (৬ মাস)" : "12 Course Unlocks Quota (6 Months)"}</span>
               </div>
-              <p className="text-[11px] text-blue-800 dark:text-blue-200 mt-1 leading-relaxed">
+              <p className="text-[11px] text-blue-900 dark:text-blue-200 mt-1 leading-relaxed font-medium">
                 {language === "bn" ? (
                   <>পছন্দের যেকোনো ১২টি কোর্স আনলক করুন। মেয়াদ ৬ মাস। <strong>৬ মাস পর আনলককৃত কোর্স স্বয়ংক্রিয়ভাবে পুনরায় লক হয়ে যাবে</strong> (রিনিউ না করা পর্যন্ত)।</>
                 ) : (
@@ -698,7 +698,7 @@ export default function PricingPage() {
               </p>
             </div>
 
-            <ul className="space-y-3 text-xs text-slate-700 dark:text-slate-300">
+            <ul className="space-y-3 text-xs text-slate-700 dark:text-slate-200 font-medium">
               <li className="flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-blue-600 shrink-0" />
                 <span className="font-bold text-slate-900 dark:text-white">
@@ -722,8 +722,8 @@ export default function PricingPage() {
                 <span>{language === "bn" ? "শিক্ষক-ভিত্তিক লেকচার হ্যান্ড নোট" : "Teacher-specific Lecture Hand Notes"}</span>
               </li>
               <li className="flex items-center gap-2.5">
-                <Lock className="w-4 h-4 text-slate-400 shrink-0" />
-                <span className="text-slate-500 text-[11px]">
+                <Lock className="w-4 h-4 text-slate-500 shrink-0" />
+                <span className="text-slate-600 dark:text-slate-400 text-[11px] font-semibold">
                   {language === "bn" ? "মেয়াদ শেষে স্বয়ংক্রিয়ভাবে লক হয়ে যাবে" : "Auto-locks after 6 months unless renewed"}
                 </span>
               </li>
@@ -736,7 +736,7 @@ export default function PricingPage() {
               onClick={() => handleOpenCheckout("SEMESTER_2")}
               className={`w-full py-4 px-4 rounded-2xl font-black text-xs transition-all flex items-center justify-center gap-2 shadow-lg cursor-pointer ${
                 isStaff
-                  ? "bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-600 hover:from-blue-500 hover:via-indigo-500 hover:to-blue-500 text-white border-2 border-blue-300/60 shadow-xl shadow-blue-500/30"
+                  ? "bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-600 hover:from-blue-500 hover:via-indigo-500 hover:to-blue-500 text-white border-2 border-blue-400 shadow-xl shadow-blue-500/30"
                   : "bg-blue-600 hover:bg-blue-700 active:scale-95 shadow-blue-500/25 text-white"
               }`}
             >
@@ -761,8 +761,8 @@ export default function PricingPage() {
               )}
             </button>
             {isStaff && (
-              <p className="text-[10px] text-center text-slate-400 dark:text-slate-500 pt-1 font-medium flex items-center justify-center gap-1">
-                <ShieldCheck className="w-3 h-3 text-emerald-400" />
+              <p className="text-[10px] text-center text-slate-500 dark:text-slate-400 pt-1 font-semibold flex items-center justify-center gap-1">
+                <ShieldCheck className="w-3 h-3 text-emerald-500" />
                 <span>{language === "bn" ? "সর্বাধিক জনপ্রিয় প্ল্যান • অ্যাডমিন ক্লিয়ারেন্স সক্রিয়" : "Most popular plan • Full clearance active"}</span>
               </p>
             )}
@@ -775,47 +775,47 @@ export default function PricingPage() {
         <div className="rounded-3xl p-8 bg-gradient-to-b from-purple-50/50 via-white to-purple-50/30 dark:from-purple-950/25 dark:via-slate-900 dark:to-slate-900 border-2 border-purple-500/50 shadow-lg hover:shadow-xl hover:border-purple-500 transition-all flex flex-col justify-between group">
           <div className="space-y-6">
             <div className="space-y-1">
-              <span className="text-[10px] font-extrabold uppercase tracking-wider text-purple-600 dark:text-purple-400 px-2 py-0.5 rounded-md bg-purple-50 dark:bg-purple-950 border border-purple-200/60 dark:border-purple-800/60">
+              <span className="text-[10px] font-extrabold uppercase tracking-wider text-purple-700 dark:text-purple-300 px-2.5 py-0.5 rounded-md bg-purple-100 dark:bg-purple-950 border border-purple-300/80 dark:border-purple-800/80">
                 {language === "bn" ? "১২ মাস • পুরো ১ বছর মেয়াদ" : "12 Months • Full Year Validity"}
               </span>
               <h3 className="font-black text-2xl text-purple-950 dark:text-purple-200 pt-2">
                 {language === "bn" ? "১-বছরের অ্যানুয়াল পাস" : "1-Year Annual Pass"}
               </h3>
-              <p className="text-xs text-slate-500">
+              <p className="text-xs text-slate-600 dark:text-slate-400 font-medium">
                 {language === "bn"
                   ? "পুরো ১ বছরের জন্য সাউথইস্ট ইউনিভার্সিটির সম্পূর্ণ আর্কাইভে আনলিমিটেড ভিআইপি অ্যাক্সেস।"
                   : "Unrestricted VIP access to the entire Southeast University archive for 1 year."}
               </p>
             </div>
 
-            <div className="space-y-1 pb-2 border-b border-slate-100 dark:border-slate-800">
+            <div className="space-y-1 pb-2 border-b border-slate-200 dark:border-slate-800">
               <div className="flex items-center gap-2">
-                <span className="text-xs sm:text-sm font-bold text-slate-400 line-through">৳{p3.regularPrice}</span>
+                <span className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 line-through">৳{p3.regularPrice}</span>
                 {p3.isCampaignDiscount && (
-                  <span className="text-xs sm:text-sm font-bold text-slate-400 line-through">৳{p3.basePrice}</span>
+                  <span className="text-xs sm:text-sm font-bold text-slate-500 dark:text-slate-400 line-through">৳{p3.basePrice}</span>
                 )}
-                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-700 dark:text-purple-300 border border-purple-500/30">
+                <span className="text-[10px] font-black px-2 py-0.5 rounded-full bg-purple-100 dark:bg-purple-950/70 text-purple-800 dark:text-purple-300 border border-purple-300 dark:border-purple-700/60">
                   {p3.discountPercent}% {language === "bn" ? "ছাড়" : "OFF"}
                 </span>
                 {p3.isCampaignDiscount && (
-                  <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 animate-pulse">
+                  <span className="text-[10px] font-black px-2 py-0.5 rounded-md bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow-xs animate-pulse tracking-wide">
                     FLASH
                   </span>
                 )}
               </div>
               <div className="flex items-baseline gap-1.5">
                 <span className="text-4xl sm:text-5xl font-black text-purple-950 dark:text-white">৳{p3.price}</span>
-                <span className="text-xs text-slate-500 font-semibold">{language === "bn" ? "/ ১ পুরো বছর" : "/ 1 full year"}</span>
+                <span className="text-xs text-slate-600 dark:text-slate-400 font-bold">{language === "bn" ? "/ ১ পুরো বছর" : "/ 1 full year"}</span>
               </div>
             </div>
 
             {/* Quota Feature Callout with Auto-Lock Policy */}
-            <div className="p-3 rounded-2xl bg-purple-100/70 dark:bg-purple-950/40 border border-purple-300 dark:border-purple-800 text-xs">
+            <div className="p-3.5 rounded-2xl bg-purple-100/90 dark:bg-purple-950/40 border border-purple-300 dark:border-purple-800 text-xs">
               <div className="flex items-center gap-2 text-purple-950 dark:text-purple-200 font-black">
-                <CrownIcon className="w-4 h-4 text-purple-600" />
+                <CrownIcon className="w-4 h-4 text-purple-600 dark:text-purple-400" />
                 <span>{language === "bn" ? "আনলিমিটেড সকল কোর্স (১ বছর)" : "UNLIMITED All Courses (1 Year)"}</span>
               </div>
-              <p className="text-[11px] text-purple-900/80 dark:text-purple-300 mt-1 leading-relaxed">
+              <p className="text-[11px] text-purple-950/90 dark:text-purple-300 mt-1 leading-relaxed font-medium">
                 {language === "bn" ? (
                   <>সাউথইস্ট ইউনিভার্সিটির ৮৫+ সকল কোর্সে ১ বছর (৩৬৫ দিন) সরাসরি অ্যাক্সেস। <strong>১ বছর পর স্বয়ংক্রিয়ভাবে পুনরায় লক হয়ে যাবে</strong> (রিনিউ না করা পর্যন্ত)।</>
                 ) : (
@@ -824,7 +824,7 @@ export default function PricingPage() {
               </p>
             </div>
 
-            <ul className="space-y-3 text-xs text-slate-700 dark:text-slate-300">
+            <ul className="space-y-3 text-xs text-slate-700 dark:text-slate-200 font-medium">
               <li className="flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-purple-600 shrink-0" />
                 <span className="font-black text-purple-950 dark:text-white">
@@ -848,8 +848,8 @@ export default function PricingPage() {
                 <span>{language === "bn" ? "নতুন আপলোডকৃত পরীক্ষায় প্রায়োরিটি অ্যাক্সেস" : "Priority access to newly uploaded exam papers"}</span>
               </li>
               <li className="flex items-center gap-2.5">
-                <Lock className="w-4 h-4 text-slate-400 shrink-0" />
-                <span className="text-slate-500 text-[11px]">
+                <Lock className="w-4 h-4 text-slate-500 shrink-0" />
+                <span className="text-slate-600 dark:text-slate-400 text-[11px] font-semibold">
                   {language === "bn" ? "১ বছর পর মেয়াদ শেষে স্বয়ংক্রিয়ভাবে লক হয়ে যাবে" : "Auto-locks after 1 year unless renewed"}
                 </span>
               </li>
@@ -862,7 +862,7 @@ export default function PricingPage() {
               onClick={() => handleOpenCheckout("YEAR_1_UNLIMITED")}
               className={`w-full py-3.5 px-4 rounded-2xl font-black text-xs transition-all flex items-center justify-center gap-2 shadow-md cursor-pointer ${
                 isStaff
-                  ? "bg-gradient-to-r from-purple-700 via-indigo-700 to-purple-700 hover:from-purple-600 hover:via-indigo-600 hover:to-purple-600 text-white border-2 border-purple-400/60 shadow-xl shadow-purple-500/30"
+                  ? "bg-gradient-to-r from-purple-700 via-indigo-700 to-purple-700 hover:from-purple-600 hover:via-indigo-600 hover:to-purple-600 text-white border-2 border-purple-400 shadow-xl shadow-purple-500/30"
                   : "bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 active:scale-95 shadow-purple-500/25 text-white"
               }`}
             >
@@ -887,8 +887,8 @@ export default function PricingPage() {
               )}
             </button>
             {isStaff && (
-              <p className="text-[10px] text-center text-slate-400 dark:text-slate-500 pt-1 font-medium flex items-center justify-center gap-1">
-                <Sparkles className="w-3 h-3 text-amber-400" />
+              <p className="text-[10px] text-center text-slate-500 dark:text-slate-400 pt-1 font-semibold flex items-center justify-center gap-1">
+                <Sparkles className="w-3 h-3 text-amber-500" />
                 <span>{language === "bn" ? "সম্পূর্ণ ১ বছরের ভিআইপি অ্যাক্সেস সক্রিয়" : "Full 1-year unrestricted VIP clearance active"}</span>
               </p>
             )}
@@ -980,25 +980,25 @@ export default function PricingPage() {
             onClick={(e) => e.stopPropagation()}
           >
             {/* Modal Header */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/60">
+            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70">
               <div className="space-y-0.5">
                 <div className="flex items-center gap-2">
                   <h3 className="text-base font-black text-slate-900 dark:text-white">
                     {language === "bn" ? "সাবস্ক্রিপশন পেমেন্ট সম্পন্ন করুন" : "Complete Subscription Payment"}
                   </h3>
                   <div className="flex items-center gap-1.5">
-                    <span className="text-[10px] font-bold text-slate-400 line-through">৳{currentPlan.regularPrice}</span>
-                    <span className="text-xs font-black px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
+                    <span className="text-[10px] font-bold text-slate-500 dark:text-slate-400 line-through">৳{currentPlan.regularPrice}</span>
+                    <span className="text-xs font-black px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950 text-blue-900 dark:text-blue-200 border border-blue-300 dark:border-blue-800">
                       ৳{currentPlan.price}
                     </span>
                     {currentPlan.isCampaignDiscount && (
-                      <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30 animate-pulse">
+                      <span className="text-[9px] font-black px-2 py-0.5 rounded-md bg-gradient-to-r from-amber-500 to-rose-600 text-white shadow-xs animate-pulse tracking-wide">
                         FLASH
                       </span>
                     )}
                   </div>
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-[11px] text-slate-600 dark:text-slate-400 font-medium">
                   {currentPlan.name} • {currentPlan.quotaText}
                 </p>
               </div>
@@ -1235,10 +1235,10 @@ export default function PricingPage() {
             <span>
               {language === "bn"
                 ? "অ্যাডমিন অনুমোদন দিলে সম্পূর্ণ ৳৯৯ প্যাকেজ ফ্রিতে পাবেন (৬টি কোর্স আনলক):"
-                : "Admin Accept Korle ৳99 Package Use Korte Parbe (6 Ta Course Unlock):"}
+                : "Admin approval grants full ৳99 package for free (6 Course Unlocks):"}
             </span>
           </div>
-          <p className="text-slate-600 dark:text-slate-300 leading-relaxed text-[12px]">
+          <p className="text-slate-700 dark:text-slate-300 leading-relaxed text-[12px] font-medium">
             {language === "bn" ? (
               <>আপনার আবেদন যাচাই করে প্রশাসন অনুমোদন দিলে আপনি স্বয়ংক্রিয়ভাবে <strong>৳৯৯ প্যাকেজ (১-সেমিস্টার প্ল্যান)</strong> পাবেন:</>
             ) : (
