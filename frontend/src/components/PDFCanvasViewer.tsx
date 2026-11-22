@@ -60,7 +60,7 @@ export default function PDFCanvasViewer({
   pageExtraRotations = {},
   pageOrder,
   viewMode = "scroll",
-  watermarkText,
+  watermarkText = "NoteLagbe",
   onFallbackRequested,
 }: PDFCanvasViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -420,13 +420,13 @@ export default function PDFCanvasViewer({
             />
             {/* Watermark overlay directly on canvas */}
             {watermarkText && (
-              <div className="absolute inset-0 pointer-events-none z-10 flex flex-wrap items-center justify-around opacity-[0.06] select-none overflow-hidden">
+              <div className="absolute inset-0 pointer-events-none z-10 flex flex-wrap items-center justify-around opacity-[0.05] select-none overflow-hidden">
                 {Array.from({ length: 16 }).map((_, i) => (
                   <div
                     key={i}
-                    className="transform -rotate-45 font-mono text-xs sm:text-sm font-extrabold text-slate-900 whitespace-nowrap p-4"
+                    className="transform -rotate-45 font-sans text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap p-6 tracking-widest select-none"
                   >
-                    NoteLagbe Protected • {watermarkText}
+                    {watermarkText}
                   </div>
                 ))}
               </div>
@@ -490,13 +490,13 @@ export default function PDFCanvasViewer({
 
                 {/* Watermark overlay */}
                 {watermarkText && (
-                  <div className="absolute inset-0 pointer-events-none z-10 flex flex-wrap items-center justify-around opacity-[0.06] select-none overflow-hidden">
+                  <div className="absolute inset-0 pointer-events-none z-10 flex flex-wrap items-center justify-around opacity-[0.05] select-none overflow-hidden">
                     {Array.from({ length: 16 }).map((_, i) => (
                       <div
                         key={i}
-                        className="transform -rotate-45 font-mono text-xs sm:text-sm font-extrabold text-slate-900 whitespace-nowrap p-4"
+                        className="transform -rotate-45 font-sans text-xs sm:text-sm font-bold text-slate-900 whitespace-nowrap p-6 tracking-widest select-none"
                       >
-                        NoteLagbe Protected • {watermarkText}
+                        {watermarkText}
                       </div>
                     ))}
                   </div>

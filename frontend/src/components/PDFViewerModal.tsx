@@ -1662,11 +1662,11 @@ export default function PDFViewerModal({
                     }
               }
             >
-              {/* Security Watermark Overlay for Student Anti-Scraping */}
+              {/* Security Watermark Overlay */}
               <div className="absolute inset-0 pointer-events-none z-10 flex flex-wrap items-center justify-around opacity-[0.05] select-none overflow-hidden">
                 {Array.from({ length: 24 }).map((_, i) => (
-                  <div key={i} className="transform -rotate-45 font-mono text-sm sm:text-base font-extrabold text-slate-900 dark:text-white whitespace-nowrap p-8">
-                    NoteLagbe Protected • {user?.email || "Student Academic Portal"}
+                  <div key={i} className="transform -rotate-45 font-sans text-sm sm:text-base font-bold text-slate-900 dark:text-white whitespace-nowrap p-8 tracking-widest select-none">
+                    NoteLagbe
                   </div>
                 ))}
               </div>
@@ -1788,7 +1788,7 @@ export default function PDFViewerModal({
                     rotation={0}
                     pageExtraRotations={pageExtraRotations}
                     viewMode={pdfViewLayout}
-                    watermarkText={user?.email || "Student Academic Portal"}
+                    watermarkText="NoteLagbe"
                     onFallbackRequested={() => {
                       setDetectedKind("pdf-embed");
                       setEmbedUrl(blobUrl || resolveSafeEmbedUrl(resource.fileUrl, resource.id, isAdminMode));
