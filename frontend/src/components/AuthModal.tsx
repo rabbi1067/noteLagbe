@@ -58,6 +58,7 @@ function AuthModalContent() {
   const [studentId, setStudentId] = useState("");
   const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(false);
+  const [showOptionalFields, setShowOptionalFields] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [showGoogleComingSoon, setShowGoogleComingSoon] = useState(false);
 
@@ -477,11 +478,14 @@ function AuthModalContent() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
       <div 
-        className="w-full max-w-[460px] sm:max-w-[480px] rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 sm:p-7 relative max-h-[92vh] overflow-y-auto"
+        className="w-full max-w-[430px] rounded-[28px] bg-white dark:bg-[#0b0f19] border border-slate-200/90 dark:border-white/10 shadow-2xl p-6 sm:p-7 relative max-h-[92vh] overflow-y-auto transition-all"
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Subtle top inner highlight line */}
+        <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-transparent via-blue-500/50 to-transparent pointer-events-none" />
+
         {/* Close Button */}
         <button
           onClick={() => {
@@ -489,7 +493,7 @@ function AuthModalContent() {
             clearCredentialFields();
             setShowAuthModal(false);
           }}
-          className="absolute top-5 right-5 p-1.5 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+          className="absolute top-5 right-5 p-1.5 rounded-full text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
           title="Close"
           aria-label="Close"
         >
@@ -498,23 +502,65 @@ function AuthModalContent() {
 
         {/* Modal Header */}
         <div className="text-center mb-5">
-          <div className="w-12 h-12 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white mx-auto mb-3 shadow-lg shadow-blue-500/25">
-            {isForgot ? <KeyRound className="w-6 h-6" /> : <Lock className="w-6 h-6" />}
-          </div>
-          <h3 className="text-xl font-bold tracking-tight text-slate-900 dark:text-slate-100">
+          {!isForgot ? (
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-2xl bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 shadow-xs mb-2.5">
+              {/* NoteLagbe Official Squircle Logo */}
+              <div className="w-6 h-6 shrink-0 drop-shadow-sm">
+                <svg viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg" className="w-full h-full">
+                  <defs>
+                    <linearGradient id="nl-auth-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#1d4ed8" />
+                      <stop offset="50%" stopColor="#2563eb" />
+                      <stop offset="100%" stopColor="#4f46e5" />
+                    </linearGradient>
+                    <linearGradient id="nl-auth-ribbon" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#38bdf8" />
+                      <stop offset="100%" stopColor="#60a5fa" />
+                    </linearGradient>
+                    <linearGradient id="nl-auth-page" x1="0%" y1="0%" x2="0%" y2="100%">
+                      <stop offset="0%" stopColor="#f8fafc" />
+                      <stop offset="100%" stopColor="#e2e8f0" />
+                    </linearGradient>
+                    <linearGradient id="nl-auth-star" x1="0%" y1="0%" x2="100%" y2="100%">
+                      <stop offset="0%" stopColor="#fbbf24" />
+                      <stop offset="100%" stopColor="#f59e0b" />
+                    </linearGradient>
+                  </defs>
+                  <rect width="44" height="44" rx="11" fill="url(#nl-auth-bg)" />
+                  <path d="M0 0 L22 0 L0 22 Z" fill="white" fillOpacity="0.15" />
+                  <path d="M9.5 13C9.5 11.9 10.4 11 11.5 11H20.5C21.3 11 22 11.7 22 12.5V30.5C22 31.3 21.3 32 20.5 32H11.5C10.4 32 9.5 31.1 9.5 30V13Z" fill="url(#nl-auth-page)" />
+                  <path d="M34.5 13C34.5 11.9 33.6 11 32.5 11H23.5C22.7 11 22 11.7 22 12.5V30.5C22 31.3 22.7 32 23.5 32H32.5C33.6 32 34.5 31.1 34.5 30V13Z" fill="#ffffff" />
+                  <line x1="22" y1="11" x2="22" y2="32" stroke="#cbd5e1" strokeWidth="1.2" strokeLinecap="round" />
+                  <line x1="12.5" y1="16" x2="19" y2="16" stroke="#94a3b8" strokeWidth="1.2" strokeLinecap="round" />
+                  <line x1="12.5" y1="20" x2="19" y2="20" stroke="#94a3b8" strokeWidth="1.2" strokeLinecap="round" />
+                  <line x1="25" y1="16" x2="31.5" y2="16" stroke="#3b82f6" strokeWidth="1.2" strokeLinecap="round" />
+                  <line x1="25" y1="20" x2="31.5" y2="20" stroke="#94a3b8" strokeWidth="1.2" strokeLinecap="round" />
+                  <path d="M20.5 11V22.5L22 21L23.5 22.5V11H20.5Z" fill="url(#nl-auth-ribbon)" />
+                  <path d="M31.5 7.5L32.2 9.2L34 10L32.2 10.8L31.5 12.5L30.8 10.8L29 10L30.8 9.2L31.5 7.5Z" fill="url(#nl-auth-star)" />
+                </svg>
+              </div>
+              <span className="text-xs font-black tracking-tight text-slate-900 dark:text-white">NoteLagbe</span>
+            </div>
+          ) : (
+            <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-blue-600 to-indigo-600 flex items-center justify-center text-white mx-auto mb-2.5 shadow-lg shadow-blue-500/25">
+              <KeyRound className="w-5 h-5" />
+            </div>
+          )}
+
+          <h3 className="text-2xl font-black tracking-tight text-slate-900 dark:text-white">
             {isForgot
               ? language === "bn"
                 ? "পাসওয়ার্ড রিসেট করুন"
                 : "Reset Your Password"
               : isRegister
                 ? language === "bn"
-                  ? "স্টুডেন্ট অ্যাকাউন্ট তৈরি করুন"
+                  ? "নতুন স্টুডেন্ট অ্যাকাউন্ট"
                   : "Create Student Account"
                 : language === "bn"
                   ? "NoteLagbe-তে স্বাগতম"
                   : "Welcome to NoteLagbe"}
           </h3>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
+          <p className="text-xs text-slate-600 dark:text-slate-400 mt-1 font-medium">
             {isForgot
               ? resetStep === "email"
                 ? language === "bn"
@@ -528,14 +574,14 @@ function AuthModalContent() {
                     ? "আপনার অ্যাকাউন্টের জন্য নতুন পাসওয়ার্ড সেট করুন"
                     : "Create a strong new password for your account"
               : language === "bn"
-                ? "সাউথইস্ট ইউনিভার্সিটি একাডেমিক রিসোর্স ও প্রশ্ন আর্কাইভ"
-                : "Southeast University Academic Resource & Question Archive"}
+                ? "একাডেমিক রিসোর্স ও পরীক্ষা আর্কাইভ"
+                : "Academic Resource & Examination Archive"}
           </p>
         </div>
 
         {/* Tab Toggle for Sign In / Register (Hidden in Forgot Password view) */}
         {!isForgot && (
-          <div className="grid grid-cols-2 p-1 bg-slate-100 dark:bg-slate-800 rounded-xl mb-4 text-xs font-semibold">
+          <div className="grid grid-cols-2 p-1 bg-slate-100 dark:bg-slate-950/70 border border-slate-200/80 dark:border-white/10 rounded-2xl mb-4 text-xs font-semibold transition-colors">
             <button
               type="button"
               onClick={() => {
@@ -543,13 +589,13 @@ function AuthModalContent() {
                 setShowPassword(false);
                 setAuthMode("signin");
               }}
-              className={`py-2 rounded-lg transition-all touch-manipulation cursor-pointer active:scale-95 ${
+              className={`py-2 px-3 rounded-xl transition-all touch-manipulation cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 ${
                 !isRegister
-                  ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm font-bold"
-                  : "text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                  ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md font-bold"
+                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
               }`}
             >
-              {language === "bn" ? "সাইন ইন" : "Sign In"}
+              <span>{language === "bn" ? "সাইন ইন" : "Sign In"}</span>
             </button>
             <button
               type="button"
@@ -558,13 +604,13 @@ function AuthModalContent() {
                 setShowPassword(false);
                 setAuthMode("register");
               }}
-              className={`py-2 rounded-lg transition-all touch-manipulation cursor-pointer active:scale-95 ${
+              className={`py-2 px-3 rounded-xl transition-all touch-manipulation cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 ${
                 isRegister
-                  ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm font-bold"
-                  : "text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                  ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md font-bold"
+                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
               }`}
             >
-              {language === "bn" ? "স্টুডেন্ট রেজিস্টার" : "Student Register"}
+              <span>{language === "bn" ? "নতুন একাউন্ট" : "Register"}</span>
             </button>
           </div>
         )}
@@ -576,7 +622,7 @@ function AuthModalContent() {
               type="button"
               onClick={handleGoogleSignInClick}
               disabled={loading || googleLoading}
-              className="w-full py-2.5 px-4 rounded-xl font-bold text-xs border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 hover:bg-slate-50 dark:hover:bg-slate-750 text-slate-800 dark:text-slate-100 shadow-xs hover:shadow transition-all flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.99] group touch-manipulation select-none"
+              className="w-full py-2.5 px-4 rounded-2xl font-bold text-xs border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 hover:bg-slate-50 dark:hover:bg-white/10 text-slate-800 dark:text-white shadow-xs hover:shadow-md transition-all flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.99] group touch-manipulation select-none"
             >
               {/* Official Multi-Color Google G SVG */}
               <svg className="w-4 h-4 shrink-0 transition-transform group-hover:scale-110" viewBox="0 0 24 24">
@@ -594,18 +640,18 @@ function AuthModalContent() {
                     ? "গুগল দিয়ে সরাসরি সাইন ইন করুন"
                     : "Continue with Google"}
               </span>
-              <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-950/80 text-blue-600 dark:text-blue-400 border border-blue-200 dark:border-blue-800/80 ml-auto hidden sm:inline-block">
+              <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-300 border border-blue-500/20 dark:border-blue-400/30 ml-auto hidden sm:inline-block">
                 1-Click
               </span>
             </button>
 
-            {/* Elegant Divider */}
+            {/* Hairline Sleek Divider */}
             <div className="relative flex items-center justify-center my-3.5">
-              <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
-              <span className="bg-white dark:bg-slate-900 px-3 text-[10px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider shrink-0">
-                {language === "bn" ? "অথবা ইমেইল দিয়ে" : "or continue with email"}
+              <div className="border-t border-slate-200 dark:border-white/10 w-full" />
+              <span className="bg-white dark:bg-[#0b0f19] px-3 text-[10px] font-extrabold text-slate-500 dark:text-slate-400 uppercase tracking-widest shrink-0">
+                {language === "bn" ? "অথবা ইমেইল দিয়ে" : "or with email"}
               </span>
-              <div className="border-t border-slate-200 dark:border-slate-800 w-full" />
+              <div className="border-t border-slate-200 dark:border-white/10 w-full" />
             </div>
           </div>
         )}
@@ -676,7 +722,7 @@ function AuthModalContent() {
                       placeholder={language === "bn" ? "কমপক্ষে ৬ অক্ষর" : "Minimum 6 characters"}
                       value={newPassword}
                       onChange={(e) => setNewPassword(e.target.value.slice(0, 64))}
-                      className="w-full text-xs pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className="w-full text-xs pl-10 pr-10 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-medium transition-all"
                     />
                     <button
                       type="button"
@@ -705,7 +751,7 @@ function AuthModalContent() {
                       placeholder={language === "bn" ? "আবার নতুন পাসওয়ার্ড লিখুন" : "Re-enter new password"}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value.slice(0, 64))}
-                      className="w-full text-xs pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className="w-full text-xs pl-10 pr-10 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-medium transition-all"
                     />
                     <button
                       type="button"
@@ -720,7 +766,7 @@ function AuthModalContent() {
                 <button
                   type="submit"
                   disabled={resetLoading}
-                  className="w-full py-3 px-4 rounded-xl font-bold text-xs text-white bg-blue-600 hover:bg-blue-700 active:scale-[0.99] transition-all shadow-md shadow-blue-500/25 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-3 px-4 rounded-2xl font-bold text-xs text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 active:scale-[0.99] transition-all shadow-lg shadow-indigo-600/25 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {resetLoading ? (
                     <span className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" />
@@ -786,14 +832,14 @@ function AuthModalContent() {
                     placeholder="000000"
                     value={otpCode}
                     onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
-                    className="w-full py-3 px-4 text-center text-lg font-mono font-black tracking-[0.55em] rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full py-3 px-4 text-center text-lg font-mono font-black tracking-[0.55em] rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 transition-all"
                   />
                 </div>
 
                 <button
                   type="submit"
                   disabled={otpLoading || otpCode.length !== 6}
-                  className="w-full py-3 px-4 rounded-xl font-bold text-xs text-white bg-blue-600 hover:bg-blue-700 active:scale-[0.99] transition-all shadow-md shadow-blue-500/25 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-3 px-4 rounded-2xl font-bold text-xs text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 active:scale-[0.99] transition-all shadow-lg shadow-indigo-600/25 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {otpLoading ? (
                     <span className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" />
@@ -853,7 +899,7 @@ function AuthModalContent() {
                       placeholder="e.g. 2022100010045@seu.edu.bd or name@gmail.com"
                       value={forgotEmail}
                       onChange={(e) => setForgotEmail(e.target.value)}
-                      className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                      className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-medium transition-all"
                     />
                   </div>
                   <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 flex items-center gap-1.5">
@@ -867,7 +913,7 @@ function AuthModalContent() {
                 <button
                   type="submit"
                   disabled={forgotLoading}
-                  className="w-full py-3 px-4 rounded-xl font-bold text-xs text-white bg-blue-600 hover:bg-blue-700 active:scale-[0.99] transition-all shadow-md shadow-blue-500/25 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
+                  className="w-full py-3 px-4 rounded-2xl font-bold text-xs text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 active:scale-[0.99] transition-all shadow-lg shadow-indigo-600/25 disabled:opacity-50 flex items-center justify-center gap-2 cursor-pointer"
                 >
                   {forgotLoading ? (
                     <span className="animate-spin rounded-full h-4 w-4 border-2 border-white border-t-transparent" />
@@ -917,7 +963,7 @@ function AuthModalContent() {
                     placeholder={language === "bn" ? "যেমন: Fazle Rabbi" : "e.g. Fazle Rabbi"}
                     value={name}
                     onChange={(e) => setName(e.target.value.slice(0, 60))}
-                    className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-medium transition-all"
                   />
                 </div>
               </div>
@@ -953,57 +999,75 @@ function AuthModalContent() {
                       void warmupBackend();
                     }
                   }}
-                  className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-medium transition-all"
                 />
               </div>
             </div>
 
+            {/* Collapsible Optional Fields for Registration */}
             {isRegister && (
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {language === "bn" ? "স্টুডেন্ট আইডি (ঐচ্ছিক)" : "Student ID (Optional)"}
-                  </label>
-                  <span className="text-[10px] text-slate-400 font-mono">{studentId.length}/20</span>
-                </div>
-                <input
-                  name="studentId"
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                  maxLength={20}
-                  placeholder="e.g. 2022100010045"
-                  value={studentId}
-                  onChange={(e) => setStudentId(e.target.value.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 20))}
-                  className="w-full text-xs px-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
-                />
-              </div>
-            )}
+              <div className="pt-0.5">
+                <button
+                  type="button"
+                  onClick={() => setShowOptionalFields((prev) => !prev)}
+                  className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 flex items-center gap-1 cursor-pointer transition-colors"
+                >
+                  <span className="font-mono text-xs">{showOptionalFields ? "−" : "+"}</span>
+                  <span>
+                    {language === "bn"
+                      ? (showOptionalFields ? "স্টুডেন্ট আইডি ও ফোন লুকান" : "স্টুডেন্ট আইডি ও ফোন নম্বর যোগ করুন (ঐচ্ছিক)")
+                      : (showOptionalFields ? "Hide Student ID & Phone" : "Add Student ID & Phone (Optional)")}
+                  </span>
+                </button>
 
-            {isRegister && (
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {language === "bn" ? "মোবাইল নম্বর (ঐচ্ছিক)" : "Mobile Number (Optional)"}
-                  </label>
-                  <span className="text-[10px] text-slate-400 font-mono">01XXXXXXXXX</span>
-                </div>
-                <div className="relative">
-                  <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    name="phone"
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="tel"
-                    maxLength={15}
-                    placeholder="e.g. 01712345678"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value.replace(/[^0-9+-\s]/g, "").slice(0, 15))}
-                    className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500 font-mono"
-                  />
-                </div>
+                {showOptionalFields && (
+                  <div className="space-y-3 pt-2.5 mt-1 border-t border-slate-200/80 dark:border-white/10 animate-in fade-in duration-200">
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          {language === "bn" ? "স্টুডেন্ট আইডি" : "Student ID"}
+                        </label>
+                        <span className="text-[10px] text-slate-400 font-mono">{studentId.length}/20</span>
+                      </div>
+                      <input
+                        name="studentId"
+                        type="text"
+                        inputMode="numeric"
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        maxLength={20}
+                        placeholder="e.g. 2022100010045"
+                        value={studentId}
+                        onChange={(e) => setStudentId(e.target.value.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 20))}
+                        className="w-full text-xs px-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-mono transition-all"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                          {language === "bn" ? "মোবাইল নম্বর" : "Mobile Number"}
+                        </label>
+                        <span className="text-[10px] text-slate-400 font-mono">01XXXXXXXXX</span>
+                      </div>
+                      <div className="relative">
+                        <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          name="phone"
+                          type="tel"
+                          inputMode="tel"
+                          autoComplete="tel"
+                          maxLength={15}
+                          placeholder="e.g. 01712345678"
+                          value={phone}
+                          onChange={(e) => setPhone(e.target.value.replace(/[^0-9+-\s]/g, "").slice(0, 15))}
+                          className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-mono transition-all"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
@@ -1047,7 +1111,7 @@ function AuthModalContent() {
                   placeholder="••••••••••••"
                   value={password}
                   onChange={(e) => setPassword(e.target.value.slice(0, 64))}
-                  className="w-full text-xs pl-10 pr-10 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 focus:bg-white dark:focus:bg-slate-900 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  className="w-full text-xs pl-10 pr-10 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-medium transition-all"
                 />
                 <button
                   type="button"
@@ -1068,7 +1132,7 @@ function AuthModalContent() {
             <button
               type="submit"
               disabled={loading}
-              className="w-full py-3 px-4 rounded-xl font-bold text-xs text-white bg-blue-600 hover:bg-blue-700 active:scale-[0.99] transition-all shadow-md shadow-blue-500/25 disabled:opacity-70 mt-2 flex items-center justify-center gap-2 cursor-pointer touch-manipulation select-none"
+              className="w-full py-3 px-4 rounded-2xl font-bold text-xs text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:to-violet-500 active:scale-[0.99] transition-all shadow-lg shadow-indigo-600/25 disabled:opacity-70 mt-2 flex items-center justify-center gap-2 cursor-pointer touch-manipulation select-none"
             >
               {loading ? (
                 <>
@@ -1088,7 +1152,7 @@ function AuthModalContent() {
                   </span>
                 </>
               ) : isRegister ? (
-                language === "bn" ? "স্টুডেন্ট রেজিস্ট্রেশন সম্পন্ন করুন" : "Complete Student Registration"
+                language === "bn" ? "রেজিস্ট্রেশন সম্পন্ন করুন" : "Complete Registration"
               ) : (
                 language === "bn" ? "সাইন ইন" : "Sign In"
               )}
@@ -1117,9 +1181,9 @@ function AuthModalContent() {
                   }}
                   className="text-xs text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
                 >
-                  {language === "bn" ? "নতুন স্টুডেন্ট? " : "New SEU student? "}
+                  {language === "bn" ? "নতুন শিক্ষার্থী? " : "New student? "}
                   <span className="font-bold text-blue-600 dark:text-blue-400 underline cursor-pointer">
-                    {language === "bn" ? "এখানে রেজিস্টার করুন" : "Register here"}
+                    {language === "bn" ? "এখানে অ্যাকাউন্ট খুলুন" : "Create account"}
                   </span>
                 </button>
               )}
