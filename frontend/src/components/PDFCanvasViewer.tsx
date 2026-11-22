@@ -104,9 +104,16 @@ export default function PDFCanvasViewer({
       : (blobUrl || null);
     if (!sourceSignature) return;
 
-    // If document is already loaded for this source, do NOT reload it!
-    if (currentDocSourceRef.current === sourceSignature && pdfDoc) {
-      return;
+    // If document is already loaded, do NOT reload it!
+    if (pdfDoc && currentDocSourceRef.current) {
+      if (currentDocSourceRef.current === sourceSignature) {
+        return;
+      }
+      // If already loaded via blobUrl and now received matching bytes, adopt signature without reloading
+      if (currentDocSourceRef.current.startsWith("blob:") && sourceSignature.startsWith("bytes_")) {
+        currentDocSourceRef.current = sourceSignature;
+        return;
+      }
     }
 
     let cancelled = false;

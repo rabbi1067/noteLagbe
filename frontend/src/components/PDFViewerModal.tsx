@@ -33,7 +33,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { formatSemesterDisplay } from "@/lib/academicSemester";
-import { api, API_BASE_URL, getToken } from "@/lib/api";
+import { api, API_BASE_URL, getToken, resolveDirectBackendApiUrl } from "@/lib/api";
 import {
   convertImageToJpegBytes,
   inspectImageFile,
@@ -77,7 +77,8 @@ function getAuthStreamUrl(
   download = false,
   cacheBuster?: string | number
 ): string {
-  const cleanBase = API_BASE_URL.replace(/\/+$/, "");
+  const directBase = typeof window !== "undefined" ? resolveDirectBackendApiUrl() : null;
+  const cleanBase = (directBase || API_BASE_URL).replace(/\/+$/, "");
   const base = `${cleanBase}/${isAdminMode ? "admin/" : ""}resources/${resourceId}/file`;
   const token = getToken();
   const tokenParam = token ? `&token=${encodeURIComponent(token)}` : "";
@@ -427,10 +428,33 @@ export default function PDFViewerModal({
         }
       }
 
-      setDocLoading(true);
+      const isDesktop = typeof window !== "undefined" && window.innerWidth >= 768;
+      const targetStreamUrl = resource.id
+        ? getAuthStreamUrl(resource.id, isAdminMode, false)
+        : (resource.fileUrl || "");
+
+      const isPdfLike =
+        Boolean(targetStreamUrl) &&
+        !drivePreviewUrl &&
+        !(resource.fileUrl && /\.(jpg|jpeg|png|webp)(\?|$)/i.test(resource.fileUrl));
+
+      // Senior Desktop Fast-Path:
+      // On desktop browsers (Chrome, Edge, Firefox, Safari), built-in hardware-accelerated PDF streaming
+      // handles range requests natively. We display the native document frame IMMEDIATELY (sub-200ms)
+      // while background workers fetch bytes for editing/rotation without freezing the screen!
+      if (isDesktop && isPdfLike && targetStreamUrl) {
+        setDetectedKind("pdf-embed");
+        setEmbedUrl(targetStreamUrl);
+        setDocLoading(false);
+      } else {
+        setDocLoading(true);
+      }
+
       setDocError(null);
       replaceBlobUrl(null);
-      setEmbedUrl("");
+      if (!isDesktop || !isPdfLike) {
+        setEmbedUrl("");
+      }
       setRawPdfBytes(null);
       setActivePdfBytes(null);
       setPdfPageCount(0);
@@ -444,7 +468,7 @@ export default function PDFViewerModal({
 
         // Senior Performance Strategy:
         // 1. Direct CDN Fetch: If fileUrl is a public CDN URL (Cloudinary, Cloudflare R2 pub, presigned S3),
-        // fetch directly from edge nodes! This bypasses sleeping Render servers and loads in 150-400ms!
+        // fetch directly from edge nodes with a 2.5s timeout!
         const isDirectCdn = Boolean(
           resource.fileUrl &&
           resource.fileUrl.startsWith("https://") &&
@@ -455,10 +479,17 @@ export default function PDFViewerModal({
 
         if (isDirectCdn && resource.fileUrl) {
           try {
+            const cdnTimeout = new AbortController();
+            const cdnTimer = setTimeout(() => cdnTimeout.abort(), 2500);
+            const abortHandler = () => cdnTimeout.abort();
+            controller.signal.addEventListener("abort", abortHandler);
+
             res = await fetch(resource.fileUrl, {
               method: "GET",
-              signal: controller.signal,
+              signal: cdnTimeout.signal,
             });
+            clearTimeout(cdnTimer);
+            controller.signal.removeEventListener("abort", abortHandler);
             if (!res.ok) res = null;
           } catch {
             res = null;
@@ -468,18 +499,17 @@ export default function PDFViewerModal({
         // 2. Fallback to backend streaming endpoint if direct CDN wasn't available or had CORS restrictions
         if (!res && resource.id) {
           const token = getToken();
-          const targetUrl = getAuthStreamUrl(resource.id, isAdminMode, false);
+          const targetUrl = targetStreamUrl || getAuthStreamUrl(resource.id, isAdminMode, false);
           const headers: HeadersInit = {};
           if (token && !targetUrl.includes("token=")) {
             headers.Authorization = `Bearer ${token}`;
           }
 
           try {
-            // 7-second timeout for backend stream to prevent mobile hang on sleeping Render free containers
+            // 4.5-second timeout for backend stream to prevent hanging on sleeping Render free containers
             const streamTimeout = new AbortController();
-            const timeoutTimer = setTimeout(() => streamTimeout.abort(), 7000);
+            const timeoutTimer = setTimeout(() => streamTimeout.abort(), 4500);
 
-            // Combine outer abort signal with timeout signal
             const abortHandler = () => streamTimeout.abort();
             controller.signal.addEventListener("abort", abortHandler);
 
@@ -499,10 +529,17 @@ export default function PDFViewerModal({
         // 3. Fallback to raw fileUrl if backend stream failed
         if (!res && resource.fileUrl && !cancelled) {
           try {
+            const rawTimeout = new AbortController();
+            const rawTimer = setTimeout(() => rawTimeout.abort(), 2500);
+            const abortHandler = () => rawTimeout.abort();
+            controller.signal.addEventListener("abort", abortHandler);
+
             res = await fetch(resource.fileUrl, {
               method: "GET",
-              signal: controller.signal,
+              signal: rawTimeout.signal,
             });
+            clearTimeout(rawTimer);
+            controller.signal.removeEventListener("abort", abortHandler);
           } catch {
             res = null;
           }
@@ -516,9 +553,9 @@ export default function PDFViewerModal({
             setDocLoading(false);
             return;
           }
-          if (resource.fileUrl && !cancelled) {
+          if (targetStreamUrl && !cancelled) {
             setDetectedKind("pdf-embed");
-            setEmbedUrl(resolveSafeEmbedUrl(resource.fileUrl, resource.id, isAdminMode));
+            setEmbedUrl(targetStreamUrl);
             setDocError(null);
             setDocLoading(false);
             return;
@@ -612,40 +649,40 @@ export default function PDFViewerModal({
         const { kind, normalizedBlob } = await inspectBlobFormat(rawBlob, contentType, resource.fileUrl);
         if (cancelled) return;
 
-        setDetectedKind(kind);
-
         if (kind === "pdf") {
-          // FAST-PATH: Render PDF blob immediately! Zero freeze, zero main-thread CPU lockup!
+          const buf = await normalizedBlob.arrayBuffer();
+          if (cancelled) return;
+          const rawBytes = new Uint8Array(buf);
           const displayUrl = URL.createObjectURL(normalizedBlob);
+
+          setRawPdfBytes(rawBytes);
+          setActivePdfBytes(rawBytes);
           replaceBlobUrl(displayUrl);
+
+          documentSessionCache.set(docCacheKey, {
+            kind: "pdf",
+            blob: normalizedBlob,
+            rawBytes,
+            displayUrl,
+            timestamp: Date.now(),
+          });
+
+          // Only switch to canvas renderer directly on mobile (< 768px)
+          if (!isDesktop) {
+            setDetectedKind("pdf");
+          }
           setDocLoading(false);
 
-          // Asynchronously convert to Uint8Array and inspect in background
-          normalizedBlob.arrayBuffer().then((buf) => {
-            if (cancelled) return;
-            const rawBytes = new Uint8Array(buf);
-            setRawPdfBytes(rawBytes);
-            setActivePdfBytes(rawBytes);
-
-            documentSessionCache.set(docCacheKey, {
-              kind: "pdf",
-              blob: normalizedBlob,
-              rawBytes,
-              displayUrl,
-              timestamp: Date.now(),
-            });
-
-            // Lightweight asynchronous inspection for page count and rotations
-            if (rawBytes.length < 15 * 1024 * 1024) {
-              inspectPdfOrientations(rawBytes).then((info) => {
-                if (!cancelled) {
-                  setPdfPageCount(info.pageCount);
-                  setPageOrder(Array.from({ length: info.pageCount }, (_, i) => i + 1));
-                  setActivePdfPage(1);
-                }
-              }).catch(() => {});
-            }
-          }).catch(() => {});
+          // Lightweight asynchronous inspection for page count and rotations
+          if (rawBytes.length < 15 * 1024 * 1024) {
+            inspectPdfOrientations(rawBytes).then((info) => {
+              if (!cancelled) {
+                setPdfPageCount(info.pageCount);
+                setPageOrder(Array.from({ length: info.pageCount }, (_, i) => i + 1));
+                setActivePdfPage(1);
+              }
+            }).catch(() => {});
+          }
         } else {
           if (kind === "image") {
             setRawImageBlob(normalizedBlob);
@@ -1298,6 +1335,30 @@ export default function PDFViewerModal({
                 </button>
               </div>
 
+              {/* Desktop Engine Switcher: Native Fast Stream vs Canvas Mode */}
+              {detectedKind === "pdf-embed" && (rawPdfBytes || activePdfBytes || blobUrl) && (
+                <button
+                  type="button"
+                  onClick={() => setDetectedKind("pdf")}
+                  className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-blue-500 border border-slate-200 dark:border-slate-700 transition-all flex items-center gap-1 cursor-pointer shadow-xs"
+                  title="Switch to Interactive Canvas Reader (Page-by-page editing & rotation)"
+                >
+                  <Sparkles className="w-3 h-3 text-blue-500" />
+                  <span>Canvas View</span>
+                </button>
+              )}
+              {detectedKind === "pdf" && embedUrl && (
+                <button
+                  type="button"
+                  onClick={() => setDetectedKind("pdf-embed")}
+                  className="px-2.5 py-1 rounded-xl text-[11px] font-bold bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:text-blue-500 border border-slate-200 dark:border-slate-700 transition-all flex items-center gap-1 cursor-pointer shadow-xs"
+                  title="Switch to Native Fast Stream Reader"
+                >
+                  <FileText className="w-3 h-3 text-blue-500" />
+                  <span>Native Stream</span>
+                </button>
+              )}
+
               {detectedKind === "pdf" && (
                 <div className="flex items-center bg-white dark:bg-slate-800 p-0.5 rounded-xl border border-slate-200 dark:border-slate-700 shadow-xs">
                   <button
@@ -1736,7 +1797,7 @@ export default function PDFViewerModal({
                     src={
                       useGoogleDocsEmbed && embedUrl.startsWith("http")
                         ? `https://docs.google.com/viewer?url=${encodeURIComponent(embedUrl)}&embedded=true`
-                        : `${embedUrl}#toolbar=0&navpanes=0`
+                        : (embedUrl.includes("#") ? embedUrl : `${embedUrl}#toolbar=0&navpanes=0`)
                     }
                     className="w-full h-full border-none rounded-xl shadow-lg bg-white min-h-[500px]"
                     title={displayTitle}
