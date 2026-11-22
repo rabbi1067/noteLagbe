@@ -371,4 +371,13 @@ class AdminAuditAndClearLogsTest {
                 eq(regularAdmin),
                 eq(httpRequest));
     }
+
+    @Test
+    void getActivityLogs_hasSuperAdminPreAuthorizeAnnotation() throws Exception {
+        var method = AdminController.class.getMethod("getActivityLogs", int.class, int.class, String.class, String.class);
+        org.springframework.security.access.prepost.PreAuthorize preAuth =
+                method.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        assertNotNull(preAuth, "getActivityLogs MUST have @PreAuthorize annotation");
+        assertEquals("hasRole('SUPER_ADMIN')", preAuth.value(), "getActivityLogs must strictly require ROLE_SUPER_ADMIN");
+    }
 }

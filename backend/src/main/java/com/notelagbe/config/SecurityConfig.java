@@ -73,6 +73,9 @@ public class SecurityConfig {
                     "/api/chat/**"
                 ).permitAll()
 
+                // Activity & Security Audit Logs (Strictly Super Admin Only)
+                .requestMatchers("/api/admin/activity-logs/**", "/api/admin/activity-logs").hasRole("SUPER_ADMIN")
+
                 // Admin & Staff Sync and Management Endpoints
                 .requestMatchers(HttpMethod.POST, "/api/departments/sync", "/api/teachers/sync-cse").hasAnyRole("ADMIN", "SUPER_ADMIN", "MANAGER")
                 .requestMatchers("/api/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN", "MANAGER")

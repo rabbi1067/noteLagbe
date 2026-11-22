@@ -1047,7 +1047,7 @@ export const api = {
     deleteNotice: (id: number) => request<any>(`/admin/notices/${id}`, { method: "DELETE" }),
     toggleNoticeStatus: (id: number) => request<any>(`/admin/notices/${id}/toggle-status`, { method: "PUT" }),
 
-    // Security & Activity Logs (All Admins)
+    // Security & Activity Logs (Super Admin Only)
     getActivityLogs: (params?: { page?: number; size?: number; search?: string; actionType?: string }) => {
       const q = new URLSearchParams();
       if (params?.page !== undefined) q.set("page", params.page.toString());

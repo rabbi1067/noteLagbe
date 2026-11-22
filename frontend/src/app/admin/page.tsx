@@ -1784,8 +1784,20 @@ export default function AdminDashboardPage() {
     }
   };
 
+  // Guard: if non-Super Admin somehow navigates to activityLogs tab, auto-fallback to overview
   useEffect(() => {
-    if (!isAdmin || activeTab !== "activityLogs") return;
+    if (!isSuperAdmin && activeTab === "activityLogs") {
+      setActiveTab("overview");
+      toast.error(
+        language === "bn"
+          ? "অ্যাক্সেস সংরক্ষিত: সিকিউরিটি ও অ্যাক্টিভিটি অডিট লগ শুধুমাত্র সুপার অ্যাডমিনের জন্য অনুমোদিত।"
+          : "Access Denied: Security & Activity Logs are strictly restricted to Super Administrators."
+      );
+    }
+  }, [isSuperAdmin, activeTab, language]);
+
+  useEffect(() => {
+    if (!isSuperAdmin || activeTab !== "activityLogs") return;
     let active = true;
     queueMicrotask(() => {
       if (active) {
@@ -1795,16 +1807,16 @@ export default function AdminDashboardPage() {
     return () => {
       active = false;
     };
-  }, [isAdmin, activeTab, activityLogPage, activityLogSearch, activityLogCategory, loadActivityLogs]);
+  }, [isSuperAdmin, activeTab, activityLogPage, activityLogSearch, activityLogCategory, loadActivityLogs]);
 
-  // Real-time automatic polling (4 seconds) when viewing Security & Activity Logs tab
+  // Real-time automatic polling (4 seconds) when viewing Security & Activity Logs tab (Super Admin Only)
   useEffect(() => {
-    if (!isAdmin || activeTab !== "activityLogs") return;
+    if (!isSuperAdmin || activeTab !== "activityLogs") return;
     const interval = setInterval(() => {
       loadActivityLogs(activityLogPage, activityLogSearch, activityLogCategory);
     }, 4000);
     return () => clearInterval(interval);
-  }, [isAdmin, activeTab, activityLogPage, activityLogSearch, activityLogCategory, loadActivityLogs]);
+  }, [isSuperAdmin, activeTab, activityLogPage, activityLogSearch, activityLogCategory, loadActivityLogs]);
 
 
   // Data Loading
@@ -1902,7 +1914,7 @@ export default function AdminDashboardPage() {
       return;
     }
 
-    if (activeTab === "activityLogs" || entity === "activity_log") {
+    if (isSuperAdmin && (activeTab === "activityLogs" || entity === "activity_log")) {
       loadActivityLogs(activityLogPage, activityLogSearch, activityLogCategory);
     }
 
@@ -5556,26 +5568,28 @@ export default function AdminDashboardPage() {
                   </span>
                 </button>
 
-                <button
-                  onClick={() => {
-                    setActiveTab("activityLogs");
-                    setMobileSidebarOpen(false);
-                    loadActivityLogs(1, activityLogSearch, activityLogCategory);
-                  }}
-                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-all ${
-                    activeTab === "activityLogs"
-                      ? "bg-blue-600 text-white font-bold shadow-md shadow-blue-600/25"
-                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60"
-                  }`}
-                >
-                  <div className="flex items-center gap-3">
-                    <Activity className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
-                    <span>Security & Activity Logs</span>
-                  </div>
-                  <span className="font-mono text-[11px] px-2 py-0.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-bold">
-                    {activityLogsData.totalItems > 0 ? activityLogsData.totalItems : "Live"}
-                  </span>
-                </button>
+                {isSuperAdmin && (
+                  <button
+                    onClick={() => {
+                      setActiveTab("activityLogs");
+                      setMobileSidebarOpen(false);
+                      loadActivityLogs(1, activityLogSearch, activityLogCategory);
+                    }}
+                    className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-all ${
+                      activeTab === "activityLogs"
+                        ? "bg-blue-600 text-white font-bold shadow-md shadow-blue-600/25"
+                        : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60"
+                    }`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <Activity className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
+                      <span>Security & Activity Logs</span>
+                    </div>
+                    <span className="font-mono text-[11px] px-2 py-0.5 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-bold">
+                      {activityLogsData.totalItems > 0 ? activityLogsData.totalItems : "Live"}
+                    </span>
+                  </button>
+                )}
 
                 <button
                   onClick={() => {
@@ -11744,9 +11758,9 @@ export default function AdminDashboardPage() {
           )}
 
           {/* ========================================================================= */}
-          {/* TAB: ENTERPRISE ACTIVITY & AUDIT LOGS (365-DAY ROLLING RETENTION)          */}
+          {/* TAB: ENTERPRISE ACTIVITY & AUDIT LOGS (STRICTLY SUPER ADMIN ONLY)          */}
           {/* ========================================================================= */}
-          {activeTab === "activityLogs" && (
+          {isSuperAdmin && activeTab === "activityLogs" && (
             <div className="space-y-6">
               {/* Top Banner Header Card */}
               <div className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm">

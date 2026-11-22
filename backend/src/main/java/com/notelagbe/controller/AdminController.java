@@ -170,9 +170,10 @@ public class AdminController {
 
 
     // ==========================================
-    // Audit & Activity Logs (All Admins)
+    // Audit & Activity Logs (Super Admin Only)
     // ==========================================
     @GetMapping("/activity-logs")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<ActivityLogPageResponse> getActivityLogs(
             @RequestParam(defaultValue = "1") int page,
             @RequestParam(defaultValue = "15") int size,
