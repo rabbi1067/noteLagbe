@@ -20,7 +20,7 @@ public class ContributionRequest {
     private Resource uploadedResource;
 
     @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "requested_course1_id", nullable = false)
+    @JoinColumn(name = "requested_course1_id", nullable = true)
     private Course requestedCourse1;
 
     @ManyToOne(fetch = FetchType.EAGER)
@@ -28,12 +28,16 @@ public class ContributionRequest {
     private Teacher requestedTeacher1;
 
     @ManyToOne(fetch = FetchType.EAGER)
-    @JoinColumn(name = "requested_course2_id", nullable = false)
+    @JoinColumn(name = "requested_course2_id", nullable = true)
     private Course requestedCourse2;
 
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "requested_teacher2_id")
     private Teacher requestedTeacher2;
+
+    @Enumerated(EnumType.STRING)
+    @Column(length = 32)
+    private ContributionRewardType rewardType = ContributionRewardType.INSTANT_2_COURSES;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 32)
@@ -77,6 +81,9 @@ public class ContributionRequest {
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+
+    public ContributionRewardType getRewardType() { return rewardType != null ? rewardType : ContributionRewardType.INSTANT_2_COURSES; }
+    public void setRewardType(ContributionRewardType rewardType) { this.rewardType = rewardType; }
 
     public LocalDateTime getReviewedAt() { return reviewedAt; }
     public void setReviewedAt(LocalDateTime reviewedAt) { this.reviewedAt = reviewedAt; }

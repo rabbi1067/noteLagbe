@@ -34,6 +34,7 @@ import {
   CheckCheck,
   Camera,
   ArrowLeft,
+  Coins,
 } from "lucide-react";
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
@@ -126,6 +127,7 @@ export default function ContributePage() {
   const [myContributions, setMyContributions] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [formStep, setFormStep] = useState<1 | 2>(1);
+  const [rewardOption, setRewardOption] = useState<"instant_2_courses" | "wallet_10_credits">("instant_2_courses");
 
   // Form Fields (Empty defaults so student must explicitly select all required fields)
   const [title, setTitle] = useState("");
@@ -151,8 +153,9 @@ export default function ContributePage() {
     facultyInitial?: string;
     semester: string;
     resourceType: string;
-    requestedCourse1: { code: string; title?: string; teacherName?: string; teacherInitial?: string };
-    requestedCourse2: { code: string; title?: string; teacherName?: string; teacherInitial?: string };
+    rewardOption?: "instant_2_courses" | "wallet_10_credits";
+    requestedCourse1?: { code: string; title?: string; teacherName?: string; teacherInitial?: string };
+    requestedCourse2?: { code: string; title?: string; teacherName?: string; teacherInitial?: string };
     submittedAt: string;
   } | null>(null);
 
@@ -812,72 +815,74 @@ export default function ContributePage() {
       return;
     }
 
-    // Step 2 Reward Course & Faculty Validations
-    if (!requestedCourseCode1 || !requestedCourseCode2) {
-      toast.error(
-        language === "bn"
-          ? "অনুগ্রহ করে ৩ মাসের ফ্রি অ্যাক্সেস পেতে ২টি উপহার কোর্স নির্বাচন করুন।"
-          : "Please select both 2 reward courses to unlock for 3 months free."
-      );
-      return;
-    }
+    // Step 2 Reward Course & Faculty Validations (Only required if instant 2 courses reward is chosen)
+    if (rewardOption === "instant_2_courses") {
+      if (!requestedCourseCode1 || !requestedCourseCode2) {
+        toast.error(
+          language === "bn"
+            ? "অনুগ্রহ করে ৩ মাসের ফ্রি অ্যাক্সেস পেতে ২টি উপহার কোর্স নির্বাচন করুন।"
+            : "Please select both 2 reward courses to unlock for 3 months free."
+        );
+        return;
+      }
 
-    if (req1Teachers.length === 0) {
-      toast.error(
-        language === "bn"
-          ? `১ম কোর্স (${requestedCourseCode1})-এ কোনো শিক্ষক অ্যাসাইন নেই। অনুগ্রহ করে এমন একটি কোর্স বেছে নিন যাতে শিক্ষক অ্যাসাইন করা আছে!`
-          : `No faculty is assigned to 1st course (${requestedCourseCode1}). Please choose a course with assigned faculties.`
-      );
-      return;
-    }
+      if (req1Teachers.length === 0) {
+        toast.error(
+          language === "bn"
+            ? `১ম কোর্স (${requestedCourseCode1})-এ কোনো শিক্ষক অ্যাসাইন নেই। অনুগ্রহ করে এমন একটি কোর্স বেছে নিন যাতে শিক্ষক অ্যাসাইন করা আছে!`
+            : `No faculty is assigned to 1st course (${requestedCourseCode1}). Please choose a course with assigned faculties.`
+        );
+        return;
+      }
 
-    if (!requestedTeacherId1) {
-      toast.error(
-        language === "bn"
-          ? `অনুগ্রহ করে ১ম কোর্স (${requestedCourseCode1})-এর জন্য নির্দিষ্ট শিক্ষক/ফ্যাকাল্টি নির্বাচন করুন!`
-          : `Please select the assigned faculty for 1st course (${requestedCourseCode1})!`
-      );
-      return;
-    }
+      if (!requestedTeacherId1) {
+        toast.error(
+          language === "bn"
+            ? `অনুগ্রহ করে ১ম কোর্স (${requestedCourseCode1})-এর জন্য নির্দিষ্ট শিক্ষক/ফ্যাকাল্টি নির্বাচন করুন!`
+            : `Please select the assigned faculty for 1st course (${requestedCourseCode1})!`
+        );
+        return;
+      }
 
-    if (req2Teachers.length === 0) {
-      toast.error(
-        language === "bn"
-          ? `২য় কোর্স (${requestedCourseCode2})-এ কোনো শিক্ষক অ্যাসাইন নেই। অনুগ্রহ করে এমন একটি কোর্স বেছে নিন যাতে শিক্ষক অ্যাসাইন করা আছে!`
-          : `No faculty is assigned to 2nd course (${requestedCourseCode2}). Please choose a course with assigned faculties.`
-      );
-      return;
-    }
+      if (req2Teachers.length === 0) {
+        toast.error(
+          language === "bn"
+            ? `২য় কোর্স (${requestedCourseCode2})-এ কোনো শিক্ষক অ্যাসাইন নেই। অনুগ্রহ করে এমন একটি কোর্স বেছে নিন যাতে শিক্ষক অ্যাসাইন করা আছে!`
+            : `No faculty is assigned to 2nd course (${requestedCourseCode2}). Please choose a course with assigned faculties.`
+        );
+        return;
+      }
 
-    if (!requestedTeacherId2) {
-      toast.error(
-        language === "bn"
-          ? `অনুগ্রহ করে ২য় কোর্স (${requestedCourseCode2})-এর জন্য নির্দিষ্ট শিক্ষক/ফ্যাকাল্টি নির্বাচন করুন!`
-          : `Please select the assigned faculty for 2nd course (${requestedCourseCode2})!`
-      );
-      return;
-    }
+      if (!requestedTeacherId2) {
+        toast.error(
+          language === "bn"
+            ? `অনুগ্রহ করে ২য় কোর্স (${requestedCourseCode2})-এর জন্য নির্দিষ্ট শিক্ষক/ফ্যাকাল্টি নির্বাচন করুন!`
+            : `Please select the assigned faculty for 2nd course (${requestedCourseCode2})!`
+        );
+        return;
+      }
 
-    if (requestedCourseCode1.toLowerCase() === requestedCourseCode2.toLowerCase()) {
-      toast.error(
-        language === "bn"
-          ? "পুরস্কারের জন্য অনুগ্রহ করে দুটি ভিন্ন কোর্স নির্বাচন করুন (একই কোর্স দুইবার নেওয়া যাবে না)!"
-          : "Please select two distinct courses for your unlock reward!"
-      );
-      return;
-    }
+      if (requestedCourseCode1.toLowerCase() === requestedCourseCode2.toLowerCase()) {
+        toast.error(
+          language === "bn"
+            ? "পুরস্কারের জন্য অনুগ্রহ করে দুটি ভিন্ন কোর্স নির্বাচন করুন (একই কোর্স দুইবার নেওয়া যাবে না)!"
+            : "Please select two distinct courses for your unlock reward!"
+        );
+        return;
+      }
 
-    if (
-      courseCode &&
-      (courseCode.toLowerCase() === requestedCourseCode1.toLowerCase() ||
-        courseCode.toLowerCase() === requestedCourseCode2.toLowerCase())
-    ) {
-      toast.error(
-        language === "bn"
-          ? `আপনি যে কোর্সের নোট দিচ্ছেন (${courseCode}), সেটি উপহার হিসেবে নেওয়া যাবে না। অনুগ্রহ করে অন্য ২টি ভিন্ন কোর্স নির্বাচন করুন!`
-          : `You cannot choose the same course (${courseCode}) you are uploading for! Please choose 2 different courses.`
-      );
-      return;
+      if (
+        courseCode &&
+        (courseCode.toLowerCase() === requestedCourseCode1.toLowerCase() ||
+          courseCode.toLowerCase() === requestedCourseCode2.toLowerCase())
+      ) {
+        toast.error(
+          language === "bn"
+            ? `আপনি যে কোর্সের নোট দিচ্ছেন (${courseCode}), সেটি উপহার হিসেবে নেওয়া যাবে না। অনুগ্রহ করে অন্য ২টি ভিন্ন কোর্স নির্বাচন করুন!`
+            : `You cannot choose the same course (${courseCode}) you are uploading for! Please choose 2 different courses.`
+        );
+        return;
+      }
     }
 
     const cleanTitle = title.trim();
@@ -893,7 +898,7 @@ export default function ContributePage() {
 
     setLoading(true);
     try {
-      const res = await api.contributions.submit({
+      const payload: any = {
         title: cleanTitle,
         resourceType,
         fileUrl: cleanUrl,
@@ -901,19 +906,29 @@ export default function ContributePage() {
         courseCode,
         department: selectedDepartment,
         teacherId: (selectedTeacherId === "CENTRAL" || Number(selectedTeacherId) === -1) ? null : Number(selectedTeacherId),
-        requestedCourseCode1,
-        requestedTeacherId1: requestedTeacherId1 ? Number(requestedTeacherId1) : null,
-        requestedCourseCode2,
-        requestedTeacherId2: requestedTeacherId2 ? Number(requestedTeacherId2) : null,
+        rewardType: rewardOption === "instant_2_courses" ? "INSTANT_2_COURSES" : "WALLET_10_CREDITS",
         semesterName: cleanSemester,
         year: finalYear,
-      });
+      };
+
+      if (rewardOption === "instant_2_courses") {
+        payload.requestedCourseCode1 = requestedCourseCode1;
+        payload.requestedTeacherId1 = requestedTeacherId1 ? Number(requestedTeacherId1) : null;
+        payload.requestedCourseCode2 = requestedCourseCode2;
+        payload.requestedTeacherId2 = requestedTeacherId2 ? Number(requestedTeacherId2) : null;
+      }
+
+      const res = await api.contributions.submit(payload);
 
       confetti({ particleCount: 120, spread: 80, origin: { y: 0.5 } });
       toast.success(
-        language === "bn"
-          ? "আপনার অ্যাকাডেমিক ম্যাটেরিয়াল সফলভাবে জমা হয়েছে! অ্যাডমিন অনুমোদন করলেই নির্বাচিত ২টি কোর্স ৩ মাসের জন্য সম্পূর্ণ ফ্রিতে আনলক হয়ে যাবে।"
-          : "Contribution submitted successfully! Once verified by an admin, your 2 selected reward courses will unlock for 3 months free."
+        rewardOption === "wallet_10_credits"
+          ? language === "bn"
+            ? "আপনার অ্যাকাডেমিক ম্যাটেরিয়াল সফলভাবে জমা হয়েছে! অ্যাডমিন অনুমোদন করলেই ওয়ালেটে ১০ ক্রেডিট (৬ মাস মেয়াদ) জমা হয়ে যাবে।"
+            : "Contribution submitted successfully! Once approved, 10 Credits (valid for 6 months) will be deposited to your wallet."
+          : language === "bn"
+            ? "আপনার অ্যাকাডেমিক ম্যাটেরিয়াল সফলভাবে জমা হয়েছে! অ্যাডমিন অনুমোদন করলেই নির্বাচিত ২টি কোর্স ৩ মাসের জন্য সম্পূর্ণ ফ্রিতে আনলক হয়ে যাবে।"
+            : "Contribution submitted successfully! Once verified by an admin, your 2 selected reward courses will unlock for 3 months free."
       );
 
       const req1Obj = courses.find((c) => c.code?.toLowerCase() === requestedCourseCode1?.toLowerCase());
@@ -931,18 +946,19 @@ export default function ContributePage() {
         facultyInitial: selectedTeacherObj?.initial || "",
         semester: cleanSemester,
         resourceType,
-        requestedCourse1: {
+        rewardOption,
+        requestedCourse1: rewardOption === "instant_2_courses" ? {
           code: requestedCourseCode1,
           title: req1Obj?.title || requestedCourseCode1,
           teacherName: req1TeacherObj?.name,
           teacherInitial: req1TeacherObj?.initial,
-        },
-        requestedCourse2: {
+        } : undefined,
+        requestedCourse2: rewardOption === "instant_2_courses" ? {
           code: requestedCourseCode2,
           title: req2Obj?.title || requestedCourseCode2,
           teacherName: req2TeacherObj?.name,
           teacherInitial: req2TeacherObj?.initial,
-        },
+        } : undefined,
         submittedAt: new Date().toISOString(),
       });
 
@@ -1085,57 +1101,92 @@ export default function ContributePage() {
               </div>
             </div>
 
-            {/* Selected 2 Reward Courses Showcase */}
+            {/* Selected Reward Showcase (Either 10 Credits or 2 Reward Courses) */}
             <div className="pt-2 space-y-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-xs font-black text-emerald-400 flex items-center gap-1.5">
-                  <Gift className="w-4 h-4 text-emerald-400" />
-                  {language === "bn" ? "আপনার নির্বাচিত ২টি ফ্রি রিওয়ার্ড কোর্স (৩ মাস ফ্রি অ্যাক্সেস):" : "Your 2 Selected Reward Courses (3 Months Free Access):"}
-                </span>
-                <span className="text-[11px] font-bold text-emerald-300 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
-                  {language === "bn" ? "অনুমোদনের সাথে সাথে আনলক" : "Auto-Unlocks Upon Verification"}
-                </span>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                <div className="p-4 rounded-xl bg-gradient-to-br from-emerald-950/60 to-slate-900/80 border border-emerald-500/40 flex items-center gap-3.5 shadow-sm">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center font-black text-sm shrink-0 border border-emerald-500/30">
-                    1
-                  </div>
-                  <div className="min-w-0">
-                    <span className="font-mono text-xs font-black text-emerald-300 block">{submissionSuccessData.requestedCourse1?.code}</span>
-                    <p className="text-xs text-slate-100 font-bold truncate">{submissionSuccessData.requestedCourse1?.title || submissionSuccessData.requestedCourse1?.code}</p>
-                    {submissionSuccessData.requestedCourse1?.teacherName && (
-                      <p className="text-[11px] text-emerald-300 font-semibold truncate flex items-center gap-1 mt-0.5">
-                        <GraduationCap className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                        <span>{submissionSuccessData.requestedCourse1.teacherName} {submissionSuccessData.requestedCourse1.teacherInitial ? `(${submissionSuccessData.requestedCourse1.teacherInitial})` : ""}</span>
-                      </p>
-                    )}
-                    <span className="text-[10px] text-emerald-400/90 font-semibold flex items-center gap-1 mt-0.5">
-                      <Sparkles className="w-3 h-3" /> {language === "bn" ? "৩ মাস (১ সেমিস্টার) ফ্রি" : "3 Months (1 Semester) Free"}
+              {submissionSuccessData.rewardOption === "wallet_10_credits" ? (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-black text-amber-400 flex items-center gap-1.5">
+                      <Coins className="w-4 h-4 text-amber-400" />
+                      {language === "bn" ? "আপনার ওয়ালেট পুরস্কার (১০ ক্রেডিট • ৬ মাস মেয়াদ):" : "Your Wallet Reward (10 Credits • 6 Months Validity):"}
+                    </span>
+                    <span className="text-[11px] font-bold text-amber-300 bg-amber-500/10 px-2.5 py-0.5 rounded-full border border-amber-500/20">
+                      {language === "bn" ? "অনুমোদনের সাথে সাথে জমা" : "Auto-Credited Upon Verification"}
                     </span>
                   </div>
-                </div>
 
-                <div className="p-4 rounded-xl bg-gradient-to-br from-teal-950/60 to-slate-900/80 border border-teal-500/40 flex items-center gap-3.5 shadow-sm">
-                  <div className="w-10 h-10 rounded-xl bg-teal-500/20 text-teal-300 flex items-center justify-center font-black text-sm shrink-0 border border-teal-500/30">
-                    2
-                  </div>
-                  <div className="min-w-0">
-                    <span className="font-mono text-xs font-black text-teal-300 block">{submissionSuccessData.requestedCourse2?.code}</span>
-                    <p className="text-xs text-slate-100 font-bold truncate">{submissionSuccessData.requestedCourse2?.title || submissionSuccessData.requestedCourse2?.code}</p>
-                    {submissionSuccessData.requestedCourse2?.teacherName && (
-                      <p className="text-[11px] text-teal-300 font-semibold truncate flex items-center gap-1 mt-0.5">
-                        <GraduationCap className="w-3.5 h-3.5 text-teal-400 shrink-0" />
-                        <span>{submissionSuccessData.requestedCourse2.teacherName} {submissionSuccessData.requestedCourse2.teacherInitial ? `(${submissionSuccessData.requestedCourse2.teacherInitial})` : ""}</span>
+                  <div className="p-4 rounded-xl bg-gradient-to-br from-amber-950/60 to-slate-900/80 border border-amber-500/40 flex items-center gap-3.5 shadow-sm">
+                    <div className="w-10 h-10 rounded-xl bg-amber-500/20 text-amber-300 flex items-center justify-center font-black text-sm shrink-0 border border-amber-500/30">
+                      🪙
+                    </div>
+                    <div className="min-w-0">
+                      <span className="text-sm font-black text-amber-300 block">
+                        {language === "bn" ? "+১০ অ্যাকাডেমিক ক্রেডিট" : "+10 Academic Credits"}
+                      </span>
+                      <p className="text-xs text-slate-200 mt-0.5">
+                        {language === "bn"
+                          ? "পরবর্তী সেমিস্টারের যেকোনো ১টি পছন্দের কোর্স ৬ মাসের জন্য সম্পূর্ণ ফ্রিতে আনলক করতে পারবেন।"
+                          : "Use this to unlock any 1 preferred course for 6 months free whenever you want."}
                       </p>
-                    )}
-                    <span className="text-[10px] text-teal-400/90 font-semibold flex items-center gap-1 mt-0.5">
-                      <Sparkles className="w-3 h-3" /> {language === "bn" ? "৩ মাস (১ সেমিস্টার) ফ্রি" : "3 Months (1 Semester) Free"}
+                      <span className="text-[10px] text-amber-400/90 font-semibold flex items-center gap-1 mt-1">
+                        <Clock className="w-3 h-3" /> {language === "bn" ? "মেয়াদ: ভেরিফিকেশন থেকে ৬ মাস (১৮০ দিন)" : "Validity: 6 Months (180 Days) from verification"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-black text-emerald-400 flex items-center gap-1.5">
+                      <Gift className="w-4 h-4 text-emerald-400" />
+                      {language === "bn" ? "আপনার নির্বাচিত ২টি ফ্রি রিওয়ার্ড কোর্স (৩ মাস ফ্রি অ্যাক্সেস):" : "Your 2 Selected Reward Courses (3 Months Free Access):"}
+                    </span>
+                    <span className="text-[11px] font-bold text-emerald-300 bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
+                      {language === "bn" ? "অনুমোদনের সাথে সাথে আনলক" : "Auto-Unlocks Upon Verification"}
                     </span>
                   </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div className="p-4 rounded-xl bg-gradient-to-br from-emerald-950/60 to-slate-900/80 border border-emerald-500/40 flex items-center gap-3.5 shadow-sm">
+                      <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center font-black text-sm shrink-0 border border-emerald-500/30">
+                        1
+                      </div>
+                      <div className="min-w-0">
+                        <span className="font-mono text-xs font-black text-emerald-300 block">{submissionSuccessData.requestedCourse1?.code}</span>
+                        <p className="text-xs text-slate-100 font-bold truncate">{submissionSuccessData.requestedCourse1?.title || submissionSuccessData.requestedCourse1?.code}</p>
+                        {submissionSuccessData.requestedCourse1?.teacherName && (
+                          <p className="text-[11px] text-emerald-300 font-semibold truncate flex items-center gap-1 mt-0.5">
+                            <GraduationCap className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                            <span>{submissionSuccessData.requestedCourse1.teacherName} {submissionSuccessData.requestedCourse1.teacherInitial ? `(${submissionSuccessData.requestedCourse1.teacherInitial})` : ""}</span>
+                          </p>
+                        )}
+                        <span className="text-[10px] text-emerald-400/90 font-semibold flex items-center gap-1 mt-0.5">
+                          <Sparkles className="w-3 h-3" /> {language === "bn" ? "৩ মাস (১ সেমিস্টার) ফ্রি" : "3 Months (1 Semester) Free"}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-gradient-to-br from-teal-950/60 to-slate-900/80 border border-teal-500/40 flex items-center gap-3.5 shadow-sm">
+                      <div className="w-10 h-10 rounded-xl bg-teal-500/20 text-teal-300 flex items-center justify-center font-black text-sm shrink-0 border border-teal-500/30">
+                        2
+                      </div>
+                      <div className="min-w-0">
+                        <span className="font-mono text-xs font-black text-teal-300 block">{submissionSuccessData.requestedCourse2?.code}</span>
+                        <p className="text-xs text-slate-100 font-bold truncate">{submissionSuccessData.requestedCourse2?.title || submissionSuccessData.requestedCourse2?.code}</p>
+                        {submissionSuccessData.requestedCourse2?.teacherName && (
+                          <p className="text-[11px] text-teal-300 font-semibold truncate flex items-center gap-1 mt-0.5">
+                            <GraduationCap className="w-3.5 h-3.5 text-teal-400 shrink-0" />
+                            <span>{submissionSuccessData.requestedCourse2.teacherName} {submissionSuccessData.requestedCourse2.teacherInitial ? `(${submissionSuccessData.requestedCourse2.teacherInitial})` : ""}</span>
+                          </p>
+                        )}
+                        <span className="text-[10px] text-teal-400/90 font-semibold flex items-center gap-1 mt-0.5">
+                          <Sparkles className="w-3 h-3" /> {language === "bn" ? "৩ মাস (১ সেমিস্টার) ফ্রি" : "3 Months (1 Semester) Free"}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Next Steps Progress Guide */}
@@ -1935,26 +1986,114 @@ export default function ContributePage() {
             </div>
           </div>
 
-          {/* Row 4: 🎁 2 REWARD COURSES & FACULTY SELECTION BOX */}
-          <div className="p-5 sm:p-6 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border-2 border-dashed border-emerald-500/40 space-y-5">
-            <div className="flex items-center justify-between flex-wrap gap-2">
-              <div className="flex items-center gap-2">
-                <Gift className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
-                <h3 className="font-extrabold text-xs sm:text-sm text-emerald-950 dark:text-emerald-200">
-                  {language === "bn"
-                    ? "🎁 আপনার ফ্রি উপহার: পছন্দের ২টি কোর্স ও নির্দিষ্ট শিক্ষক বেছে নিন (৩ মাস সম্পূর্ণ ফ্রি)"
-                    : "🎁 Your Free Gift: Unlock Any 2 Courses with Specific Faculty (3 Months Free)"}
-                </h3>
+          {/* SLEEK TOP REWARD SWITCHER (OPTION A: DEFAULT 2 COURSES VS OPTION B: 10 CREDITS) */}
+          <div className="p-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 flex flex-col sm:flex-row gap-1.5 shadow-inner">
+            {/* TAB 1: 🎁 2 COURSES UNLOCK (SELECTED BY DEFAULT) */}
+            <button
+              type="button"
+              onClick={() => setRewardOption("instant_2_courses")}
+              className={`flex-1 py-3 px-4 rounded-xl text-left transition-all flex items-center justify-between gap-3 cursor-pointer ${
+                rewardOption === "instant_2_courses"
+                  ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-black shadow-md border border-emerald-500/40 ring-1 ring-emerald-500/30"
+                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-slate-800"
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                  rewardOption === "instant_2_courses"
+                    ? "bg-emerald-500 text-white shadow-xs"
+                    : "bg-slate-200 dark:bg-slate-700 text-slate-500"
+                }`}>
+                  <Gift className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-black truncate">
+                      {language === "bn" ? "🎁 ২টি কোর্স আনলক (ডিফল্ট)" : "🎁 Unlock 2 Courses (Default)"}
+                    </span>
+                    <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 hidden sm:inline-block">
+                      {language === "bn" ? "৩ মাস ফ্রি" : "3 Months Free"}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    {language === "bn" ? "পছন্দের ২টি কোর্স ৩ মাসের জন্য ফ্রি" : "2 Courses unlocked for 3 months"}
+                  </p>
+                </div>
               </div>
-              <div className="flex items-center gap-2">
-                <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-200 bg-white dark:bg-emerald-900/80 px-2.5 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-700 shadow-xs">
-                  {currentDepartment.code} {language === "bn" ? "ডিপার্টমেন্ট" : "Dept"} ({rewardCourses.length} {language === "bn" ? "কোর্স উপলব্ধ" : "courses"})
-                </span>
-                <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900/60 px-2.5 py-0.5 rounded-full">
-                  {language === "bn" ? "১ সেমিস্টার (৯০ দিন) ফ্রি!" : "1 Full Semester Free!"}
-                </span>
+
+              <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                rewardOption === "instant_2_courses"
+                  ? "border-emerald-500 bg-emerald-500 text-white"
+                  : "border-slate-400 dark:border-slate-600"
+              }`}>
+                {rewardOption === "instant_2_courses" && <Check className="w-2.5 h-2.5 stroke-[3]" />}
               </div>
-            </div>
+            </button>
+
+            {/* TAB 2: 🪙 10 CREDITS IN WALLET (6 MONTHS TIME • 1 COURSE UNLOCK) */}
+            <button
+              type="button"
+              onClick={() => setRewardOption("wallet_10_credits")}
+              className={`flex-1 py-3 px-4 rounded-xl text-left transition-all flex items-center justify-between gap-3 cursor-pointer ${
+                rewardOption === "wallet_10_credits"
+                  ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white font-black shadow-md border border-amber-500/40 ring-1 ring-amber-500/30"
+                  : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-slate-800"
+              }`}
+            >
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 ${
+                  rewardOption === "wallet_10_credits"
+                    ? "bg-amber-500 text-slate-950 shadow-xs"
+                    : "bg-slate-200 dark:bg-slate-700 text-slate-500"
+                }`}>
+                  <Coins className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="text-xs font-black truncate">
+                      {language === "bn" ? "🪙 ১০ ক্রেডিট ওয়ালেটে জমা রাখুন" : "🪙 Save 10 Credits to Wallet"}
+                    </span>
+                    <span className="px-1.5 py-0.2 rounded text-[9px] font-black uppercase bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 hidden sm:inline-block">
+                      {language === "bn" ? "৬ মাস মেয়াদ" : "6 Months Validity"}
+                    </span>
+                  </div>
+                  <p className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                    {language === "bn" ? "পরবর্তী সেমিস্টারের জন্য • ১ কোর্স আনলক" : "For next semester • 1 Course unlock"}
+                  </p>
+                </div>
+              </div>
+
+              <div className={`w-4 h-4 rounded-full border-2 flex items-center justify-center shrink-0 ${
+                rewardOption === "wallet_10_credits"
+                  ? "border-amber-500 bg-amber-500 text-slate-950"
+                  : "border-slate-400 dark:border-slate-600"
+              }`}>
+                {rewardOption === "wallet_10_credits" && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+              </div>
+            </button>
+          </div>
+
+          {/* CASE 1: 🎁 IF "INSTANT 2 COURSES" IS SELECTED (EXACT ORIGINAL LOGIC & TEXT — NO CHANGE) */}
+          {rewardOption === "instant_2_courses" && (
+            <div className="p-5 sm:p-6 rounded-2xl bg-emerald-50 dark:bg-emerald-950/30 border-2 border-dashed border-emerald-500/40 space-y-5 animate-in fade-in duration-200">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className="flex items-center gap-2">
+                  <Gift className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
+                  <h3 className="font-extrabold text-xs sm:text-sm text-emerald-950 dark:text-emerald-200">
+                    {language === "bn"
+                      ? "🎁 আপনার ফ্রি উপহার: পছন্দের ২টি কোর্স ও নির্দিষ্ট শিক্ষক বেছে নিন (৩ মাস সম্পূর্ণ ফ্রি)"
+                      : "🎁 Your Free Gift: Unlock Any 2 Courses with Specific Faculty (3 Months Free)"}
+                  </h3>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="text-[11px] font-bold text-emerald-800 dark:text-emerald-200 bg-white dark:bg-emerald-900/80 px-2.5 py-0.5 rounded-full border border-emerald-300 dark:border-emerald-700 shadow-xs">
+                    {currentDepartment.code} {language === "bn" ? "ডিপার্টমেন্ট" : "Dept"} ({rewardCourses.length} {language === "bn" ? "কোর্স উপলব্ধ" : "courses"})
+                  </span>
+                  <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900/60 px-2.5 py-0.5 rounded-full">
+                    {language === "bn" ? "১ সেমিস্টার (৯০ দিন) ফ্রি!" : "1 Full Semester Free!"}
+                  </span>
+                </div>
+              </div>
 
             {/* Visual Distinction & Guidance Card (Contributing Course vs Reward Gifts) */}
             <div className="p-3.5 sm:p-4 rounded-2xl bg-white/90 dark:bg-slate-900/90 border border-emerald-400/30 flex flex-col sm:flex-row items-center justify-between gap-3 shadow-xs">
@@ -2252,6 +2391,87 @@ export default function ContributePage() {
               </p>
             )}
           </div>
+          )}
+
+          {/* CASE 2: 🪙 IF "WALLET 10 CREDITS" IS SELECTED */}
+          {rewardOption === "wallet_10_credits" && (
+            <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-slate-900/20 border-2 border-dashed border-amber-500/40 space-y-5 animate-in fade-in duration-200">
+              <div className="flex items-center justify-between flex-wrap gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-lg bg-amber-500 text-slate-950 flex items-center justify-center font-black">
+                    <Coins className="w-4 h-4" />
+                  </div>
+                  <h3 className="font-extrabold text-xs sm:text-sm text-amber-950 dark:text-amber-200">
+                    {language === "bn"
+                      ? "🪙 ১০ ক্রেডিট ওয়ালেটে জমা হবে (মেয়াদ: পুরো ৬ মাস)"
+                      : "🪙 10 Credits Added to Wallet (Validity: Full 6 Months)"}
+                  </h3>
+                </div>
+                <span className="text-[11px] font-bold text-amber-800 dark:text-amber-200 bg-amber-500/15 border border-amber-500/30 px-2.5 py-0.5 rounded-full">
+                  {language === "bn" ? "১টি কোর্স আনলক (১৮০ দিন)" : "1 Course Unlock (180 Days)"}
+                </span>
+              </div>
+
+              {/* Explanatory card */}
+              <div className="p-4 rounded-xl bg-white dark:bg-slate-900 border border-amber-500/30 space-y-3">
+                <div className="flex items-start gap-3">
+                  <div className="w-8 h-8 rounded-lg bg-amber-500/15 text-amber-600 dark:text-amber-400 flex items-center justify-center shrink-0 mt-0.5 font-bold">
+                    ✓
+                  </div>
+                  <div className="text-xs space-y-1">
+                    <p className="font-black text-slate-900 dark:text-white">
+                      {language === "bn"
+                        ? "এখন কোনো কোর্স সিলেক্ট করার প্রয়োজন নেই!"
+                        : "No Need to Select Any Course Right Now!"}
+                    </p>
+                    <p className="text-slate-600 dark:text-slate-300 leading-relaxed text-[11px]">
+                      {language === "bn"
+                        ? "আপনার কন্ট্রিবিউশন অ্যাডমিন অনুমোদন করলেই আপনার পার্সোনাল ওয়ালেটে সরাসরি ১০ ক্রেডিট যোগ হয়ে যাবে। এই ক্রেডিট পরবর্তী ৬ মাস (১৮০ দিন) পর্যন্ত ভ্যালিড থাকবে এবং আপনি যখন খুশি পছন্দের যেকোনো ১টি কোর্স আনলক করে নিতে পারবেন।"
+                        : "Once your contribution is approved by an admin, 10 credits will be directly deposited to your personal wallet. Valid for 6 full months (180 days), allowing you to unlock any course at your own convenience."}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800 text-[11px]">
+                  <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 flex items-center gap-2">
+                    <span className="text-base">🪙</span>
+                    <div>
+                      <span className="font-bold text-slate-900 dark:text-white block">
+                        {language === "bn" ? "১০ ক্রেডিট পুরস্কার" : "10 Credits Reward"}
+                      </span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                        {language === "bn" ? "১টি সফল কন্ট্রিবিউশনে" : "Per approved submission"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 flex items-center gap-2">
+                    <span className="text-base">⏳</span>
+                    <div>
+                      <span className="font-bold text-slate-900 dark:text-white block">
+                        {language === "bn" ? "৬ মাস (১৮০ দিন) মেয়াদ" : "6 Months (180 Days)"}
+                      </span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                        {language === "bn" ? "দীর্ঘমেয়াদী ভ্যালিডিটি" : "Long-term validity"}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="p-2.5 rounded-lg bg-slate-50 dark:bg-slate-800/60 border border-slate-200/60 dark:border-slate-700/60 flex items-center gap-2">
+                    <span className="text-base">🔓</span>
+                    <div>
+                      <span className="font-bold text-slate-900 dark:text-white block">
+                        {language === "bn" ? "১টি পূর্ণ কোর্স আনলক" : "1 Full Course Unlock"}
+                      </span>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                        {language === "bn" ? "যেকোনো শিক্ষক ও বিষয়" : "Any faculty & course"}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
 
           {contribDupCheck.isDuplicate && (
             <DuplicateWarningBanner
@@ -2261,7 +2481,7 @@ export default function ContributePage() {
           )}
 
           {/* Quick Submission Overview Card (Confirms to student what they are uploading vs receiving) */}
-          {courseCode && (requestedCourseCode1 || requestedCourseCode2) && (
+          {rewardOption === "instant_2_courses" && courseCode && (requestedCourseCode1 || requestedCourseCode2) && (
             <div className="p-4 rounded-2xl bg-gradient-to-r from-slate-50 via-emerald-50/40 to-slate-50 dark:from-slate-900 dark:via-emerald-950/20 dark:to-slate-900 border border-emerald-500/30 space-y-2 animate-in fade-in shadow-xs">
               <div className="flex items-center justify-between text-xs flex-wrap gap-2">
                 <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
@@ -2296,6 +2516,37 @@ export default function ContributePage() {
             </div>
           )}
 
+          {/* Quick Submission Overview Card for Wallet Credits */}
+          {rewardOption === "wallet_10_credits" && courseCode && (
+            <div className="p-4 rounded-2xl bg-gradient-to-r from-slate-50 via-amber-50/40 to-slate-50 dark:from-slate-900 dark:via-amber-950/20 dark:to-slate-900 border border-amber-500/30 space-y-2 animate-in fade-in shadow-xs">
+              <div className="flex items-center justify-between text-xs flex-wrap gap-2">
+                <span className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <CheckCircle2 className="w-4 h-4 text-amber-500 shrink-0" />
+                  {language === "bn" ? "আপনার সাবমিশনের সারাংশ (Summary):" : "Your Submission Summary:"}
+                </span>
+                <span className="text-[10px] font-mono text-amber-600 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full border border-amber-500/20 font-bold">
+                  {language === "bn" ? "ভেরিফাই হলে সরাসরি ওয়ালেটে জমা হবে" : "Auto-credited to wallet on approval"}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs pt-1">
+                <div className="p-2.5 rounded-xl bg-white dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80">
+                  <span className="text-[10px] text-slate-400 font-bold uppercase block tracking-wider">
+                    {language === "bn" ? "📤 আপনি যে কোর্সের নোট দিচ্ছেন" : "📤 You are contributing to"}
+                  </span>
+                  <span className="font-black text-slate-900 dark:text-white mt-0.5 block">{courseCode}</span>
+                </div>
+                <div className="p-2.5 rounded-xl bg-amber-50/70 dark:bg-amber-900/30 border border-amber-300 dark:border-amber-700/60">
+                  <span className="text-[10px] text-amber-600 dark:text-amber-400 font-bold uppercase block tracking-wider">
+                    {language === "bn" ? "🪙 আপনি ওয়ালেটে পাবেন" : "🪙 You receive in wallet"}
+                  </span>
+                  <span className="font-black text-amber-800 dark:text-amber-200 mt-0.5 block">
+                    {language === "bn" ? "১০ ক্রেডিট (১ কোর্স আনলক • ৬ মাস মেয়াদ)" : "10 Credits (1 Course Unlock • 6 Months)"}
+                  </span>
+                </div>
+              </div>
+            </div>
+          )}
+
           {/* Step 2 Action Buttons: Back + Submit */}
           <div className="flex flex-col sm:flex-row items-center gap-3 pt-2">
             <button
@@ -2311,15 +2562,17 @@ export default function ContributePage() {
             </button>
 
             {(() => {
-              const isStep2Complete = Boolean(
-                requestedCourseCode1 &&
-                requestedCourseCode2 &&
-                requestedTeacherId1 &&
-                requestedTeacherId2 &&
-                req1Teachers.length > 0 &&
-                req2Teachers.length > 0 &&
-                requestedCourseCode1.toLowerCase() !== requestedCourseCode2.toLowerCase()
-              );
+              const isStep2Complete = rewardOption === "wallet_10_credits"
+                ? true
+                : Boolean(
+                    requestedCourseCode1 &&
+                    requestedCourseCode2 &&
+                    requestedTeacherId1 &&
+                    requestedTeacherId2 &&
+                    req1Teachers.length > 0 &&
+                    req2Teachers.length > 0 &&
+                    requestedCourseCode1.toLowerCase() !== requestedCourseCode2.toLowerCase()
+                  );
 
               return (
                 <button
@@ -2327,7 +2580,9 @@ export default function ContributePage() {
                   disabled={loading || linkStatus === "restricted" || contribDupCheck.isDuplicate}
                   className={`w-full sm:flex-1 py-3.5 rounded-2xl text-xs sm:text-sm font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
                     isStep2Complete && !contribDupCheck.isDuplicate && linkStatus !== "restricted"
-                      ? "text-white bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-800 shadow-xl shadow-emerald-500/25 hover:scale-[1.01] active:scale-[0.99]"
+                      ? rewardOption === "wallet_10_credits"
+                        ? "text-slate-950 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-700 shadow-xl shadow-amber-500/25 hover:scale-[1.01] active:scale-[0.99]"
+                        : "text-white bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-800 shadow-xl shadow-emerald-500/25 hover:scale-[1.01] active:scale-[0.99]"
                       : "text-slate-100 bg-slate-800 hover:bg-slate-700/90 border border-slate-700/80 shadow-md"
                   }`}
                 >
@@ -2335,6 +2590,16 @@ export default function ContributePage() {
                     <>
                       <RefreshCw className="w-4 h-4 animate-spin" />
                       <span>{language === "bn" ? "ম্যাটেরিয়াল জমা হচ্ছে..." : "Submitting Contribution..."}</span>
+                    </>
+                  ) : rewardOption === "wallet_10_credits" ? (
+                    <>
+                      <Coins className="w-4 h-4" />
+                      <span>
+                        {language === "bn"
+                          ? "অবদান জমা দিন ও ১০ ক্রেডিট ওয়ালেটে নিন"
+                          : "Submit Contribution & Save 10 Credits"}
+                      </span>
+                      <Check className="w-4 h-4" />
                     </>
                   ) : isStep2Complete ? (
                     <>

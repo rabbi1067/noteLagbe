@@ -123,6 +123,7 @@ export default function MultiPageUploader({
   );
   const [localMergedBlobUrl, setLocalMergedBlobUrl] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [lastUploadError, setLastUploadError] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const addMoreInputRef = useRef<HTMLInputElement | null>(null);
@@ -353,6 +354,7 @@ export default function MultiPageUploader({
           // Ignore
         }
 
+        setLastUploadError(null);
         setProcessStatus(
           language === "bn"
             ? "সার্ভারে ফাইল আপলোড হচ্ছে... অনুগ্রহ করে অপেক্ষা করুন"
@@ -383,6 +385,7 @@ export default function MultiPageUploader({
         };
 
         setUploadedResult(uploadData);
+        setLastUploadError(null);
         onUploadSuccess(uploadData, filesToProcess);
 
         const ext = finalFileToUpload.name.split(".").pop()?.toUpperCase() || "FILE";
@@ -398,12 +401,13 @@ export default function MultiPageUploader({
       } catch (err: any) {
         if (uploadSeqRef.current !== seq) return;
         console.error("MultiPage upload error:", err);
-        toast.error(
+        const errMsg =
           err.message ||
-            (language === "bn"
-              ? "ফাইল মার্জ বা আপলোড করতে ব্যর্থ হয়েছে"
-              : "Failed to merge or upload file")
-        );
+          (language === "bn"
+            ? "ফাইল মার্জ বা আপলোড করতে ব্যর্থ হয়েছে"
+            : "Failed to merge or upload file");
+        setLastUploadError(errMsg);
+        toast.error(errMsg);
       } finally {
         if (uploadSeqRef.current === seq) {
           setIsProcessing(false);
@@ -620,6 +624,7 @@ export default function MultiPageUploader({
   const handleFullClear = () => {
     setPendingRotationSync(null);
     uploadSeqRef.current++;
+    setLastUploadError(null);
     setPageFiles([]);
     setPageRotations([]);
     setPageIsLandscapeRaw([]);
@@ -1104,6 +1109,34 @@ export default function MultiPageUploader({
               />
             </div>
           )}
+        </div>
+      )}
+
+      {/* Upload Error & One-Click Retry Banner */}
+      {!isProcessing && lastUploadError && !uploadedResult?.url && pageFiles.length > 0 && (
+        <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-between gap-3 text-xs animate-in fade-in">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <AlertTriangle className="w-4 h-4 shrink-0 text-rose-500" />
+            <div className="min-w-0">
+              <p className="font-bold text-rose-700 dark:text-rose-300 truncate">
+                {language === "bn" ? "আপলোড সাময়িকভাবে ব্যাহত হয়েছে" : "Upload Interrupted"}
+              </p>
+              <p className="text-[11px] text-rose-600/90 dark:text-rose-400/90 truncate">
+                {lastUploadError}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setLastUploadError(null);
+              processAndUploadFiles(pageFiles, pageRotations);
+            }}
+            className="px-3.5 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-bold text-xs shrink-0 flex items-center gap-1.5 cursor-pointer shadow-sm transition-all active:scale-95"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>{language === "bn" ? "পুনরায় চেষ্টা করুন" : "Retry Upload"}</span>
+          </button>
         </div>
       )}
 

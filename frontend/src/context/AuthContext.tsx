@@ -49,6 +49,7 @@ export interface UserProfile {
   activeAccessExpiresAt?: string;
   activeAccessSource?: string;
   chatBlocked?: boolean;
+  creditBalance?: number;
 }
 
 interface AuthContextType {

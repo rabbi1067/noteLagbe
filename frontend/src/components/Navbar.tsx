@@ -192,6 +192,19 @@ export default function Navbar() {
               <NotificationBell onOpenChange={handleNotificationOpenChange} />
             </div>
 
+            {/* Credit Wallet Badge (if balance > 0) */}
+            {isAuthenticated && user && (user.creditBalance || 0) > 0 && (
+              <Link
+                href="/dashboard"
+                className="hidden sm:flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 text-[11px] font-black transition-all shrink-0 cursor-pointer shadow-xs"
+                title={language === "bn" ? `আপনার ওয়ালেটে ${user.creditBalance} ক্রেডিট রয়েছে` : `You have ${user.creditBalance} Credits in Wallet`}
+              >
+                <span>🪙</span>
+                <span>{user.creditBalance}</span>
+                <span className="hidden md:inline text-[9px] uppercase font-bold text-amber-600/80 dark:text-amber-400/80">{language === "bn" ? "ক্রেডিট" : "Credits"}</span>
+              </Link>
+            )}
+
             {/* Language Switcher Pill (Compact single-token on mobile, full pill on md+) */}
             <button
               onClick={toggleLanguage}

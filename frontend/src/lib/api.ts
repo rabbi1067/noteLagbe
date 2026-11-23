@@ -258,10 +258,10 @@ export async function uploadWithProgress<T>(
 
       xhr.open("POST", targetUrl, true);
 
-      if (token) {
-        xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      const activeToken = getToken();
+      if (activeToken) {
+        xhr.setRequestHeader("Authorization", `Bearer ${activeToken}`);
       }
-      xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
       xhr.setRequestHeader("Accept", "application/json");
 
       if (xhr.upload && onProgress) {
@@ -317,13 +317,13 @@ export async function uploadWithProgress<T>(
   }
 
   let lastError: Error | null = null;
-  const maxAttempts = 3;
+  const maxAttempts = 4;
 
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     // Select base origin for this attempt:
     // Attempt 1: primary candidate (direct stream for instant speed)
     // Attempt 2: fallback candidate (Vercel proxy if eligible, or retry direct)
-    // Attempt 3: direct origin after backend has had time to boot
+    // Attempt 3 & 4: retry direct origin after backend has had time to boot
     let currentBase = candidateBases[0];
     if (attempt === 2 && candidateBases.length > 1) {
       currentBase = candidateBases[1];
@@ -341,7 +341,7 @@ export async function uploadWithProgress<T>(
       if (isAuthOrClientError || !isRecoverable || attempt === maxAttempts) {
         // If final error is a raw network error, provide a helpful and reassuring message
         if (err?.message?.includes("Network error") || err?.message?.includes("Retrying")) {
-          throw new Error("সার্ভার সংযোগ ব্যাহত হয়েছে। অনুগ্রহ করে কয়েক সেকেন্ড পর পুনরায় চেষ্টা করুন। (Connection interrupted, please try again.)");
+          throw new Error("সার্ভার সংযোগ ব্যাহত হয়েছে। অনুগ্রহ করে পুনরায় চেষ্টা করুন। (Connection interrupted, please try again.)");
         }
         throw err;
       }
@@ -353,8 +353,8 @@ export async function uploadWithProgress<T>(
       }
       void warmupBackend(true);
 
-      // Exponential wait before retry so sleeping Render instance has time to complete Java startup
-      const waitTime = attempt === 1 ? 2000 : 3500;
+      // Progressive wait before retry so sleeping Render instance has time to complete Java startup
+      const waitTime = attempt === 1 ? 1500 : attempt === 2 ? 3000 : 4500;
       await new Promise((resolve) => setTimeout(resolve, waitTime));
     }
   }
@@ -1004,6 +1004,37 @@ export const api = {
   // Plans API
   plans: {
     getAll: () => request<any[]>("/plans"),
+  },
+
+  // Credit Wallet API
+  wallet: {
+    getOverview: () =>
+      request<{
+        balance: number;
+        unlockableCourses: number;
+        nextExpiringAt?: string | null;
+        nextExpiringAmount?: number;
+        history: Array<{
+          id: number;
+          amount: number;
+          remainingAmount: number;
+          type: "CONTRIBUTION_EARNED" | "COURSE_UNLOCK" | "EXPIRED" | "ADMIN_ADJUST";
+          description: string;
+          expiresAt?: string | null;
+          createdAt: string;
+        }>;
+      }>("/wallet"),
+    unlockCourse: (courseCode: string, teacherId?: number | null) =>
+      request<{
+        success: boolean;
+        courseCode: string;
+        expiresAt: string;
+        remainingBalance: number;
+        message: string;
+      }>("/wallet/unlock", {
+        method: "POST",
+        body: JSON.stringify({ courseCode, teacherId }),
+      }),
   },
 
   // Admin API

@@ -34,6 +34,9 @@ public class UserProfileResponse {
     private LocalDateTime activeAccessExpiresAt;
     private String activeAccessSource; // "SUBSCRIPTION" | "CONTRIBUTION_REWARD" | "STAFF" | "NONE"
 
+    // Credit Wallet Info
+    private int creditBalance;
+
     public static class UnlockedCourseDetail {
         private Long id;
         private Long courseId;
@@ -185,4 +188,7 @@ public class UserProfileResponse {
 
     public String getActiveAccessSource() { return activeAccessSource; }
     public void setActiveAccessSource(String activeAccessSource) { this.activeAccessSource = activeAccessSource; }
+
+    public int getCreditBalance() { return creditBalance; }
+    public void setCreditBalance(int creditBalance) { this.creditBalance = creditBalance; }
 }

@@ -91,6 +91,13 @@ public class AuthService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.cache.CacheManager cacheManager;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CreditWalletService creditWalletService;
+
+    public void setCreditWalletService(CreditWalletService creditWalletService) {
+        this.creditWalletService = creditWalletService;
+    }
+
     void setGoogleClientId(String googleClientId) {
         this.googleClientId = googleClientId;
     }
@@ -575,6 +582,9 @@ public class AuthService {
         response.setChatBlocked(user.isChatBlocked());
         response.setPhone(user.getPhone() != null ? user.getPhone() : "");
         response.setAddress(user.getAddress() != null ? user.getAddress() : "");
+        if (creditWalletService != null && user.getId() != null) {
+            response.setCreditBalance(creditWalletService.getActiveBalance(user.getId()));
+        }
 
         boolean isStaff = safeRole == Role.ROLE_ADMIN || safeRole == Role.ROLE_SUPER_ADMIN || safeRole == Role.ROLE_MANAGER;
         if (isStaff) {

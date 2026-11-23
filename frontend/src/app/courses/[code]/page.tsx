@@ -54,6 +54,7 @@ import {
   Users,
   ShieldCheck,
   ShieldAlert,
+  Coins,
   X
 } from "lucide-react";
 import { toast } from "sonner";
@@ -364,6 +365,46 @@ export default function CourseDetailPage() {
       toast.error(err.message || "Could not unlock course");
     } finally {
       setUnlocking(false);
+    }
+  };
+
+  const [unlockingCredits, setUnlockingCredits] = useState(false);
+
+  const handleUnlockWithCredits = async () => {
+    if (!isAuthenticated) {
+      setShowAuthModal(true);
+      return;
+    }
+    if ((user?.creditBalance || 0) < 10) {
+      toast.error(
+        language === "bn"
+          ? "আপনার পর্যাপ্ত ক্রেডিট নেই (প্রয়োজন ১০ ক্রেডিট)। লেকচার নোট কন্ট্রিবিউট করে ক্রেডিট অর্জন করুন!"
+          : "Insufficient credits (10 credits required). Contribute notes to earn credits!"
+      );
+      return;
+    }
+
+    const confirmMsg = language === "bn"
+      ? `আপনি কি আপনার ১০ ক্রেডিট দিয়ে ${code} কোর্সটি আগামী ৬ মাসের জন্য আনলক করতে চান?`
+      : `Do you want to spend 10 credits to unlock ${code} for 6 months?`;
+
+    if (!window.confirm(confirmMsg)) return;
+
+    setUnlockingCredits(true);
+    try {
+      await api.wallet.unlockCourse(code);
+      confetti({ particleCount: 120, spread: 80, origin: { y: 0.5 } });
+      toast.success(
+        language === "bn"
+          ? `অভিনন্দন! ${code} কোর্সটি সফলভাবে ৬ মাসের জন্য আনলক হয়েছে!`
+          : `Congratulations! ${code} unlocked successfully for 6 months!`
+      );
+      await refreshProfile();
+      await loadCourseData();
+    } catch (err: any) {
+      toast.error(err.message || (language === "bn" ? "কোর্স আনলক করতে ব্যর্থ হয়েছে।" : "Failed to unlock course."));
+    } finally {
+      setUnlockingCredits(false);
     }
   };
 
@@ -1085,6 +1126,29 @@ function sortMaterialsBySemesterDesc(materials: any[]): any[] {
                     </div>
                   </div>
                 )}
+                {/* 🪙 Unlock Course with 10 Wallet Credits (6 Months Full Access) */}
+                {(user?.creditBalance || 0) >= 10 && (
+                  <button
+                    onClick={handleUnlockWithCredits}
+                    disabled={unlockingCredits}
+                    className="w-full py-3 px-5 rounded-2xl text-xs font-bold text-slate-950 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-700 shadow-md shadow-amber-500/25 transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Coins className="w-4 h-4" />
+                      <span>
+                        {unlockingCredits
+                          ? (language === "bn" ? "ক্রেডিটে আনলক হচ্ছে..." : "Unlocking with Credits...")
+                          : (language === "bn"
+                              ? `🪙 ১০ ক্রেডিটে কোর্স আনলক করুন (ব্যালেন্স: ${user?.creditBalance})`
+                              : `🪙 Unlock Course with 10 Credits (Balance: ${user?.creditBalance})`)}
+                      </span>
+                    </div>
+                    <span className="text-[10px] font-medium opacity-90">
+                      {language === "bn" ? "৬ মাস (১৮০ দিন) মেয়াদে সকল ফ্যাকাল্টি আনলক" : "Unlocks All Faculty for 6 Months (180 Days)"}
+                    </span>
+                  </button>
+                )}
+
                 <button
                   onClick={handleUnlockCourse}
                   disabled={unlocking}

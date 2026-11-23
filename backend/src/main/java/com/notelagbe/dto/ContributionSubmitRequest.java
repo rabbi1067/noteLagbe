@@ -33,15 +33,16 @@ public class ContributionSubmitRequest {
 
     private Long teacherId;
 
-    // The 2 reward courses the student wants unlocked:
-    @NotBlank(message = "First reward course code is required")
-    @Size(min = 3, max = 15, message = "First reward course code must be between 3 and 15 characters")
+    // Reward type: INSTANT_2_COURSES (default) or WALLET_10_CREDITS
+    private String rewardType;
+
+    // The 2 reward courses the student wants unlocked (required if rewardType is INSTANT_2_COURSES):
+    @Size(max = 15, message = "First reward course code cannot exceed 15 characters")
     private String requestedCourseCode1;
 
     private Long requestedTeacherId1;
 
-    @NotBlank(message = "Second reward course code is required")
-    @Size(min = 3, max = 15, message = "Second reward course code must be between 3 and 15 characters")
+    @Size(max = 15, message = "Second reward course code cannot exceed 15 characters")
     private String requestedCourseCode2;
 
     private Long requestedTeacherId2;
@@ -74,6 +75,9 @@ public class ContributionSubmitRequest {
 
     public Long getTeacherId() { return teacherId; }
     public void setTeacherId(Long teacherId) { this.teacherId = teacherId; }
+
+    public String getRewardType() { return rewardType; }
+    public void setRewardType(String rewardType) { this.rewardType = rewardType; }
 
     public String getRequestedCourseCode1() { return requestedCourseCode1; }
     public void setRequestedCourseCode1(String requestedCourseCode1) { this.requestedCourseCode1 = requestedCourseCode1; }

@@ -50,6 +50,13 @@ public class ContributionService {
     private final CloudinaryService cloudinaryService;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CreditWalletService creditWalletService;
+
+    public void setCreditWalletService(CreditWalletService creditWalletService) {
+        this.creditWalletService = creditWalletService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private EmailService emailService;
 
     public void setEmailService(EmailService emailService) {
@@ -165,13 +172,25 @@ public class ContributionService {
         Course uploadCourse = courseRepository.findByCodeIgnoreCase(uploadCode)
                 .orElseThrow(() -> new ApiException("Upload target course not found in official catalog: " + uploadCode));
 
-        String rCode1 = request.getRequestedCourseCode1().trim();
-        Course rewardCourse1 = courseRepository.findByCodeIgnoreCase(rCode1)
-                .orElseThrow(() -> new ApiException("Reward course 1 not found in official catalog: " + rCode1));
+        boolean isCreditReward = "WALLET_10_CREDITS".equalsIgnoreCase(request.getRewardType());
+        Course rewardCourse1 = null;
+        Course rewardCourse2 = null;
 
-        String rCode2 = request.getRequestedCourseCode2().trim();
-        Course rewardCourse2 = courseRepository.findByCodeIgnoreCase(rCode2)
-                .orElseThrow(() -> new ApiException("Reward course 2 not found in official catalog: " + rCode2));
+        if (!isCreditReward) {
+            String rCode1 = request.getRequestedCourseCode1() != null ? request.getRequestedCourseCode1().trim() : "";
+            if (rCode1.isEmpty()) {
+                throw new ApiException("Reward course 1 code is required for instant 2-course unlock");
+            }
+            rewardCourse1 = courseRepository.findByCodeIgnoreCase(rCode1)
+                    .orElseThrow(() -> new ApiException("Reward course 1 not found in official catalog: " + rCode1));
+
+            String rCode2 = request.getRequestedCourseCode2() != null ? request.getRequestedCourseCode2().trim() : "";
+            if (rCode2.isEmpty()) {
+                throw new ApiException("Reward course 2 code is required for instant 2-course unlock");
+            }
+            rewardCourse2 = courseRepository.findByCodeIgnoreCase(rCode2)
+                    .orElseThrow(() -> new ApiException("Reward course 2 not found in official catalog: " + rCode2));
+        }
 
         // Ensure upload course department is recorded
         if (uploadCourse.getDepartment() == null || uploadCourse.getDepartment().trim().isEmpty()) {
@@ -200,12 +219,12 @@ public class ContributionService {
         resource = resourceRepository.save(resource);
 
         Teacher reqTeacher1 = null;
-        if (request.getRequestedTeacherId1() != null && request.getRequestedTeacherId1() > 0) {
+        if (!isCreditReward && request.getRequestedTeacherId1() != null && request.getRequestedTeacherId1() > 0) {
             reqTeacher1 = teacherRepository.findById(request.getRequestedTeacherId1()).orElse(null);
         }
 
         Teacher reqTeacher2 = null;
-        if (request.getRequestedTeacherId2() != null && request.getRequestedTeacherId2() > 0) {
+        if (!isCreditReward && request.getRequestedTeacherId2() != null && request.getRequestedTeacherId2() > 0) {
             reqTeacher2 = teacherRepository.findById(request.getRequestedTeacherId2()).orElse(null);
         }
 
@@ -213,6 +232,7 @@ public class ContributionService {
         ContributionRequest cr = new ContributionRequest();
         cr.setUser(user);
         cr.setUploadedResource(resource);
+        cr.setRewardType(isCreditReward ? ContributionRewardType.WALLET_10_CREDITS : ContributionRewardType.INSTANT_2_COURSES);
         cr.setRequestedCourse1(rewardCourse1);
         cr.setRequestedTeacher1(reqTeacher1);
         cr.setRequestedCourse2(rewardCourse2);
@@ -335,60 +355,73 @@ public class ContributionService {
             }
         }
 
-        // 2. Auto-unlock the 2 requested reward courses for the contributor for 3 Months (1 Full Semester / 90 Days)!
+        // 2. Reward the contributor
         User contributor = cr.getUser();
-        LocalDateTime rewardExpiresAt = LocalDateTime.now().plusMonths(3);
+        boolean isCreditReward = cr.getRewardType() == ContributionRewardType.WALLET_10_CREDITS;
 
-        if (cr.getRequestedCourse1() != null) {
-            Teacher t1 = cr.getRequestedTeacher1();
-            if (t1 != null) {
-                Optional<UnlockedCourse> existing1 = unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherId(contributor.getId(), cr.getRequestedCourse1().getId(), t1.getId());
-                if (existing1.isPresent()) {
-                    UnlockedCourse uc = existing1.get();
-                    LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(LocalDateTime.now())) ? uc.getExpiresAt() : LocalDateTime.now();
-                    uc.setExpiresAt(base.plusMonths(3));
-                    uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
-                    unlockedCourseRepository.save(uc);
+        if (isCreditReward) {
+            if (creditWalletService != null) {
+                creditWalletService.awardContributionCredits(
+                        contributor,
+                        cr.getId(),
+                        res.getCourse() != null ? res.getCourse().getCode() : "SEU"
+                );
+            }
+        } else {
+            // Auto-unlock the 2 requested reward courses for the contributor for 3 Months (1 Full Semester / 90 Days)!
+            LocalDateTime rewardExpiresAt = LocalDateTime.now().plusMonths(3);
+
+            if (cr.getRequestedCourse1() != null) {
+                Teacher t1 = cr.getRequestedTeacher1();
+                if (t1 != null) {
+                    Optional<UnlockedCourse> existing1 = unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherId(contributor.getId(), cr.getRequestedCourse1().getId(), t1.getId());
+                    if (existing1.isPresent()) {
+                        UnlockedCourse uc = existing1.get();
+                        LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(LocalDateTime.now())) ? uc.getExpiresAt() : LocalDateTime.now();
+                        uc.setExpiresAt(base.plusMonths(3));
+                        uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
+                        unlockedCourseRepository.save(uc);
+                    } else {
+                        unlockedCourseRepository.save(new UnlockedCourse(contributor, cr.getRequestedCourse1(), t1, UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
+                    }
                 } else {
-                    unlockedCourseRepository.save(new UnlockedCourse(contributor, cr.getRequestedCourse1(), t1, UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
-                }
-            } else {
-                Optional<UnlockedCourse> existing1 = unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherIsNull(contributor.getId(), cr.getRequestedCourse1().getId());
-                if (existing1.isPresent()) {
-                    UnlockedCourse uc = existing1.get();
-                    LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(LocalDateTime.now())) ? uc.getExpiresAt() : LocalDateTime.now();
-                    uc.setExpiresAt(base.plusMonths(3));
-                    uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
-                    unlockedCourseRepository.save(uc);
-                } else {
-                    unlockedCourseRepository.save(new UnlockedCourse(contributor, cr.getRequestedCourse1(), UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
+                    Optional<UnlockedCourse> existing1 = unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherIsNull(contributor.getId(), cr.getRequestedCourse1().getId());
+                    if (existing1.isPresent()) {
+                        UnlockedCourse uc = existing1.get();
+                        LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(LocalDateTime.now())) ? uc.getExpiresAt() : LocalDateTime.now();
+                        uc.setExpiresAt(base.plusMonths(3));
+                        uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
+                        unlockedCourseRepository.save(uc);
+                    } else {
+                        unlockedCourseRepository.save(new UnlockedCourse(contributor, cr.getRequestedCourse1(), UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
+                    }
                 }
             }
-        }
 
-        if (cr.getRequestedCourse2() != null) {
-            Teacher t2 = cr.getRequestedTeacher2();
-            if (t2 != null) {
-                Optional<UnlockedCourse> existing2 = unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherId(contributor.getId(), cr.getRequestedCourse2().getId(), t2.getId());
-                if (existing2.isPresent()) {
-                    UnlockedCourse uc = existing2.get();
-                    LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(LocalDateTime.now())) ? uc.getExpiresAt() : LocalDateTime.now();
-                    uc.setExpiresAt(base.plusMonths(3));
-                    uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
-                    unlockedCourseRepository.save(uc);
+            if (cr.getRequestedCourse2() != null) {
+                Teacher t2 = cr.getRequestedTeacher2();
+                if (t2 != null) {
+                    Optional<UnlockedCourse> existing2 = unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherId(contributor.getId(), cr.getRequestedCourse2().getId(), t2.getId());
+                    if (existing2.isPresent()) {
+                        UnlockedCourse uc = existing2.get();
+                        LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(LocalDateTime.now())) ? uc.getExpiresAt() : LocalDateTime.now();
+                        uc.setExpiresAt(base.plusMonths(3));
+                        uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
+                        unlockedCourseRepository.save(uc);
+                    } else {
+                        unlockedCourseRepository.save(new UnlockedCourse(contributor, cr.getRequestedCourse2(), t2, UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
+                    }
                 } else {
-                    unlockedCourseRepository.save(new UnlockedCourse(contributor, cr.getRequestedCourse2(), t2, UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
-                }
-            } else {
-                Optional<UnlockedCourse> existing2 = unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherIsNull(contributor.getId(), cr.getRequestedCourse2().getId());
-                if (existing2.isPresent()) {
-                    UnlockedCourse uc = existing2.get();
-                    LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(LocalDateTime.now())) ? uc.getExpiresAt() : LocalDateTime.now();
-                    uc.setExpiresAt(base.plusMonths(3));
-                    uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
-                    unlockedCourseRepository.save(uc);
-                } else {
-                    unlockedCourseRepository.save(new UnlockedCourse(contributor, cr.getRequestedCourse2(), UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
+                    Optional<UnlockedCourse> existing2 = unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherIsNull(contributor.getId(), cr.getRequestedCourse2().getId());
+                    if (existing2.isPresent()) {
+                        UnlockedCourse uc = existing2.get();
+                        LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(LocalDateTime.now())) ? uc.getExpiresAt() : LocalDateTime.now();
+                        uc.setExpiresAt(base.plusMonths(3));
+                        uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
+                        unlockedCourseRepository.save(uc);
+                    } else {
+                        unlockedCourseRepository.save(new UnlockedCourse(contributor, cr.getRequestedCourse2(), UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
+                    }
                 }
             }
         }
@@ -403,18 +436,37 @@ public class ContributionService {
             c2Code += " (" + (cr.getRequestedTeacher2().getInitial() != null ? cr.getRequestedTeacher2().getInitial() : cr.getRequestedTeacher2().getName()) + ")";
         }
         cr.setStatus(ResourceStatus.APPROVED);
-        cr.setAdminFeedback(feedback != null && !feedback.trim().isEmpty() ? feedback.trim() : "Verified and approved! Your 2 requested reward courses (" + c1Code + ", " + c2Code + ") have been unlocked for 3 months (1 Full Semester) free.");
+
+        if (isCreditReward) {
+            cr.setAdminFeedback(feedback != null && !feedback.trim().isEmpty()
+                    ? feedback.trim()
+                    : "Verified and approved! 10 Credits added to your NoteLagbe Wallet (valid for 6 months). You can unlock any course anytime!");
+        } else {
+            cr.setAdminFeedback(feedback != null && !feedback.trim().isEmpty()
+                    ? feedback.trim()
+                    : "Verified and approved! Your 2 requested reward courses (" + c1Code + ", " + c2Code + ") have been unlocked for 3 months (1 Full Semester) free.");
+        }
         cr.setReviewedAt(LocalDateTime.now());
 
         // Send in-app notification to contributor
         try {
-            notificationService.createNotification(
-                    contributor,
-                    "Academic Contribution Approved! 🎉",
-                    "Your uploaded material for " + (res.getCourse() != null ? res.getCourse().getCode() : "SEU") + " is verified. " + c1Code + " & " + c2Code + " are now unlocked for 3 months (90 days) free!",
-                    "CONTRIBUTION_APPROVED",
-                    "/courses"
-            );
+            if (isCreditReward) {
+                notificationService.createNotification(
+                        contributor,
+                        "Academic Contribution Approved! 🪙",
+                        "Your uploaded material for " + (res.getCourse() != null ? res.getCourse().getCode() : "SEU") + " is verified. 10 Credits added to your NoteLagbe Wallet (valid for 6 months / 1 Course Unlock)!",
+                        "CONTRIBUTION_APPROVED",
+                        "/courses"
+                );
+            } else {
+                notificationService.createNotification(
+                        contributor,
+                        "Academic Contribution Approved! 🎉",
+                        "Your uploaded material for " + (res.getCourse() != null ? res.getCourse().getCode() : "SEU") + " is verified. " + c1Code + " & " + c2Code + " are now unlocked for 3 months (90 days) free!",
+                        "CONTRIBUTION_APPROVED",
+                        "/courses"
+                );
+            }
         } catch (Exception e) {
             log.warn("Failed to dispatch contribution approval notification: {}", e.getMessage());
         }
