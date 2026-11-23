@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage, localizeErrorMessage } from "@/context/LanguageContext";
+import { useTheme } from "@/context/ThemeContext";
 import { 
   X, 
   Lock, 
@@ -21,7 +22,8 @@ import {
   Phone,
   GraduationCap,
   Clock,
-  RefreshCw
+  RefreshCw,
+  Loader2
 } from "lucide-react";
 import { toast } from "sonner";
 import { notifyDataChanged } from "@/lib/sync";
@@ -47,6 +49,7 @@ export default function AuthModal() {
 function AuthModalContent() {
   const { setShowAuthModal, login, loginWithGoogle, register } = useAuth();
   const { language } = useLanguage();
+  const { isDark } = useTheme();
   const router = useRouter();
   
   // Modes: "signin" | "register" | "forgot"
@@ -60,7 +63,14 @@ function AuthModalContent() {
   const [phone, setPhone] = useState("");
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [googleReady, setGoogleReady] = useState(false);
   const [showGoogleComingSoon, setShowGoogleComingSoon] = useState(false);
+  const googleBtnRef = React.useRef<HTMLDivElement>(null);
+
+  const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+  const hasGoogleClientId = Boolean(
+    clientId && clientId.trim() !== "" && !clientId.includes("placeholder") && clientId.length > 15
+  );
 
   // Forgot password 3-step OTP recovery state
   const [forgotEmail, setForgotEmail] = useState("");
@@ -118,18 +128,20 @@ function AuthModalContent() {
   const isRegister = authMode === "register";
   const isForgot = authMode === "forgot";
 
-  // Google Identity Services (GSI) Client Loader
+  // Google Identity Services (GSI) Client Loader & Button Renderer
   useEffect(() => {
-    const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
-    if (!clientId || clientId.trim() === "" || clientId.includes("placeholder") || clientId.length < 15) return;
-    if (typeof window === "undefined") return;
+    if (!hasGoogleClientId || typeof window === "undefined") {
+      setGoogleReady(false);
+      return;
+    }
 
     const scriptId = "google-identity-services";
     const initGsi = () => {
       try {
         if ((window as any).google?.accounts?.id) {
           (window as any).google.accounts.id.initialize({
-            client_id: clientId.trim(),
+            client_id: clientId!.trim(),
+            cancel_on_tap_outside: true,
             callback: async (response: any) => {
               if (response?.credential) {
                 setGoogleLoading(true);
@@ -145,28 +157,50 @@ function AuthModalContent() {
               }
             },
           });
+
+          // Render Google's official centered-popup button
+          if (googleBtnRef.current) {
+            googleBtnRef.current.innerHTML = "";
+            const btnWidth = typeof window !== "undefined" ? Math.min(360, Math.max(260, window.innerWidth - 64)) : 340;
+            (window as any).google.accounts.id.renderButton(googleBtnRef.current, {
+              type: "standard",
+              theme: isDark ? "filled_black" : "outline",
+              size: "large",
+              text: isRegister ? "signup_with" : "continue_with",
+              shape: "pill",
+              logo_alignment: "left",
+              width: btnWidth,
+            });
+            setGoogleReady(true);
+          }
         }
       } catch (err) {
         console.warn("Failed to initialize Google Auth", err);
       }
     };
 
-    if (!document.getElementById(scriptId)) {
-      const script = document.createElement("script");
-      script.id = scriptId;
-      script.src = "https://accounts.google.com/gsi/client";
-      script.async = true;
-      script.defer = true;
-      script.onload = initGsi;
-      document.body.appendChild(script);
+    if (!(window as any).google?.accounts?.id) {
+      if (!document.getElementById(scriptId)) {
+        const script = document.createElement("script");
+        script.id = scriptId;
+        script.src = "https://accounts.google.com/gsi/client";
+        script.async = true;
+        script.defer = true;
+        script.onload = () => {
+          setTimeout(initGsi, 50);
+        };
+        document.body.appendChild(script);
+      } else {
+        const existingScript = document.getElementById(scriptId);
+        existingScript?.addEventListener("load", () => setTimeout(initGsi, 50));
+      }
     } else {
-      initGsi();
+      setTimeout(initGsi, 30);
     }
-  }, [language, loginWithGoogle]);
+  }, [language, loginWithGoogle, hasGoogleClientId, isRegister, isDark]);
 
   const handleGoogleSignInClick = () => {
-    const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
-    if (!clientId || clientId.trim() === "" || clientId.includes("placeholder") || clientId.length < 15) {
+    if (!hasGoogleClientId) {
       setShowGoogleComingSoon(true);
       toast.info(
         language === "bn"
@@ -174,23 +208,6 @@ function AuthModalContent() {
           : "🚀 Direct Google Sign-In is launching soon! Southeast University OAuth setup in progress.",
         { id: "google-coming-soon" }
       );
-      return;
-    }
-
-    if (typeof window !== "undefined" && (window as any).google?.accounts?.id) {
-      setGoogleLoading(true);
-      try {
-        (window as any).google.accounts.id.prompt((notification: any) => {
-          if (notification?.isNotDisplayed() || notification?.isSkippedMoment()) {
-            setGoogleLoading(false);
-          }
-        });
-      } catch {
-        setGoogleLoading(false);
-        setShowGoogleComingSoon(true);
-      }
-    } else {
-      setShowGoogleComingSoon(true);
     }
   };
 
@@ -630,35 +647,55 @@ function AuthModalContent() {
           </div>
         )}
 
-        {/* DIRECT GOOGLE ONE-CLICK AUTHENTICATION BUTTON */}
+        {/* DIRECT GOOGLE AUTHENTICATION */}
         {!isForgot && (
           <div className="mb-4">
-            <button
-              type="button"
-              onClick={handleGoogleSignInClick}
-              disabled={loading || googleLoading}
-              className="w-full py-2.5 px-4 rounded-2xl font-bold text-xs border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 hover:bg-slate-50 dark:hover:bg-white/10 text-slate-800 dark:text-white shadow-xs hover:shadow-md transition-all flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.99] group touch-manipulation select-none"
-            >
-              {/* Official Multi-Color Google G SVG */}
-              <svg className="w-4 h-4 shrink-0 transition-transform group-hover:scale-110" viewBox="0 0 24 24">
-                <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
-                <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
-                <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
-                <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
-              </svg>
-              <span className="font-extrabold tracking-wide">
-                {isRegister
-                  ? language === "bn"
-                    ? "গুগল দিয়ে দ্রুত সাইন আপ করুন"
-                    : "Sign up with Google"
-                  : language === "bn"
-                    ? "গুগল দিয়ে সরাসরি সাইন ইন করুন"
-                    : "Continue with Google"}
-              </span>
-              <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-300 border border-blue-500/20 dark:border-blue-400/30 ml-auto hidden sm:inline-block">
-                1-Click
-              </span>
-            </button>
+            {hasGoogleClientId ? (
+              <div className="w-full flex flex-col items-center justify-center min-h-[44px]">
+                <div
+                  ref={googleBtnRef}
+                  className="w-full flex justify-center items-center [&_iframe]:!rounded-full transition-transform active:scale-[0.99]"
+                />
+                {!googleReady && (
+                  <div className="w-full max-w-[360px] h-[42px] rounded-full bg-slate-100 dark:bg-white/5 border border-slate-200 dark:border-white/10 flex items-center justify-center gap-2.5 text-xs font-semibold text-slate-500 dark:text-slate-400 animate-pulse">
+                    <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
+                      <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                      <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                      <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                      <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                    </svg>
+                    <span>{language === "bn" ? "গুগল সাইন-ইন লোড হচ্ছে..." : "Loading Google Sign In..."}</span>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={handleGoogleSignInClick}
+                disabled={loading || googleLoading}
+                className="w-full py-2.5 px-4 rounded-full font-bold text-xs border border-slate-200 dark:border-white/15 bg-white dark:bg-white/5 hover:bg-slate-50 dark:hover:bg-white/10 text-slate-800 dark:text-white shadow-xs hover:shadow-md transition-all flex items-center justify-center gap-2.5 cursor-pointer active:scale-[0.99] group touch-manipulation select-none"
+              >
+                {/* Official Multi-Color Google G SVG */}
+                <svg className="w-4 h-4 shrink-0 transition-transform group-hover:scale-110" viewBox="0 0 24 24">
+                  <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
+                  <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z" />
+                  <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z" />
+                  <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z" />
+                </svg>
+                <span className="font-extrabold tracking-wide">
+                  {isRegister
+                    ? language === "bn"
+                      ? "গুগল দিয়ে দ্রুত সাইন আপ করুন"
+                      : "Sign up with Google"
+                    : language === "bn"
+                      ? "গুগল দিয়ে সরাসরি সাইন ইন করুন"
+                      : "Continue with Google"}
+                </span>
+                <span className="text-[9px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-blue-500/10 dark:bg-blue-500/20 text-blue-600 dark:text-blue-300 border border-blue-500/20 dark:border-blue-400/30 ml-auto hidden sm:inline-block">
+                  1-Click
+                </span>
+              </button>
+            )}
 
             {/* Hairline Sleek Divider */}
             <div className="relative flex items-center justify-center my-3.5">
@@ -1255,6 +1292,25 @@ function AuthModalContent() {
               >
                 {language === "bn" ? "ইমেইল দিয়ে এগিয়ে যান" : "Continue with Email"}
               </button>
+            </div>
+          </div>
+        )}
+
+        {/* Fullscreen Blur Loading Overlay during Google Verification */}
+        {googleLoading && (
+          <div className="fixed inset-0 z-70 flex flex-col items-center justify-center bg-slate-950/70 backdrop-blur-md animate-in fade-in duration-200">
+            <div className="p-7 rounded-3xl bg-slate-900/95 border border-slate-800 shadow-2xl flex flex-col items-center gap-3.5 text-center max-w-xs mx-4">
+              <div className="w-12 h-12 rounded-2xl bg-blue-500/15 border border-blue-500/30 flex items-center justify-center text-blue-400">
+                <Loader2 className="w-6 h-6 animate-spin" />
+              </div>
+              <div className="space-y-1">
+                <p className="text-sm font-bold text-white">
+                  {language === "bn" ? "গুগল অ্যাকাউন্ট যাচাই করা হচ্ছে..." : "Verifying Google Account..."}
+                </p>
+                <p className="text-xs text-slate-400">
+                  {language === "bn" ? "নিরাপদ সাইন ইন সম্পন্ন হচ্ছে, অনুগ্রহ করে অপেক্ষা করুন" : "Completing secure sign-in, please wait"}
+                </p>
+              </div>
             </div>
           </div>
         )}
