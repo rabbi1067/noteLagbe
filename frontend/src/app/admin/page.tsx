@@ -2409,7 +2409,7 @@ export default function AdminDashboardPage() {
             course: matchedCourse,
             code: matchedCourse.code,
             title: matchedCourse.title,
-            videoUrl: matchedCourse.videoUrl || "",
+            videoUrl: "", // Strictly empty unless explicitly assigned to this teacher!
           });
         }
       }
@@ -2423,7 +2423,7 @@ export default function AdminDashboardPage() {
               course: matchedCourse,
               code: matchedCourse.code,
               title: matchedCourse.title,
-              videoUrl: matchedCourse.videoUrl || "",
+              videoUrl: "", // Strictly empty unless explicitly assigned to this teacher!
             });
           }
         }
@@ -2446,7 +2446,7 @@ export default function AdminDashboardPage() {
       );
       if (selected) {
         setCourseVideoCode(selected.course?.code || selected.code || "");
-        setCourseVideoUrl(selected.videoUrl || selected.course?.videoUrl || "");
+        setCourseVideoUrl(selected.videoUrl || "");
       } else {
         setCourseVideoCode(targetCourseCode);
         setCourseVideoUrl("");
@@ -2469,7 +2469,7 @@ export default function AdminDashboardPage() {
           if (selectedTc) {
             const cCode = selectedTc.course?.code || selectedTc.code || "";
             setCourseVideoCode(cCode);
-            setCourseVideoUrl(selectedTc.videoUrl || selectedTc.course?.videoUrl || "");
+            setCourseVideoUrl(selectedTc.videoUrl || "");
           }
         }
       }
@@ -2523,10 +2523,9 @@ export default function AdminDashboardPage() {
       (item: any) => (item.course?.code || item.code)?.toUpperCase() === code.toUpperCase()
     );
     if (existingTc) {
-      setCourseVideoUrl(existingTc.videoUrl || existingTc.course?.videoUrl || "");
+      setCourseVideoUrl(existingTc.videoUrl || "");
     } else {
-      const globalCourse = courses.find((c) => c.code?.toUpperCase() === code.toUpperCase());
-      setCourseVideoUrl(globalCourse?.videoUrl || "");
+      setCourseVideoUrl("");
     }
   };
 
@@ -13323,7 +13322,7 @@ export default function AdminDashboardPage() {
                           {teacherCoursesList.map((item: any) => {
                             const cCode = item.course?.code || item.code || "";
                             const cTitle = item.course?.title || item.title || "";
-                            const hasVideo = Boolean(item.videoUrl || item.course?.videoUrl);
+                            const hasVideo = Boolean(item.videoUrl);
                             const isSelected = cCode.toUpperCase() === courseVideoCode.toUpperCase();
 
                             return (

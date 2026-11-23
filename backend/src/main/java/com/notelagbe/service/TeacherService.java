@@ -98,16 +98,9 @@ public class TeacherService {
                 if (r.getCourse() != null && !existingCourseIds.contains(r.getCourse().getId())) {
                     existingCourseIds.add(r.getCourse().getId());
                     TeacherCourse synthetic = new TeacherCourse(teacher, r.getCourse(), "General", "Course Material Archive");
-                    if (r.getCourse().getVideoUrl() != null) {
-                        synthetic.setVideoUrl(r.getCourse().getVideoUrl());
-                    }
+                    // Senior Architecture: Do NOT copy generic course video! Faculty video must be explicitly assigned to this teacher!
                     list.add(synthetic);
                 }
-            }
-        }
-        for (TeacherCourse tc : list) {
-            if ((tc.getVideoUrl() == null || tc.getVideoUrl().isEmpty()) && tc.getCourse() != null && tc.getCourse().getVideoUrl() != null) {
-                tc.setVideoUrl(tc.getCourse().getVideoUrl());
             }
         }
         return list.stream()

@@ -209,7 +209,8 @@ export default function TeacherDetailPage() {
         const realCourses = (cData || []).filter((c: any) => {
           const courseCode = (c.course?.code || c.code || "").toLowerCase();
           const hasResource = (rData || []).some((r: any) => (r.course?.code || "").toLowerCase() === courseCode);
-          const hasVideo = Boolean(c.videoUrl || c.course?.videoUrl);
+          // Senior Architecture: Only consider videos specifically assigned to THIS faculty!
+          const hasVideo = Boolean(c.videoUrl);
           const isAdminAssigned = c.scheduleInfo === "ADMIN_ASSIGNED";
           return hasResource || hasVideo || isAdminAssigned;
         });
@@ -230,16 +231,8 @@ export default function TeacherDetailPage() {
                 teacher: tData || teacher,
                 section: "General",
                 scheduleInfo: null,
-                videoUrl: r.course?.videoUrl || null,
+                videoUrl: null, // Strictly null unless explicitly assigned to this faculty!
               });
-            } else if (courseMap.has(code)) {
-              const existing = courseMap.get(code);
-              if (!existing.videoUrl && r.course?.videoUrl) {
-                existing.videoUrl = r.course.videoUrl;
-              }
-              if (existing.course && !existing.course.videoUrl && r.course?.videoUrl) {
-                existing.course.videoUrl = r.course.videoUrl;
-              }
             }
           }
         });
@@ -958,9 +951,9 @@ export default function TeacherDetailPage() {
 
                       {/* Action Buttons: Direct Course Link, Video Lecture & Materials Accordion */}
                       <div className="flex items-center gap-2 shrink-0">
-                        {(tc.videoUrl || tc.course?.videoUrl) && (
+                        {Boolean(tc.videoUrl) && (
                           <a
-                            href={tc.videoUrl || tc.course?.videoUrl}
+                            href={tc.videoUrl}
                             target="_blank"
                             rel="noopener noreferrer"
                             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-bold text-white bg-red-600 hover:bg-red-500 shadow-sm shadow-red-600/20 hover:scale-[1.02] active:scale-95 transition-all cursor-pointer"
