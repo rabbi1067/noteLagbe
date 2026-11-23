@@ -47,6 +47,7 @@ import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -434,25 +435,70 @@ public class AuthService {
 
     protected Map<String, Object> verifyGoogleIdToken(String idToken) {
         if (idToken == null || idToken.trim().isEmpty()) {
-            throw new ApiException("Google ID token is required.", org.springframework.http.HttpStatus.UNAUTHORIZED);
+            throw new ApiException("Google sign-in token is required.", org.springframework.http.HttpStatus.UNAUTHORIZED);
         }
         try {
-            String encoded = URLEncoder.encode(idToken.trim(), StandardCharsets.UTF_8);
-            HttpRequest httpRequest = HttpRequest.newBuilder()
-                    .uri(URI.create("https://oauth2.googleapis.com/tokeninfo?id_token=" + encoded))
-                    .timeout(Duration.ofSeconds(8))
-                    .GET()
-                    .build();
-            HttpResponse<String> response = UrlSecurityValidator.getSharedHttpClient()
-                    .send(httpRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-            if (response.statusCode() != 200 || response.body() == null || response.body().isBlank()) {
-                throw new ApiException("Invalid or expired Google sign-in token.", org.springframework.http.HttpStatus.UNAUTHORIZED);
+            String cleanToken = idToken.trim();
+            boolean isJwtIdToken = cleanToken.contains(".") && cleanToken.split("\\.").length == 3;
+            String encoded = URLEncoder.encode(cleanToken, StandardCharsets.UTF_8);
+
+            Map<String, Object> claims = new HashMap<>();
+
+            if (isJwtIdToken) {
+                HttpRequest httpRequest = HttpRequest.newBuilder()
+                        .uri(URI.create("https://oauth2.googleapis.com/tokeninfo?id_token=" + encoded))
+                        .timeout(Duration.ofSeconds(8))
+                        .GET()
+                        .build();
+                HttpResponse<String> response = UrlSecurityValidator.getSharedHttpClient()
+                        .send(httpRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (response.statusCode() != 200 || response.body() == null || response.body().isBlank()) {
+                    throw new ApiException("Invalid or expired Google sign-in token.", org.springframework.http.HttpStatus.UNAUTHORIZED);
+                }
+                claims.putAll(JSON_MAPPER.readValue(response.body(), new TypeReference<Map<String, Object>>() {}));
+            } else {
+                // OAuth2 Access Token validation
+                HttpRequest tokenInfoReq = HttpRequest.newBuilder()
+                        .uri(URI.create("https://oauth2.googleapis.com/tokeninfo?access_token=" + encoded))
+                        .timeout(Duration.ofSeconds(8))
+                        .GET()
+                        .build();
+                HttpResponse<String> tokenInfoRes = UrlSecurityValidator.getSharedHttpClient()
+                        .send(tokenInfoReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                if (tokenInfoRes.statusCode() != 200 || tokenInfoRes.body() == null || tokenInfoRes.body().isBlank()) {
+                    throw new ApiException("Invalid or expired Google access token.", org.springframework.http.HttpStatus.UNAUTHORIZED);
+                }
+                claims.putAll(JSON_MAPPER.readValue(tokenInfoRes.body(), new TypeReference<Map<String, Object>>() {}));
+
+                // Call Google UserInfo endpoint to retrieve full name and avatar picture
+                try {
+                    HttpRequest userInfoReq = HttpRequest.newBuilder()
+                            .uri(URI.create("https://www.googleapis.com/oauth2/v3/userinfo"))
+                            .header("Authorization", "Bearer " + cleanToken)
+                            .timeout(Duration.ofSeconds(8))
+                            .GET()
+                            .build();
+                    HttpResponse<String> userInfoRes = UrlSecurityValidator.getSharedHttpClient()
+                            .send(userInfoReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                    if (userInfoRes.statusCode() == 200 && userInfoRes.body() != null && !userInfoRes.body().isBlank()) {
+                        Map<String, Object> userInfo = JSON_MAPPER.readValue(userInfoRes.body(), new TypeReference<Map<String, Object>>() {});
+                        if (userInfo.get("name") != null) claims.put("name", userInfo.get("name"));
+                        if (userInfo.get("picture") != null) claims.put("picture", userInfo.get("picture"));
+                        if (userInfo.get("email") != null) claims.put("email", userInfo.get("email"));
+                        if (userInfo.get("email_verified") != null) claims.put("email_verified", userInfo.get("email_verified"));
+                    }
+                } catch (Exception ex) {
+                    log.warn("Could not fetch additional userinfo from Google for access token: {}", ex.getMessage());
+                }
             }
-            Map<String, Object> claims = JSON_MAPPER.readValue(response.body(), new TypeReference<>() {});
+
             Object emailObj = claims.get("email");
             Object emailVerifiedObj = claims.get("email_verified");
+            if (emailVerifiedObj == null && claims.get("verified_email") != null) {
+                emailVerifiedObj = claims.get("verified_email");
+            }
             if (emailObj == null || String.valueOf(emailObj).isBlank()
-                    || !"true".equalsIgnoreCase(String.valueOf(emailVerifiedObj))) {
+                    || (!"true".equalsIgnoreCase(String.valueOf(emailVerifiedObj)) && !Boolean.TRUE.equals(emailVerifiedObj))) {
                 throw new ApiException("Google account email is not verified.", org.springframework.http.HttpStatus.UNAUTHORIZED);
             }
             Object issObj = claims.get("iss");
@@ -471,6 +517,9 @@ public class AuthService {
             }
             if (googleClientId != null && !googleClientId.isBlank()) {
                 Object audObj = claims.get("aud");
+                if (audObj == null && claims.get("issued_to") != null) {
+                    audObj = claims.get("issued_to");
+                }
                 String tokenAud = audObj != null ? String.valueOf(audObj).trim() : "";
                 String configuredId = googleClientId.trim().replaceAll("^[\"']+|[\"']+$", "").trim();
 
@@ -499,6 +548,7 @@ public class AuthService {
             Thread.currentThread().interrupt();
             throw new ApiException("Google token verification interrupted.", org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE);
         } catch (Exception ex) {
+            log.error("Failed to verify Google token: {}", ex.getMessage(), ex);
             throw new ApiException("Failed to verify Google ID token.", org.springframework.http.HttpStatus.UNAUTHORIZED);
         }
     }
