@@ -1012,6 +1012,8 @@ export const api = {
       request<{
         balance: number;
         unlockableCourses: number;
+        coursesUnlockedWithCredits?: number;
+        totalEarnedCredits?: number;
         nextExpiringAt?: string | null;
         nextExpiringAmount?: number;
         history: Array<{

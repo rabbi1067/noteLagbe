@@ -144,6 +144,8 @@ export default function StudentDashboardPage() {
   const [walletOverview, setWalletOverview] = useState<{
     balance: number;
     unlockableCourses: number;
+    coursesUnlockedWithCredits?: number;
+    totalEarnedCredits?: number;
     nextExpiringAt?: string | null;
     nextExpiringAmount?: number;
     history: any[];
@@ -152,6 +154,16 @@ export default function StudentDashboardPage() {
   const [selectedCourseToUnlock, setSelectedCourseToUnlock] = useState("");
   const [unlockingCourse, setUnlockingCourse] = useState(false);
   const [walletCourseSearch, setWalletCourseSearch] = useState("");
+
+  const creditUnlockedCount = useMemo(() => {
+    if (typeof walletOverview?.coursesUnlockedWithCredits === "number") {
+      return walletOverview.coursesUnlockedWithCredits;
+    }
+    if (walletOverview?.history && Array.isArray(walletOverview.history)) {
+      return walletOverview.history.filter((tx: any) => tx.type === "COURSE_UNLOCK").length;
+    }
+    return 0;
+  }, [walletOverview]);
 
   const loadWallet = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -780,17 +792,25 @@ export default function StudentDashboardPage() {
               </span>
             </div>
 
-            <div className="flex items-baseline justify-between">
+            <div className="flex items-baseline justify-between gap-2">
               <div className="flex items-baseline gap-1.5">
                 <span className="text-2xl font-black text-slate-900 dark:text-white">
                   {walletOverview?.balance ?? user?.creditBalance ?? 0}
                 </span>
-                <span className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase">
-                  {language === "bn" ? "ক্রেডিট" : "Credits"}
+                <span className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase tracking-wide">
+                  {language === "bn" ? "মোট ক্রেডিট" : "Total Credits"}
                 </span>
               </div>
-              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 font-bold">
-                = {walletOverview?.unlockableCourses ?? Math.floor((user?.creditBalance ?? 0) / 10)} {language === "bn" ? "কোর্স আনলক" : "Course Unlock"}
+              <span
+                className="text-[10px] font-mono px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 font-bold shrink-0 flex items-center gap-1"
+                title={language === "bn" ? `ক্রেডিট দিয়ে মোট ${creditUnlockedCount}টি কোর্স আনলক করা হয়েছে` : `Total ${creditUnlockedCount} course(s) unlocked with credits`}
+              >
+                <span>🔓</span>
+                <span>
+                  {language === "bn"
+                    ? `${creditUnlockedCount}টি কোর্স আনলকড`
+                    : `${creditUnlockedCount} ${creditUnlockedCount === 1 ? "Course" : "Courses"} Unlocked`}
+                </span>
               </span>
             </div>
 
@@ -1962,29 +1982,29 @@ export default function StudentDashboardPage() {
               </p>
             </div>
 
-            {/* Card 2: Unlock Capacity */}
+            {/* Card 2: Unlock Capacity & Unlocked Count */}
             <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 space-y-2">
               <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400">
                 <span className="flex items-center gap-1.5 uppercase tracking-wider text-[11px] font-black">
                   <BookOpen className="w-3.5 h-3.5 text-blue-500" />
-                  <span>{language === "bn" ? "কোর্স আনলক পাওয়ার" : "Course Unlock Capacity"}</span>
+                  <span>{language === "bn" ? "ক্রেডিটে আনলকড কোর্স" : "Unlocked with Credits"}</span>
                 </span>
                 <span className="text-[10px] font-mono font-bold text-blue-600 dark:text-blue-400">
-                  10 Cr = 1 Course
+                  {walletOverview?.unlockableCourses ?? Math.floor((user?.creditBalance ?? 0) / 10)} {language === "bn" ? "টি আনলকযোগ্য" : "Available"}
                 </span>
               </div>
               <div className="flex items-baseline gap-2">
                 <span className="text-3xl sm:text-4xl font-black text-blue-600 dark:text-blue-400">
-                  {walletOverview?.unlockableCourses ?? Math.floor((user?.creditBalance ?? 0) / 10)}
+                  {creditUnlockedCount}
                 </span>
                 <span className="text-sm font-bold text-slate-700 dark:text-slate-300">
-                  {language === "bn" ? "টি পূর্ণাঙ্গ কোর্স" : "Full Courses"}
+                  {language === "bn" ? "টি কোর্স আনলকড" : `${creditUnlockedCount === 1 ? "Course" : "Courses"} Unlocked`}
                 </span>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400">
                 {language === "bn"
-                  ? "প্রতিটি আনলকে ৬ মাস (১৮০ দিন) সব হ্যান্ডনোট ও প্রশ্ন সমাধানের সম্পূর্ণ অ্যাক্সেস পাওয়া যায়।"
-                  : "Each unlock gives 6 full months (180 days) unrestricted access to notes & questions."}
+                  ? `আপনার বর্তমান ক্রেডিট দিয়ে আরও ${walletOverview?.unlockableCourses ?? Math.floor((user?.creditBalance ?? 0) / 10)}টি কোর্স ৬ মাসের জন্য আনলক করতে পারবেন।`
+                  : `You can unlock ${walletOverview?.unlockableCourses ?? Math.floor((user?.creditBalance ?? 0) / 10)} more course(s) with your active credits.`}
               </p>
             </div>
 

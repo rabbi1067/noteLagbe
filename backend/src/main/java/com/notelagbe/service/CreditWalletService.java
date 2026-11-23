@@ -61,6 +61,14 @@ public class CreditWalletService {
         Map<String, Object> res = new HashMap<>();
         res.put("balance", balance);
         res.put("unlockableCourses", unlockableCourses);
+        long coursesUnlockedWithCredits = history != null
+                ? history.stream().filter(tx -> tx.getType() == CreditTransactionType.COURSE_UNLOCK).count()
+                : 0L;
+        res.put("coursesUnlockedWithCredits", coursesUnlockedWithCredits);
+        int totalEarnedCredits = history != null
+                ? history.stream().filter(tx -> tx.getAmount() > 0).mapToInt(CreditTransaction::getAmount).sum()
+                : 0;
+        res.put("totalEarnedCredits", totalEarnedCredits);
         res.put("nextExpiringAt", nextExpiringAt);
         res.put("nextExpiringAmount", nextExpiringAmount);
         res.put("history", history);
