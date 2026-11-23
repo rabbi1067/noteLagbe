@@ -18,6 +18,9 @@ public final class UserValidationHelper {
     private static final Pattern BD_PHONE_CANONICAL_PATTERN =
             Pattern.compile("^01[3-9]\\d{8}$");
 
+    private static final Pattern STUDENT_ID_PATTERN =
+            Pattern.compile("^[A-Za-z0-9\\-]{5,20}$");
+
     /**
      * Validates that the email is valid and belongs strictly to @gmail.com or @seu.edu.bd (or SEU subdomains).
      * Returns canonicalized lowercase trimmed email.
@@ -115,5 +118,54 @@ public final class UserValidationHelper {
                     HttpStatus.CONFLICT
             );
         }
+    }
+
+    /**
+     * Validates that the student ID is non-blank, within 5-20 characters, and contains only alphanumeric characters and hyphens.
+     * Returns canonical trimmed student ID.
+     */
+    public static String validateAndNormalizeStudentId(String rawStudentId) {
+        if (rawStudentId == null || rawStudentId.trim().isEmpty()) {
+            throw new ApiException("Student ID is required.", HttpStatus.BAD_REQUEST);
+        }
+        String clean = rawStudentId.trim();
+        if (clean.length() < 5 || clean.length() > 20) {
+            throw new ApiException("Student ID must be between 5 and 20 characters.", HttpStatus.BAD_REQUEST);
+        }
+        if (!STUDENT_ID_PATTERN.matcher(clean).matches()) {
+            throw new ApiException("Student ID can only contain letters, numbers, and hyphens.", HttpStatus.BAD_REQUEST);
+        }
+        return clean;
+    }
+
+    /**
+     * Asserts that the student ID is unique across all existing accounts (case-insensitive).
+     */
+    public static void assertUniqueStudentId(String cleanStudentId, Long excludeUserId, UserRepository userRepository) {
+        if (cleanStudentId == null || cleanStudentId.isBlank() || userRepository == null) {
+            return;
+        }
+        userRepository.findByStudentIdIgnoreCase(cleanStudentId).ifPresent(existing -> {
+            if (excludeUserId == null || !existing.getId().equals(excludeUserId)) {
+                throw new ApiException(
+                        "This Student ID is already registered! Please check your ID or contact support.",
+                        HttpStatus.CONFLICT
+                );
+            }
+        });
+    }
+
+    /**
+     * Validates and normalizes required phone number to standard 11-digit canonical format (01XXXXXXXXX).
+     */
+    public static String validateAndNormalizeRequiredPhone(String rawPhone) {
+        if (rawPhone == null || rawPhone.trim().isEmpty()) {
+            throw new ApiException("Mobile number is required.", HttpStatus.BAD_REQUEST);
+        }
+        String cleanPhone = validateAndNormalizePhone(rawPhone);
+        if (cleanPhone == null || cleanPhone.isEmpty()) {
+            throw new ApiException("Mobile number is required.", HttpStatus.BAD_REQUEST);
+        }
+        return cleanPhone;
     }
 }

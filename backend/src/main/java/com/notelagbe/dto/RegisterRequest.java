@@ -21,8 +21,15 @@ public class RegisterRequest {
     @Size(min = 6, message = "Password must be at least 6 characters")
     private String password;
 
+    @NotBlank(message = "Student ID is required")
+    @Size(min = 5, max = 20, message = "Student ID must be between 5 and 20 characters")
+    @jakarta.validation.constraints.Pattern(
+            regexp = "^[A-Za-z0-9\\-]+$",
+            message = "Student ID can only contain letters, numbers, and hyphens"
+    )
     private String studentId;
 
+    @NotBlank(message = "Mobile number is required")
     private String phone;
 
     public RegisterRequest() {}

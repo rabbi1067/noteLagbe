@@ -21,7 +21,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
     List<User> findMatchingPhoneUsers(@Param("p1") String p1, @Param("p2") String p2, @Param("p3") String p3);
 
     Optional<User> findByStudentId(String studentId);
+    Optional<User> findByStudentIdIgnoreCase(String studentId);
     boolean existsByStudentId(String studentId);
+    boolean existsByStudentIdIgnoreCase(String studentId);
 
     List<User> findByRoleIn(List<Role> roles);
     List<User> findByRoleOrderByIdDesc(Role role);

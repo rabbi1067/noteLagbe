@@ -280,20 +280,18 @@ public class AuthService {
         String email = UserValidationHelper.validateAndNormalizeEmail(request.getEmail());
         UserValidationHelper.assertUniqueEmail(email, null, userRepository);
 
+        // Required and Unique Student ID validation
+        String sId = UserValidationHelper.validateAndNormalizeStudentId(request.getStudentId());
+        UserValidationHelper.assertUniqueStudentId(sId, null, userRepository);
+
+        // Required and Unique Mobile Number validation
+        String cleanPhone = UserValidationHelper.validateAndNormalizeRequiredPhone(request.getPhone());
+        UserValidationHelper.assertUniquePhone(cleanPhone, null, userRepository);
+
         User user = new User();
         user.setName(request.getName().trim());
         user.setEmail(email);
         user.setPassword(passwordEncoder.encode(request.getPassword()));
-        String cleanPhone = normalizeAndValidateUniquePhone(request.getPhone(), null);
-
-        // Student ID duplicate check
-        String sId = request.getStudentId() != null ? request.getStudentId().trim() : null;
-        if (sId != null && !sId.isEmpty()) {
-            if (userRepository.existsByStudentId(sId)) {
-                throw new ApiException("This Student ID is already registered! Please check your ID or contact support.");
-            }
-        }
-
         user.setStudentId(sId);
         user.setPhone(cleanPhone);
         boolean isOwnerOrInitialAdmin = (initialAdminEmail != null && !initialAdminEmail.isBlank() && email.equalsIgnoreCase(initialAdminEmail.trim()))

@@ -178,7 +178,7 @@ public class AdminService {
         u.setRole(targetRole);
         if (req.getStudentId() != null && !req.getStudentId().trim().isEmpty()) {
             String sId = req.getStudentId().trim();
-            if (userRepository.existsByStudentId(sId)) {
+            if (userRepository.existsByStudentIdIgnoreCase(sId)) {
                 throw new ApiException("This Student ID is already registered to another account: " + sId);
             }
             u.setStudentId(sId);
@@ -235,7 +235,7 @@ public class AdminService {
             if (sId.isEmpty()) {
                 u.setStudentId(null);
             } else {
-                userRepository.findByStudentId(sId).ifPresent(existing -> {
+                userRepository.findByStudentIdIgnoreCase(sId).ifPresent(existing -> {
                     if (!existing.getId().equals(targetUserId)) {
                         throw new ApiException("Student ID '" + sId + "' is already assigned to another account.");
                     }

@@ -281,15 +281,30 @@ function AuthModalContent() {
         return;
       }
 
-      if (cleanPhone) {
-        if (!isValidBdPhone(cleanPhone)) {
-          toast.error(language === "bn" ? PHONE_FORMAT_ERROR_BN : PHONE_FORMAT_ERROR);
-          return;
-        }
+      // Student ID is strictly mandatory
+      if (!cleanId) {
+        toast.error(language === "bn" ? "স্টুডেন্ট আইডি প্রদান করা আবশ্যক।" : "Student ID is required.");
+        return;
       }
 
-      if (cleanId && (cleanId.length < 5 || cleanId.length > 20)) {
+      if (cleanId.length < 5 || cleanId.length > 20) {
         toast.error(language === "bn" ? "স্টুডেন্ট আইডি ৫ থেকে ২০ অক্ষরের মধ্যে হতে হবে।" : "Student ID must be between 5 and 20 characters.");
+        return;
+      }
+
+      if (!/^[A-Za-z0-9-]+$/.test(cleanId)) {
+        toast.error(language === "bn" ? "স্টুডেন্ট আইডিতে শুধু বর্ণ, সংখ্যা এবং হাইফেন ব্যবহার করা যাবে।" : "Student ID can only contain letters, numbers, and hyphens.");
+        return;
+      }
+
+      // Mobile number is strictly mandatory
+      if (!cleanPhone) {
+        toast.error(language === "bn" ? "মোবাইল নম্বর প্রদান করা আবশ্যক।" : "Mobile number is required.");
+        return;
+      }
+
+      if (!isValidBdPhone(cleanPhone)) {
+        toast.error(language === "bn" ? PHONE_FORMAT_ERROR_BN : PHONE_FORMAT_ERROR);
         return;
       }
 
@@ -297,8 +312,8 @@ function AuthModalContent() {
       setWakingBackend(false);
       setLoading(true);
       try {
-        const canonicalPhone = cleanPhone ? normalizeBdPhone(cleanPhone) : undefined;
-        await register(cleanName, cleanEmail, cleanPassword, cleanId || undefined, canonicalPhone);
+        const canonicalPhone = normalizeBdPhone(cleanPhone);
+        await register(cleanName, cleanEmail, cleanPassword, cleanId, canonicalPhone);
         clearCredentialFields();
         notifyDataChanged("user", "created");
         notifyDataChanged("staff", "created");
@@ -998,18 +1013,24 @@ function AuthModalContent() {
                     if (val.length === 1) {
                       void warmupBackend();
                     }
+                    if (isRegister && !studentId) {
+                      const extracted = val.split("@")[0]?.trim();
+                      if (extracted && /^[A-Za-z0-9-]{5,20}$/.test(extracted) && val.toLowerCase().includes("@seu.edu.bd")) {
+                        setStudentId(extracted);
+                      }
+                    }
                   }}
                   className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-medium transition-all"
                 />
               </div>
             </div>
 
-            {/* Direct Student ID & Phone Fields for Registration */}
+            {/* Required Student ID & Phone Fields for Registration */}
             {isRegister && (
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {language === "bn" ? "স্টুডেন্ট আইডি (ঐচ্ছিক)" : "Student ID (Optional)"}
+                    {language === "bn" ? "স্টুডেন্ট আইডি" : "Student ID"} <span className="text-red-500">*</span>
                   </label>
                   <span className="text-[10px] text-slate-400 font-mono">{studentId.length}/20</span>
                 </div>
@@ -1022,6 +1043,7 @@ function AuthModalContent() {
                     autoComplete="off"
                     autoCapitalize="none"
                     spellCheck={false}
+                    required
                     maxLength={20}
                     placeholder="e.g. 2022100010045"
                     value={studentId}
@@ -1036,7 +1058,7 @@ function AuthModalContent() {
               <div>
                 <div className="flex items-center justify-between mb-1">
                   <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {language === "bn" ? "মোবাইল নম্বর (ঐচ্ছিক)" : "Mobile Number (Optional)"}
+                    {language === "bn" ? "মোবাইল নম্বর" : "Mobile Number"} <span className="text-red-500">*</span>
                   </label>
                   <span className="text-[10px] text-slate-400 font-mono">01XXXXXXXXX</span>
                 </div>
@@ -1047,6 +1069,7 @@ function AuthModalContent() {
                     type="tel"
                     inputMode="tel"
                     autoComplete="tel"
+                    required
                     maxLength={15}
                     placeholder="e.g. 01712345678"
                     value={phone}

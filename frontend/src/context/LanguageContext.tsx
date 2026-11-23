@@ -398,7 +398,16 @@ export function localizeErrorMessage(rawMessage?: string | null, targetLang?: La
       return "এই ইমেইলটি ডাটাবেজে নেই।";
     }
     if (/student id is already registered/i.test(clean)) {
-      return "এই স্টুডেন্ট আইডিটি দিয়ে ইতিমধ্যে অ্যাকাউন্ট খোলা হয়েছে!";
+      return "এই স্টুডেন্ট আইডিটি দিয়ে ইতিমধ্যে অ্যাকাউন্ট খোলা হয়েছে! অনুগ্রহ করে আপনার আইডি যাচাই করুন অথবা লগইন করুন।";
+    }
+    if (/mobile number is already registered/i.test(clean)) {
+      return "এই মোবাইল নম্বরটি দিয়ে ইতিমধ্যে অ্যাকাউন্ট খোলা হয়েছে! অন্য মোবাইল নম্বর দিন অথবা লগইন করুন।";
+    }
+    if (/student id is required/i.test(clean)) {
+      return "স্টুডেন্ট আইডি প্রদান করা আবশ্যক।";
+    }
+    if (/mobile number is required/i.test(clean)) {
+      return "মোবাইল নম্বর প্রদান করা আবশ্যক।";
     }
     if (/email is already registered/i.test(clean)) {
       return "এই ইমেইলটি দিয়ে ইতিমধ্যে অ্যাকাউন্ট খোলা হয়েছে!";

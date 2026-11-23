@@ -89,8 +89,8 @@ class StudentEmailFlowsTest {
         req.setPhone("01712345678");
 
         when(userRepository.findByEmailIgnoreCase("fazlerabbicse65@gmail.com")).thenReturn(Optional.empty());
-        when(userRepository.findByPhone("01712345678")).thenReturn(Optional.empty());
-        when(userRepository.existsByStudentId("2024100010045")).thenReturn(false);
+        when(userRepository.findByStudentIdIgnoreCase("2024100010045")).thenReturn(Optional.empty());
+        when(userRepository.findMatchingPhoneUsers(anyString(), anyString(), anyString())).thenReturn(Collections.emptyList());
         when(passwordEncoder.encode(anyString())).thenReturn("hashed_pass");
         when(userRepository.save(any(User.class))).thenAnswer(invocation -> {
             User u = invocation.getArgument(0);
@@ -112,6 +112,8 @@ class StudentEmailFlowsTest {
         req.setName("Duplicate User");
         req.setEmail("taken@seu.edu.bd");
         req.setPassword("secret123");
+        req.setStudentId("2024100010046");
+        req.setPhone("01711111111");
 
         User existing = new User();
         existing.setId(10L);
@@ -129,9 +131,65 @@ class StudentEmailFlowsTest {
         req.setEmail("unique@seu.edu.bd");
         req.setPassword("secret123");
         req.setStudentId("2022100010045");
+        req.setPhone("01722222222");
 
         when(userRepository.findByEmailIgnoreCase("unique@seu.edu.bd")).thenReturn(Optional.empty());
-        when(userRepository.existsByStudentId("2022100010045")).thenReturn(true);
+        User existingUserWithSameId = new User();
+        existingUserWithSameId.setId(999L);
+        existingUserWithSameId.setStudentId("2022100010045");
+        when(userRepository.findByStudentIdIgnoreCase("2022100010045")).thenReturn(Optional.of(existingUserWithSameId));
+
+        assertThrows(ApiException.class, () -> authService.register(req));
+        verify(emailService, never()).sendStudentWelcomeEmail(any());
+    }
+
+    @Test
+    void failedRegistrationDueToDuplicatePhoneNeverDispatchesEmail() {
+        RegisterRequest req = new RegisterRequest();
+        req.setName("Phone Duplicate User");
+        req.setEmail("unique2@seu.edu.bd");
+        req.setPassword("secret123");
+        req.setStudentId("2024100010099");
+        req.setPhone("01733333333");
+
+        when(userRepository.findByEmailIgnoreCase("unique2@seu.edu.bd")).thenReturn(Optional.empty());
+        when(userRepository.findByStudentIdIgnoreCase("2024100010099")).thenReturn(Optional.empty());
+        User existingWithPhone = new User();
+        existingWithPhone.setId(555L);
+        existingWithPhone.setPhone("01733333333");
+        when(userRepository.findMatchingPhoneUsers("01733333333", "+8801733333333", "8801733333333"))
+                .thenReturn(java.util.List.of(existingWithPhone));
+
+        assertThrows(ApiException.class, () -> authService.register(req));
+        verify(emailService, never()).sendStudentWelcomeEmail(any());
+    }
+
+    @Test
+    void failedRegistrationDueToMissingStudentId() {
+        RegisterRequest req = new RegisterRequest();
+        req.setName("No ID User");
+        req.setEmail("noid@seu.edu.bd");
+        req.setPassword("secret123");
+        req.setStudentId("");
+        req.setPhone("01744444444");
+
+        when(userRepository.findByEmailIgnoreCase("noid@seu.edu.bd")).thenReturn(Optional.empty());
+
+        assertThrows(ApiException.class, () -> authService.register(req));
+        verify(emailService, never()).sendStudentWelcomeEmail(any());
+    }
+
+    @Test
+    void failedRegistrationDueToMissingPhone() {
+        RegisterRequest req = new RegisterRequest();
+        req.setName("No Phone User");
+        req.setEmail("nophone@seu.edu.bd");
+        req.setPassword("secret123");
+        req.setStudentId("2024100010088");
+        req.setPhone("");
+
+        when(userRepository.findByEmailIgnoreCase("nophone@seu.edu.bd")).thenReturn(Optional.empty());
+        when(userRepository.findByStudentIdIgnoreCase("2024100010088")).thenReturn(Optional.empty());
 
         assertThrows(ApiException.class, () -> authService.register(req));
         verify(emailService, never()).sendStudentWelcomeEmail(any());
