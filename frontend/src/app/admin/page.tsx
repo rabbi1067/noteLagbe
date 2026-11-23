@@ -2089,11 +2089,7 @@ export default function AdminDashboardPage() {
   const handleMaterialFileUpload = async (file: File) => {
     if (!file) return;
 
-    if (file.size > 100 * 1024 * 1024) {
-      toast.error("File is too large. Maximum allowed size is 100 MB.");
-      return;
-    }
-
+    // No file size limit for Admin
     setUploadingResFile(true);
     try {
       const res = await api.admin.uploadMaterialFile(file);
@@ -12898,6 +12894,7 @@ export default function AdminDashboardPage() {
                     <MultiPageUploader
                       key={editingResource?.id ? `edit-res-${editingResource.id}-${resFileUrl}` : `new-res-${resFileUrl}`}
                       uploadFn={api.admin.uploadMaterialFile}
+                      maxFileSizeMb={0}
                       onUploadSuccess={(res, originalFiles) => {
                         setResFileUrl(res.url);
                         setResFileName(res.fileName || "");

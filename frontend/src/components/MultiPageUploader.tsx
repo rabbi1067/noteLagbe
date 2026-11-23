@@ -30,6 +30,7 @@ import {
   RotationDegrees,
 } from "@/lib/pdfMerger";
 import { toast } from "sonner";
+import { warmupBackend } from "@/lib/api";
 
 export interface UploadResult {
   url: string;
@@ -173,6 +174,11 @@ export default function MultiPageUploader({
     };
   }, [initialUrl, initialFileName, initialFileSize]);
 
+  // Pre-warm backend immediately on mount so Render free tier boots early
+  useEffect(() => {
+    void warmupBackend();
+  }, []);
+
   // Create preview URLs for images
   const previews = useMemo(() => {
     return pageFiles.map((file) => {
@@ -216,9 +222,9 @@ export default function MultiPageUploader({
     async (filesToProcess: File[], rotationsList?: RotationDegrees[]) => {
       if (!filesToProcess || filesToProcess.length === 0) return;
 
-      // Check max size
+      // Check max size (skip check if maxFileSizeMb <= 0, e.g. unrestricted for Admin uploads)
       const totalBytes = filesToProcess.reduce((acc, f) => acc + f.size, 0);
-      if (totalBytes > maxFileSizeMb * 1024 * 1024) {
+      if (maxFileSizeMb && maxFileSizeMb > 0 && totalBytes > maxFileSizeMb * 1024 * 1024) {
         toast.error(
           language === "bn"
             ? `ফাইলের মোট আকার ${maxFileSizeMb} MB এর বেশি হতে পারবে না।`
@@ -482,6 +488,7 @@ export default function MultiPageUploader({
 
   // Handle newly selected files from primary input
   const handleFilesSelected = (newFileList: FileList | File[]) => {
+    void warmupBackend(true);
     const filesArray = Array.from(newFileList);
     if (filesArray.length === 0) return;
 
@@ -490,6 +497,7 @@ export default function MultiPageUploader({
 
   // Append additional pages (+ Add Page)
   const handleAddMoreFiles = (newFileList: FileList | File[]) => {
+    void warmupBackend(true);
     const additional = Array.from(newFileList);
     if (additional.length === 0) return;
 

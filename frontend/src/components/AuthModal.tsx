@@ -66,7 +66,9 @@ function AuthModalContent() {
   const [googleReady, setGoogleReady] = useState(false);
   const [showGoogleComingSoon, setShowGoogleComingSoon] = useState(false);
 
-  const clientId = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+  const clientId =
+    process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() ||
+    "101375932786-12edi62fbs6ia9vi5m40c3ecj7uqtbki.apps.googleusercontent.com";
   const hasGoogleClientId = Boolean(
     clientId && clientId.trim() !== "" && !clientId.includes("placeholder") && clientId.length > 15
   );

@@ -1070,7 +1070,8 @@ public class ResourceService {
             savingsPercent = opt.getPercentSaved();
         }
 
-        String extDot = FileUploadSecurityValidator.validateMaterial(effectiveFile, FileUploadSecurityValidator.MAX_MATERIAL_BYTES);
+        // Admin material uploads have no size limit (0 = unlimited)
+        String extDot = FileUploadSecurityValidator.validateMaterial(effectiveFile, 0);
         String ext = extDot.startsWith(".") ? extDot.substring(1) : extDot;
         String originalFilename = effectiveFile.getOriginalFilename();
         long bytes = effectiveFile.getSize();

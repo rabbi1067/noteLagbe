@@ -213,60 +213,153 @@ export async function refreshAuthToken(): Promise<boolean> {
   return false;
 }
 
-export function uploadWithProgress<T>(
+export async function uploadWithProgress<T>(
   endpoint: string,
   formData: FormData,
   onProgress?: (percent: number, loadedBytes: number, totalBytes: number) => void
 ): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const xhr = new XMLHttpRequest();
-    const token = getToken();
+  const token = getToken();
+  const cleanEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
 
-    const primaryBase = API_BASE_URL.replace(/\/+$/, "");
-    const directBase = resolveDirectBackendApiUrl();
-    // Always upload directly to the primary backend to bypass Vercel proxy buffering and eliminate upload lag
-    const baseUrl = directBase || primaryBase;
-
-    xhr.open("POST", `${baseUrl}${endpoint}`, true);
-    if (token) {
-      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+  // Inspect payload size to determine proxy eligibility (Vercel serverless functions have a 4.5MB limit)
+  let uploadSizeBytes = 0;
+  try {
+    const fileEntry = formData.get("file");
+    if (fileEntry instanceof Blob) {
+      uploadSizeBytes = fileEntry.size;
     }
+  } catch {
+    // Fail silently
+  }
 
-    if (xhr.upload && onProgress) {
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable) {
-          const percent = Math.min(100, Math.round((e.loaded / e.total) * 100));
-          onProgress(percent, e.loaded, e.total);
+  const isProxyEligible = uploadSizeBytes > 0 && uploadSizeBytes <= 4.2 * 1024 * 1024;
+  const directBase = resolveDirectBackendApiUrl();
+  const primaryBase = API_BASE_URL.replace(/\/+$/, "");
+
+  // Candidate origins to try in order
+  const candidateBases: string[] = [];
+  if (directBase) candidateBases.push(directBase);
+  if (primaryBase && !candidateBases.includes(primaryBase) && (isProxyEligible || !directBase)) {
+    candidateBases.push(primaryBase);
+  }
+  if (candidateBases.length === 0) {
+    candidateBases.push(primaryBase || "");
+  }
+
+  interface UploadAttemptError extends Error {
+    isRecoverable?: boolean;
+    status?: number;
+  }
+
+  function executeXhr(baseUrl: string): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      const targetUrl = `${baseUrl}${cleanEndpoint}`;
+
+      xhr.open("POST", targetUrl, true);
+
+      if (token) {
+        xhr.setRequestHeader("Authorization", `Bearer ${token}`);
+      }
+      xhr.setRequestHeader("X-Requested-With", "XMLHttpRequest");
+      xhr.setRequestHeader("Accept", "application/json");
+
+      if (xhr.upload && onProgress) {
+        xhr.upload.onprogress = (e) => {
+          if (e.lengthComputable) {
+            const percent = Math.min(100, Math.round((e.loaded / e.total) * 100));
+            onProgress(percent, e.loaded, e.total);
+          }
+        };
+      }
+
+      xhr.onload = () => {
+        try {
+          const text = xhr.responseText;
+          const data = text ? JSON.parse(text) : {};
+          if (xhr.status >= 200 && xhr.status < 300) {
+            notifyBackendAwakeIfRecovered();
+            resolve(data as T);
+            return;
+          }
+
+          // 502, 503, 504 are gateway/cold-start errors that should be retried
+          const isColdStart = xhr.status === 502 || xhr.status === 503 || xhr.status === 504;
+          const errMsg = data.bengaliMessage || data.message || data.error || `Upload failed (HTTP ${xhr.status})`;
+          const err: UploadAttemptError = new Error(errMsg);
+          err.isRecoverable = isColdStart;
+          err.status = xhr.status;
+          reject(err);
+        } catch {
+          const isColdStart = xhr.status === 502 || xhr.status === 503 || xhr.status === 504;
+          const err: UploadAttemptError = new Error(`Upload failed: ${xhr.statusText || xhr.status}`);
+          err.isRecoverable = isColdStart;
+          err.status = xhr.status;
+          reject(err);
         }
       };
+
+      xhr.onerror = () => {
+        const err: UploadAttemptError = new Error("Network error during file upload. Retrying...");
+        err.isRecoverable = true;
+        reject(err);
+      };
+
+      xhr.ontimeout = () => {
+        const err: UploadAttemptError = new Error("File upload timed out. Retrying...");
+        err.isRecoverable = true;
+        reject(err);
+      };
+
+      xhr.timeout = 180_000;
+      xhr.send(formData);
+    });
+  }
+
+  let lastError: Error | null = null;
+  const maxAttempts = 3;
+
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    // Select base origin for this attempt:
+    // Attempt 1: primary candidate (direct stream for instant speed)
+    // Attempt 2: fallback candidate (Vercel proxy if eligible, or retry direct)
+    // Attempt 3: direct origin after backend has had time to boot
+    let currentBase = candidateBases[0];
+    if (attempt === 2 && candidateBases.length > 1) {
+      currentBase = candidateBases[1];
+    } else if (directBase) {
+      currentBase = directBase;
     }
 
-    xhr.onload = () => {
-      try {
-        const text = xhr.responseText;
-        const data = text ? JSON.parse(text) : {};
-        if (xhr.status >= 200 && xhr.status < 300) {
-          resolve(data as T);
-        } else {
-          const errMsg = data.bengaliMessage || data.message || data.error || `Upload failed (HTTP ${xhr.status})`;
-          reject(new Error(errMsg));
+    try {
+      return await executeXhr(currentBase);
+    } catch (err: any) {
+      lastError = err;
+      const isRecoverable = err?.isRecoverable !== false;
+      const isAuthOrClientError = err?.status >= 400 && err?.status < 500 && err?.status !== 408;
+
+      if (isAuthOrClientError || !isRecoverable || attempt === maxAttempts) {
+        // If final error is a raw network error, provide a helpful and reassuring message
+        if (err?.message?.includes("Network error") || err?.message?.includes("Retrying")) {
+          throw new Error("সার্ভার সংযোগ ব্যাহত হয়েছে। অনুগ্রহ করে কয়েক সেকেন্ড পর পুনরায় চেষ্টা করুন। (Connection interrupted, please try again.)");
         }
-      } catch {
-        reject(new Error(`Upload failed: ${xhr.statusText || xhr.status}`));
+        throw err;
       }
-    };
 
-    xhr.onerror = () => {
-      reject(new Error("Network error during file upload. Please check your internet connection."));
-    };
+      // Mark cold start, trigger wakeup ping in background, and notify UI
+      markBackendCold();
+      if (typeof window !== "undefined") {
+        window.dispatchEvent(new Event("notelagbe:backend-waking"));
+      }
+      void warmupBackend(true);
 
-    xhr.ontimeout = () => {
-      reject(new Error("File upload timed out. Please try again."));
-    };
-    xhr.timeout = 180_000;
+      // Exponential wait before retry so sleeping Render instance has time to complete Java startup
+      const waitTime = attempt === 1 ? 2000 : 3500;
+      await new Promise((resolve) => setTimeout(resolve, waitTime));
+    }
+  }
 
-    xhr.send(formData);
-  });
+  throw lastError || new Error("Upload failed after multiple attempts. Please try again.");
 }
 
 // Anti-spam & double-click protection maps for mutating requests (POST, PUT, DELETE, PATCH)

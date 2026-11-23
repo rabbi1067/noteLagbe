@@ -16,9 +16,9 @@ import java.util.Set;
  */
 public final class FileUploadSecurityValidator {
 
-    public static final long MAX_IMAGE_BYTES = 10L * 1024 * 1024;
-    public static final long MAX_AUDIO_BYTES = 15L * 1024 * 1024;
-    public static final long MAX_MATERIAL_BYTES = 100L * 1024 * 1024;
+    public static final long MAX_IMAGE_BYTES = 50L * 1024 * 1024;
+    public static final long MAX_AUDIO_BYTES = 50L * 1024 * 1024;
+    public static final long MAX_MATERIAL_BYTES = 500L * 1024 * 1024;
 
     private static final Set<String> IMAGE_EXTENSIONS = Set.of("jpg", "jpeg", "png", "webp", "gif");
     private static final Set<String> AUDIO_EXTENSIONS = Set.of("webm", "ogg", "oga", "mp3", "wav", "m4a", "mp4", "aac", "opus");
@@ -102,8 +102,8 @@ public final class FileUploadSecurityValidator {
         if (file == null || file.isEmpty()) {
             throw new ApiException("Uploaded file is empty.", HttpStatus.BAD_REQUEST);
         }
-        long limit = maxBytes > 0 ? maxBytes : MAX_MATERIAL_BYTES;
-        if (file.getSize() > limit) {
+        // maxBytes <= 0 indicates unlimited size (e.g. for administrative uploads)
+        if (maxBytes > 0 && file.getSize() > maxBytes) {
             throw new ApiException("File exceeds maximum permitted upload size.", HttpStatus.PAYLOAD_TOO_LARGE);
         }
         return readHeader(file, 64);
