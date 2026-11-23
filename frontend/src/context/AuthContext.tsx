@@ -523,6 +523,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const logout = (showToast: boolean = true) => {
     api.auth.logout().catch(() => {});
     clearLocalSession();
+    // Notify Google Identity Services that the user has explicitly logged out
+    if (typeof window !== "undefined" && (window as any).google?.accounts?.id) {
+      try {
+        (window as any).google.accounts.id.disableAutoSelect();
+      } catch (e) {
+        console.warn("Failed to disable Google auto-select on logout", e);
+      }
+    }
     if (showToast) {
       const isBn = getActiveLanguage() === "bn";
       toast.info(isBn ? "সফলভাবে সাইন আউট হয়েছেন।" : "Signed out successfully.");
