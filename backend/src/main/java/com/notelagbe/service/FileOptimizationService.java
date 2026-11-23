@@ -85,6 +85,12 @@ public class FileOptimizationService {
         int targetW = width;
         int targetH = height;
 
+        // Sub-second fast path: If image does not need dimension downscaling and is under 1.5 MB,
+        // bypass heavy CPU re-encoding so upload finishes within 200-300ms.
+        if (!needsResize && rawBytes.length < 1500L * 1024L) {
+            return null;
+        }
+
         if (needsResize) {
             if (width > height) {
                 targetH = (int) Math.round((double) height * MAX_DOCUMENT_IMAGE_DIMENSION / width);
@@ -99,8 +105,7 @@ public class FileOptimizationService {
         BufferedImage canvas = new BufferedImage(targetW, targetH, BufferedImage.TYPE_INT_RGB);
         Graphics2D g2d = canvas.createGraphics();
         g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        g2d.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
-        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+        g2d.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
         g2d.setColor(Color.WHITE);
         g2d.fillRect(0, 0, targetW, targetH);
         g2d.drawImage(srcImage, 0, 0, targetW, targetH, null);

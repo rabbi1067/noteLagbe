@@ -2194,60 +2194,102 @@ export default function AdminDashboardPage() {
       return;
     }
 
-    const liveDup = await resourceDupCheck.checkNow();
-    if (liveDup?.duplicate) {
+    if (resourceDupCheck.isDuplicate) {
+      toast.error("This material already exists for this course and semester.");
       return;
     }
 
-    setSavingResource(true);
-    try {
-      const resolvedFileUrl = resFileUrl.trim() || editingResource?.fileUrl || "";
-      const payload: any = {
-        title: resTitle.trim(),
-        type: resType,
-        fileUrl: resolvedFileUrl,
-        previewUrl: resolvedFileUrl,
-        courseCode: resCourseCode,
-        teacherId: resTeacherId ? Number(resTeacherId) : null,
-        semesterName: resSemester.trim(),
-        academicYear: Number(resYear) || 2026,
+    const resolvedFileUrl = resFileUrl.trim() || editingResource?.fileUrl || "";
+    const payload: any = {
+      title: resTitle.trim(),
+      type: resType,
+      fileUrl: resolvedFileUrl,
+      previewUrl: resolvedFileUrl,
+      courseCode: resCourseCode,
+      teacherId: resTeacherId ? Number(resTeacherId) : null,
+      semesterName: resSemester.trim(),
+      academicYear: Number(resYear) || 2026,
+    };
+
+    const matchedCourse = courses.find((c) => c.code?.toUpperCase() === resCourseCode.toUpperCase());
+    const matchedTeacher = teachers.find((t) => Number(t.id) === Number(resTeacherId));
+
+    if (editingResource) {
+      const targetId = editingResource.id;
+      const prevResource = editingResource;
+      const optimisticUpdated = {
+        ...editingResource,
+        ...payload,
+        course: matchedCourse || editingResource.course,
+        teacher: matchedTeacher || editingResource.teacher,
       };
 
-      if (editingResource) {
-        await api.admin.updateResource(editingResource.id, payload);
-        invalidateDuplicateSlotCache();
-        notifyDataChanged("resource", "updated", editingResource.id);
-        toast.success("Resource updated successfully!");
-      } else {
-        await api.admin.createResource(payload);
-        invalidateDuplicateSlotCache(payload.courseCode);
-        notifyDataChanged("resource", "created", payload.title);
-        confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
-        toast.success("New academic material uploaded successfully!");
-      }
-
-      // If resCourseVideoUrl was modified while editing/uploading, update course video optimistically in background
-      if (resCourseCode && resCourseVideoUrl !== undefined) {
-        const cleanVid = resCourseVideoUrl.trim();
-        setCourses((prev) =>
-          prev.map((c) =>
-            c.code?.toUpperCase() === resCourseCode.toUpperCase()
-              ? { ...c, videoUrl: cleanVid ? cleanVid : null }
-              : c
-          )
-        );
-        const videoPromise = resTeacherId
-          ? api.admin.updateTeacherCourseVideo(Number(resTeacherId), resCourseCode, cleanVid || null)
-          : api.admin.updateCourse(resCourseCode, { videoUrl: cleanVid || "" });
-        videoPromise.catch(() => {});
-      }
-
+      // 1. Instant 0ms Optimistic UI update
+      setResources((prev) => prev.map((r) => (r.id === targetId ? optimisticUpdated : r)));
       closeResourceModal();
-      loadAllAdminData();
-    } catch (err: any) {
-      toast.error(err.message || "Failed to save resource");
-    } finally {
-      setSavingResource(false);
+      toast.success("Resource updated successfully!");
+
+      // 2. Perform API call in background without blocking UI
+      api.admin.updateResource(targetId, payload)
+        .then((updated) => {
+          if (updated) {
+            setResources((prev) => prev.map((r) => (r.id === targetId ? { ...optimisticUpdated, ...updated } : r)));
+          }
+          invalidateDuplicateSlotCache();
+          notifyDataChanged("resource", "updated", targetId);
+        })
+        .catch((err: any) => {
+          // Rollback on error
+          setResources((prev) => prev.map((r) => (r.id === targetId ? prevResource : r)));
+          toast.error(err.message || "Failed to update resource");
+        });
+    } else {
+      const tempId = Date.now();
+      const optimisticNew = {
+        id: tempId,
+        ...payload,
+        course: matchedCourse || { code: resCourseCode, name: resCourseCode },
+        teacher: matchedTeacher || null,
+        status: "APPROVED",
+        createdAt: new Date().toISOString(),
+      };
+
+      // 1. Instant 0ms Optimistic UI update
+      setResources((prev) => [optimisticNew, ...prev]);
+      closeResourceModal();
+      confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
+      toast.success("New academic material uploaded successfully!");
+
+      // 2. Perform API call in background without blocking UI
+      api.admin.createResource(payload)
+        .then((created) => {
+          if (created?.id) {
+            setResources((prev) => prev.map((r) => (r.id === tempId ? created : r)));
+            notifyDataChanged("resource", "created", payload.title);
+          }
+          invalidateDuplicateSlotCache(payload.courseCode);
+        })
+        .catch((err: any) => {
+          // Rollback on error
+          setResources((prev) => prev.filter((r) => r.id !== tempId));
+          toast.error(err.message || "Failed to save resource");
+        });
+    }
+
+    // If resCourseVideoUrl was modified while editing/uploading, update course video optimistically in background
+    if (resCourseCode && resCourseVideoUrl !== undefined) {
+      const cleanVid = resCourseVideoUrl.trim();
+      setCourses((prev) =>
+        prev.map((c) =>
+          c.code?.toUpperCase() === resCourseCode.toUpperCase()
+            ? { ...c, videoUrl: cleanVid ? cleanVid : null }
+            : c
+        )
+      );
+      const videoPromise = resTeacherId
+        ? api.admin.updateTeacherCourseVideo(Number(resTeacherId), resCourseCode, cleanVid || null)
+        : api.admin.updateCourse(resCourseCode, { videoUrl: cleanVid || "" });
+      videoPromise.catch(() => {});
     }
   };
 

@@ -224,8 +224,8 @@ export function uploadWithProgress<T>(
 
     const primaryBase = API_BASE_URL.replace(/\/+$/, "");
     const directBase = resolveDirectBackendApiUrl();
-    const useDirectFirst = Boolean(directBase && primaryBase === "/api");
-    const baseUrl = useDirectFirst ? directBase! : primaryBase;
+    // Always upload directly to the primary backend to bypass Vercel proxy buffering and eliminate upload lag
+    const baseUrl = directBase || primaryBase;
 
     xhr.open("POST", `${baseUrl}${endpoint}`, true);
     if (token) {
