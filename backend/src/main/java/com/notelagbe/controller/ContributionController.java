@@ -54,6 +54,9 @@ public class ContributionController {
     public ResponseEntity<ContributionRequest> submitContribution(
             @Valid @RequestBody ContributionSubmitRequest request,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
+        if (userDetails == null || userDetails.getUser() == null) {
+            throw new ApiException("Authentication required to submit contribution.", org.springframework.http.HttpStatus.UNAUTHORIZED);
+        }
         return ResponseEntity.ok(contributionService.submitContribution(request, userDetails.getUser()));
     }
 

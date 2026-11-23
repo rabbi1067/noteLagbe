@@ -7,6 +7,8 @@ import LiveRemainingCountdown from "@/components/LiveRemainingCountdown";
 import { api } from "@/lib/api";
 import { useDataSync } from "@/lib/sync";
 import coursesCatalogData from "@/data/courses_catalog.json";
+import { useLanguage } from "@/context/LanguageContext";
+import confetti from "canvas-confetti";
 import {
   User,
   BookOpen,
@@ -39,7 +41,9 @@ import {
   Phone,
   MapPin,
   Save,
-  Link as LinkIcon
+  Link as LinkIcon,
+  Wallet,
+  Coins
 } from "lucide-react";
 import { toast } from "sonner";
 import { DeleteConfirmationModal, DeleteSuccessModal } from "@/components/DeleteConfirmationModal";
@@ -77,6 +81,7 @@ function computeMyCourses(userObj: any, catalogList: any[]): any[] {
 
 export default function StudentDashboardPage() {
   const { user, isAuthenticated, isLoading, isAdmin, refreshProfile, setShowAuthModal } = useAuth();
+  const { language } = useLanguage();
 
   // Instant 0ms load: Pre-populate unlocked courses from local state & catalog
   const [unlockedCourseDetails, setUnlockedCourseDetails] = useState<any[]>(() => {
@@ -132,8 +137,40 @@ export default function StudentDashboardPage() {
   const [showAllCourses, setShowAllCourses] = useState(false);
   const [viewMode, setViewMode] = useState<"GRID" | "LIST">("GRID");
 
-  // Navigation Tabs State: "courses" | "profile" | "uploads" | "payments"
-  const [activeTab, setActiveTab] = useState<"courses" | "profile" | "uploads" | "payments">("courses");
+  // Navigation Tabs State: "courses" | "profile" | "uploads" | "payments" | "wallet"
+  const [activeTab, setActiveTab] = useState<"courses" | "profile" | "uploads" | "payments" | "wallet">("courses");
+
+  // Credit Wallet Live State
+  const [walletOverview, setWalletOverview] = useState<{
+    balance: number;
+    unlockableCourses: number;
+    nextExpiringAt?: string | null;
+    nextExpiringAmount?: number;
+    history: any[];
+  } | null>(null);
+  const [walletLoading, setWalletLoading] = useState(false);
+  const [selectedCourseToUnlock, setSelectedCourseToUnlock] = useState("");
+  const [unlockingCourse, setUnlockingCourse] = useState(false);
+  const [walletCourseSearch, setWalletCourseSearch] = useState("");
+
+  const loadWallet = useCallback(async () => {
+    if (!isAuthenticated) return;
+    try {
+      setWalletLoading(true);
+      const data = await api.wallet.getOverview();
+      if (data) {
+        setWalletOverview(data);
+      }
+    } catch {
+      // Fail silently for unauthenticated states
+    } finally {
+      setWalletLoading(false);
+    }
+  }, [isAuthenticated]);
+
+  useEffect(() => {
+    loadWallet();
+  }, [loadWallet]);
 
   useEffect(() => {
     if (typeof window !== "undefined") {
@@ -145,13 +182,15 @@ export default function StudentDashboardPage() {
         setActiveTab("uploads");
       } else if (tabParam === "payments" || tabParam === "billing") {
         setActiveTab("payments");
+      } else if (tabParam === "wallet" || tabParam === "credits") {
+        setActiveTab("wallet");
       } else if (tabParam === "courses") {
         setActiveTab("courses");
       }
     }
   }, []);
 
-  const handleSelectTab = (tab: "courses" | "profile" | "uploads" | "payments") => {
+  const handleSelectTab = (tab: "courses" | "profile" | "uploads" | "payments" | "wallet") => {
     setActiveTab(tab);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
@@ -159,6 +198,59 @@ export default function StudentDashboardPage() {
       window.history.replaceState({}, "", url.toString());
     }
   };
+
+  const handleUnlockCourseWithCredits = async (targetCode: string) => {
+    const cleanCode = (targetCode || selectedCourseToUnlock).trim().toUpperCase();
+    if (!cleanCode) {
+      toast.error(language === "bn" ? "অনুগ্রহ করে আনলক করার জন্য একটি কোর্স নির্বাচন করুন!" : "Please select a course to unlock!");
+      return;
+    }
+    const currentBalance = walletOverview?.balance ?? user?.creditBalance ?? 0;
+    if (currentBalance < 10) {
+      toast.error(
+        language === "bn"
+          ? `কোর্স আনলক করতে ন্যূনতম ১০ ক্রেডিট প্রয়োজন। আপনার বর্তমান ব্যালেন্স: ${currentBalance} ক্রেডিট।`
+          : `At least 10 credits are required to unlock a course. Current balance: ${currentBalance} Credits.`
+      );
+      return;
+    }
+    setUnlockingCourse(true);
+    try {
+      await api.wallet.unlockCourse(cleanCode);
+      confetti({ particleCount: 120, spread: 80, origin: { y: 0.5 } });
+      toast.success(
+        language === "bn"
+          ? `অভিনন্দন! ${cleanCode} কোর্সটি সফলভাবে ১০ ক্রেডিট দিয়ে ৬ মাসের (১৮০ দিন) জন্য আনলক হয়েছে!`
+          : `Success! ${cleanCode} has been unlocked for 6 full months (180 days) using 10 credits!`
+      );
+      if (refreshProfile) await refreshProfile();
+      await loadWallet();
+      setSelectedCourseToUnlock("");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to unlock course with credits");
+    } finally {
+      setUnlockingCourse(false);
+    }
+  };
+
+  const lockableCourses = useMemo(() => {
+    const unlockedCodes = new Set(
+      (unlockedCourseDetails || []).map((c: any) => c.code?.toLowerCase())
+    );
+    const catalog = (coursesCatalogData as any[]) || [];
+    return catalog.filter((c: any) => !unlockedCodes.has(c.code?.toLowerCase()));
+  }, [unlockedCourseDetails]);
+
+  const filteredLockableCourses = useMemo(() => {
+    if (!walletCourseSearch.trim()) return lockableCourses;
+    const q = walletCourseSearch.trim().toLowerCase();
+    return lockableCourses.filter(
+      (c: any) =>
+        c.code?.toLowerCase().includes(q) ||
+        c.title?.toLowerCase().includes(q) ||
+        c.department?.toLowerCase().includes(q)
+    );
+  }, [lockableCourses, walletCourseSearch]);
 
   // Settings & Avatar State
   const [showSettingsCard, setShowSettingsCard] = useState(false);
@@ -677,46 +769,96 @@ export default function StudentDashboardPage() {
           </div>
         </div>
 
-        {/* Quota Stats Box */}
-        <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/60 min-w-[280px] space-y-2.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-slate-500">Current Plan:</span>
-            <span className="font-black text-blue-600 dark:text-blue-400">
-              {user?.planName || (isUnlimitedAccess ? "1-Year Annual Pass (৳499)" : "Free Preview")}
-            </span>
+        {/* Top Header Summary Boxes: Credit Wallet & Quota */}
+        <div className="flex flex-col sm:flex-row gap-3">
+          {/* 🪙 Academic Credit Wallet Box */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/30 min-w-[240px] space-y-2.5 shadow-sm">
+            <div className="flex items-center justify-between">
+              <span className="text-[11px] font-black uppercase tracking-wider text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+                <span>🪙</span>
+                <span>{language === "bn" ? "ক্রেডিট ওয়ালেট" : "Credit Wallet"}</span>
+              </span>
+              <button
+                onClick={() => handleSelectTab("wallet")}
+                className="text-[10px] font-bold text-amber-700 dark:text-amber-300 hover:underline inline-flex items-center gap-0.5"
+              >
+                <span>{language === "bn" ? "বিস্তারিত" : "Details"}</span>
+                <ChevronRight className="w-3 h-3" />
+              </button>
+            </div>
+
+            <div className="flex items-baseline justify-between">
+              <div className="flex items-baseline gap-1.5">
+                <span className="text-2xl font-black text-slate-900 dark:text-white">
+                  {walletOverview?.balance ?? user?.creditBalance ?? 0}
+                </span>
+                <span className="text-xs font-bold text-amber-600 dark:text-amber-400 uppercase">
+                  {language === "bn" ? "ক্রেডিট" : "Credits"}
+                </span>
+              </div>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-700 dark:text-amber-300 font-bold">
+                = {walletOverview?.unlockableCourses ?? Math.floor((user?.creditBalance ?? 0) / 10)} {language === "bn" ? "কোর্স আনলক" : "Course Unlock"}
+              </span>
+            </div>
+
+            <div className="pt-1 flex items-center gap-2">
+              <button
+                onClick={() => handleSelectTab("wallet")}
+                className="flex-1 py-1.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-[11px] shadow-sm transition-all text-center cursor-pointer active:scale-95"
+              >
+                {language === "bn" ? "ওয়ালেট ওপেন করুন" : "Open Wallet"}
+              </button>
+              <Link
+                href="/contribute"
+                className="py-1.5 px-2.5 rounded-xl bg-white/70 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-[11px] border border-slate-200 dark:border-slate-700 transition-all text-center whitespace-nowrap"
+                title={language === "bn" ? "নোট আপলোড করে ১০ ক্রেডিট অর্জন করুন" : "Upload materials to earn 10 credits"}
+              >
+                +10 Cr
+              </Link>
+            </div>
           </div>
 
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-bold text-slate-500">Course Quota:</span>
-            <span className="font-black text-slate-800 dark:text-slate-200">
-              {isUnlimitedAccess
-                ? "👑 All Courses Auto-Unlocked"
-                : `${user?.usedCoursesCount || 0} / ${user?.maxCoursesAllowed || 0} Unlocked`}
-            </span>
-          </div>
+          {/* Quota Stats Box */}
+          <div className="p-4 sm:p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/60 min-w-[240px] space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-slate-500">Current Plan:</span>
+              <span className="font-black text-blue-600 dark:text-blue-400">
+                {user?.planName || (isUnlimitedAccess ? "1-Year Annual Pass (৳499)" : "Free Preview")}
+              </span>
+            </div>
 
-          {isUnlimitedAccess ? (
-            <div className="space-y-1">
-              <div className="w-full bg-amber-100 dark:bg-amber-950/60 h-2 rounded-full overflow-hidden">
-                <div className="bg-gradient-to-r from-amber-500 via-purple-600 to-blue-600 h-full w-full rounded-full animate-pulse" />
-              </div>
-              <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold text-right flex items-center justify-end gap-1">
-                <Sparkles className="w-3 h-3 inline" /> 85+ Courses Available • No Limit
-              </p>
+            <div className="flex items-center justify-between text-xs">
+              <span className="font-bold text-slate-500">Course Quota:</span>
+              <span className="font-black text-slate-800 dark:text-slate-200">
+                {isUnlimitedAccess
+                  ? "👑 All Courses Auto-Unlocked"
+                  : `${user?.usedCoursesCount || 0} / ${user?.maxCoursesAllowed || 0} Unlocked`}
+              </span>
             </div>
-          ) : user?.maxCoursesAllowed ? (
-            <div className="space-y-1">
-              <div className="w-full bg-slate-200 dark:bg-slate-700 h-2 rounded-full overflow-hidden">
-                <div
-                  className="bg-blue-600 h-full rounded-full transition-all"
-                  style={{ width: `${Math.min(100, ((user.usedCoursesCount || 0) / user.maxCoursesAllowed) * 100)}%` }}
-                />
+
+            {isUnlimitedAccess ? (
+              <div className="space-y-1">
+                <div className="w-full bg-amber-100 dark:bg-amber-950/60 h-2 rounded-full overflow-hidden">
+                  <div className="bg-gradient-to-r from-amber-500 via-purple-600 to-blue-600 h-full w-full rounded-full animate-pulse" />
+                </div>
+                <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold text-right flex items-center justify-end gap-1">
+                  <Sparkles className="w-3 h-3 inline" /> 85+ Courses Available • No Limit
+                </p>
               </div>
-              <p className="text-[10px] text-slate-400 text-right">
-                {user?.remainingCoursesCount || 0} quota slot(s) remaining
-              </p>
-            </div>
-          ) : null}
+            ) : user?.maxCoursesAllowed ? (
+              <div className="space-y-1">
+                <div className="w-full bg-slate-200 dark:bg-slate-700 h-2 rounded-full overflow-hidden">
+                  <div
+                    className="bg-blue-600 h-full rounded-full transition-all"
+                    style={{ width: `${Math.min(100, ((user.usedCoursesCount || 0) / user.maxCoursesAllowed) * 100)}%` }}
+                  />
+                </div>
+                <p className="text-[10px] text-slate-400 text-right">
+                  {user?.remainingCoursesCount || 0} quota slot(s) remaining
+                </p>
+              </div>
+            ) : null}
+          </div>
         </div>
       </div>
 
@@ -729,14 +871,14 @@ export default function StudentDashboardPage() {
       <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-slate-100/90 dark:bg-slate-800/90 border border-slate-200 dark:border-slate-700 overflow-x-auto shadow-sm">
         <button
           onClick={() => handleSelectTab("courses")}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
             activeTab === "courses"
               ? "bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-md font-black"
               : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-slate-900/50"
           }`}
         >
           <BookOpen className="w-4 h-4" />
-          <span>My Unlocked Courses</span>
+          <span>{language === "bn" ? "আমার আনলক কোর্স" : "My Unlocked Courses"}</span>
           <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
             activeTab === "courses"
               ? "bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300"
@@ -747,30 +889,34 @@ export default function StudentDashboardPage() {
         </button>
 
         <button
-          onClick={() => handleSelectTab("profile")}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
-            activeTab === "profile"
-              ? "bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-md font-black"
+          onClick={() => handleSelectTab("wallet")}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
+            activeTab === "wallet"
+              ? "bg-white dark:bg-slate-900 text-amber-600 dark:text-amber-400 shadow-md font-black"
               : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-slate-900/50"
           }`}
         >
-          <User className="w-4 h-4 text-blue-500" />
-          <span>Student Profile & Settings</span>
-          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 font-bold">
-            Edit & Security
+          <span>🪙</span>
+          <span>{language === "bn" ? "ক্রেডিট ওয়ালেট ও রিওয়ার্ড" : "Academic Credit Wallet"}</span>
+          <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
+            activeTab === "wallet"
+              ? "bg-amber-100 dark:bg-amber-900/60 text-amber-700 dark:text-amber-300"
+              : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
+          }`}>
+            {(walletOverview?.balance ?? user?.creditBalance ?? 0)} Cr
           </span>
         </button>
 
         <button
           onClick={() => handleSelectTab("uploads")}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
             activeTab === "uploads"
               ? "bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-md font-black"
               : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-slate-900/50"
           }`}
         >
           <Upload className="w-4 h-4 text-emerald-500" />
-          <span>My Uploads & Rewards</span>
+          <span>{language === "bn" ? "আমার আপলোড ও রিওয়ার্ড" : "My Uploads & Rewards"}</span>
           <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
             activeTab === "uploads"
               ? "bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300"
@@ -782,20 +928,35 @@ export default function StudentDashboardPage() {
 
         <button
           onClick={() => handleSelectTab("payments")}
-          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shrink-0 ${
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
             activeTab === "payments"
               ? "bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-md font-black"
               : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-slate-900/50"
           }`}
         >
           <CreditCard className="w-4 h-4 text-purple-500" />
-          <span>Subscription & Billing</span>
+          <span>{language === "bn" ? "পেমেন্ট ও সাবস্ক্রিপশন" : "Subscription & Billing"}</span>
           <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
             activeTab === "payments"
               ? "bg-purple-100 dark:bg-purple-900/60 text-purple-700 dark:text-purple-300"
               : "bg-slate-200 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
           }`}>
             {payments.length}
+          </span>
+        </button>
+
+        <button
+          onClick={() => handleSelectTab("profile")}
+          className={`flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-bold transition-all shrink-0 cursor-pointer ${
+            activeTab === "profile"
+              ? "bg-white dark:bg-slate-900 text-blue-600 dark:text-blue-400 shadow-md font-black"
+              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-white/50 dark:hover:bg-slate-900/50"
+          }`}
+        >
+          <User className="w-4 h-4 text-blue-500" />
+          <span>{language === "bn" ? "প্রোফাইল ও সেটিংস" : "Profile & Security"}</span>
+          <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-400 font-bold">
+            Edit
           </span>
         </button>
       </div>
@@ -1730,6 +1891,362 @@ export default function StudentDashboardPage() {
                 </Link>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* 7. DEDICATED ACADEMIC CREDIT WALLET TAB */}
+      {activeTab === "wallet" && (
+        <div className="p-6 sm:p-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl space-y-8 animate-in fade-in duration-200">
+          
+          {/* Header Banner */}
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
+            <div className="flex items-center gap-3.5">
+              <div className="p-3 rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-600 text-white shadow-lg shadow-amber-500/20">
+                <Wallet className="w-6 h-6" />
+              </div>
+              <div>
+                <h2 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
+                  <span>{language === "bn" ? "অ্যাকাডেমিক ক্রেডিট ওয়ালেট" : "Academic Credit Wallet"}</span>
+                  <span className="font-mono text-xs px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-600 dark:text-amber-400 font-bold">
+                    {language === "bn" ? "পিয়ার রিওয়ার্ড" : "Peer Rewards"}
+                  </span>
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {language === "bn"
+                    ? "নোট/প্রশ্ন আপলোড করে প্রতি ভেরিফায়েড ম্যাটেরিয়ালে ১০ ক্রেডিট অর্জন করুন। যেকোনো কোর্স ৬ মাসের জন্য আনলক করতে ১০ ক্রেডিট ব্যবহার করুন।"
+                    : "Earn 10 credits per verified note upload. Spend 10 credits to unlock any course for 6 full months (180 days)."}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={loadWallet}
+                disabled={walletLoading}
+                className="px-3.5 py-2 rounded-xl border border-slate-200 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-xs transition-all flex items-center gap-1.5 cursor-pointer"
+                title={language === "bn" ? "ওয়ালেট রিফ্রেশ করুন" : "Refresh wallet balance"}
+              >
+                <Clock className={`w-3.5 h-3.5 ${walletLoading ? "animate-spin" : ""}`} />
+                <span>{language === "bn" ? "রিফ্রেশ" : "Sync"}</span>
+              </button>
+              <Link
+                href="/contribute"
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black text-slate-950 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 shadow-md shadow-amber-500/20 transition-all cursor-pointer"
+              >
+                <Upload className="w-3.5 h-3.5" />
+                <span>{language === "bn" ? "নোট আপলোড করুন (+১০ ক্রেডিট)" : "Earn +10 Credits"}</span>
+              </Link>
+            </div>
+          </div>
+
+          {/* 3 Metric Hero Cards */}
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+            {/* Card 1: Balance */}
+            <div className="p-5 rounded-2xl bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent border border-amber-500/30 space-y-2 relative overflow-hidden">
+              <div className="flex items-center justify-between text-xs font-bold text-amber-600 dark:text-amber-400">
+                <span className="flex items-center gap-1.5 uppercase tracking-wider text-[11px] font-black">
+                  <span>🪙</span>
+                  <span>{language === "bn" ? "বর্তমান ক্রেডিট ব্যালেন্স" : "Active Credit Balance"}</span>
+                </span>
+                <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 font-bold">
+                  {language === "bn" ? "সক্রিয়" : "Active"}
+                </span>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-3xl sm:text-4xl font-black text-slate-900 dark:text-white">
+                  {walletOverview?.balance ?? user?.creditBalance ?? 0}
+                </span>
+                <span className="text-sm font-bold text-amber-600 dark:text-amber-400 uppercase">
+                  {language === "bn" ? "ক্রেডিট" : "Credits"}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {(walletOverview?.balance ?? user?.creditBalance ?? 0) >= 10
+                  ? language === "bn"
+                    ? "আপনার কাছে কোর্স আনলক করার পর্যাপ্ত ক্রেডিট রয়েছে!"
+                    : "You have enough credits to unlock a course right now!"
+                  : language === "bn"
+                    ? `আর ${(10 - (walletOverview?.balance ?? user?.creditBalance ?? 0))} ক্রেডিট পেলেই ১টি কোর্স আনলক করতে পারবেন।`
+                    : `Need ${10 - (walletOverview?.balance ?? user?.creditBalance ?? 0)} more credits to unlock a course.`}
+              </p>
+            </div>
+
+            {/* Card 2: Unlock Capacity */}
+            <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 space-y-2">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400">
+                <span className="flex items-center gap-1.5 uppercase tracking-wider text-[11px] font-black">
+                  <BookOpen className="w-3.5 h-3.5 text-blue-500" />
+                  <span>{language === "bn" ? "কোর্স আনলক পাওয়ার" : "Course Unlock Capacity"}</span>
+                </span>
+                <span className="text-[10px] font-mono font-bold text-blue-600 dark:text-blue-400">
+                  10 Cr = 1 Course
+                </span>
+              </div>
+              <div className="flex items-baseline gap-2">
+                <span className="text-3xl sm:text-4xl font-black text-blue-600 dark:text-blue-400">
+                  {walletOverview?.unlockableCourses ?? Math.floor((user?.creditBalance ?? 0) / 10)}
+                </span>
+                <span className="text-sm font-bold text-slate-700 dark:text-slate-300">
+                  {language === "bn" ? "টি পূর্ণাঙ্গ কোর্স" : "Full Courses"}
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {language === "bn"
+                  ? "প্রতিটি আনলকে ৬ মাস (১৮০ দিন) সব হ্যান্ডনোট ও প্রশ্ন সমাধানের সম্পূর্ণ অ্যাক্সেস পাওয়া যায়।"
+                  : "Each unlock gives 6 full months (180 days) unrestricted access to notes & questions."}
+              </p>
+            </div>
+
+            {/* Card 3: Expiry Schedule */}
+            <div className="p-5 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/60 space-y-2">
+              <div className="flex items-center justify-between text-xs font-bold text-slate-500 dark:text-slate-400">
+                <span className="flex items-center gap-1.5 uppercase tracking-wider text-[11px] font-black">
+                  <Clock className="w-3.5 h-3.5 text-emerald-500" />
+                  <span>{language === "bn" ? "মেয়াদের সময়সূচী" : "Expiry Schedule"}</span>
+                </span>
+                <span className="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                  6 Months FIFO
+                </span>
+              </div>
+              <div>
+                {walletOverview?.nextExpiringAt ? (
+                  <>
+                    <p className="text-sm font-black text-slate-900 dark:text-white">
+                      {walletOverview.nextExpiringAmount} {language === "bn" ? "ক্রেডিট" : "Credits"}
+                    </p>
+                    <p className="text-xs text-amber-600 dark:text-amber-400 font-bold mt-0.5">
+                      {language === "bn" ? "মেয়াদ শেষ:" : "Expires on:"}{" "}
+                      {new Date(walletOverview.nextExpiringAt).toLocaleDateString()}
+                    </p>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-sm font-black text-emerald-600 dark:text-emerald-400">
+                      {language === "bn" ? "কোনো মেয়াদোত্তীর্ণ হওয়ার ঝুঁকি নেই" : "No Expiring Credits"}
+                    </p>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {language === "bn" ? "সব ক্রেডিট নিরাপদ ও সক্রিয় আছে।" : "All credits are safe and active."}
+                    </p>
+                  </>
+                )}
+              </div>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                {language === "bn"
+                  ? "অর্জিত ক্রেডিট জমা হওয়ার পর পুরো ৬ মাস পর্যন্ত ব্যবহার করা যায়।"
+                  : "Credits earned remain valid for 180 days from the deposit date."}
+              </p>
+            </div>
+          </div>
+
+          {/* Interactive 1-Click Course Unlocker */}
+          <div className="p-6 rounded-3xl bg-gradient-to-r from-amber-500/10 via-purple-500/5 to-blue-500/10 border border-amber-500/30 space-y-4">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-500" />
+                  <span>{language === "bn" ? "১০ ক্রেডিট দিয়ে কোর্স আনলক করুন (৬ মাস মেয়াদ)" : "Unlock Any Course with 10 Credits (6 Months Access)"}</span>
+                </h3>
+                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                  {language === "bn"
+                    ? "যেকোনো নির্দিষ্ট কোর্স নির্বাচন করে 'কোর্স আনলক করুন' বাটনে ক্লিক করলেই মুহূর্তের মধ্যে আনলক হয়ে যাবে।"
+                    : "Select any locked course and unlock instantly with 10 credits for 180 full days."}
+                </p>
+              </div>
+
+              {(walletOverview?.balance ?? user?.creditBalance ?? 0) < 10 && (
+                <span className="text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-500/15 border border-amber-500/30 px-3 py-1.5 rounded-xl shrink-0">
+                  {language === "bn" ? "১০ ক্রেডিট প্রয়োজন" : "10 Credits Required"}
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center gap-3">
+              <div className="relative flex-1 w-full">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  placeholder={language === "bn" ? "কোর্স কোড বা নাম দিয়ে খুঁজুন (যেমন: CSE141, CSE211, MAT101)..." : "Search course code or title (e.g. CSE141, CSE211)..."}
+                  value={walletCourseSearch}
+                  onChange={(e) => setWalletCourseSearch(e.target.value)}
+                  className="w-full pl-9 pr-4 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-xs font-bold text-slate-900 dark:text-white focus:outline-hidden focus:border-amber-500 transition-all shadow-xs"
+                />
+              </div>
+
+              <select
+                value={selectedCourseToUnlock}
+                onChange={(e) => setSelectedCourseToUnlock(e.target.value)}
+                className="w-full sm:w-auto min-w-[260px] px-3.5 py-2.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/90 text-xs font-bold text-slate-900 dark:text-white focus:outline-hidden focus:border-amber-500 transition-all shadow-xs"
+              >
+                <option value="">{language === "bn" ? "-- আনলক করার জন্য কোর্স নির্বাচন করুন --" : "-- Select a Course to Unlock --"}</option>
+                {filteredLockableCourses.slice(0, 40).map((c: any) => (
+                  <option key={c.code} value={c.code}>
+                    {c.code} • {c.title} ({c.department || "CSE"})
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={() => handleUnlockCourseWithCredits(selectedCourseToUnlock)}
+                disabled={!selectedCourseToUnlock || unlockingCourse || (walletOverview?.balance ?? user?.creditBalance ?? 0) < 10}
+                className="w-full sm:w-auto px-5 py-2.5 rounded-xl font-black text-xs text-slate-950 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-amber-500/20 transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer active:scale-95"
+              >
+                {unlockingCourse ? (
+                  <>
+                    <Clock className="w-3.5 h-3.5 animate-spin" />
+                    <span>{language === "bn" ? "আনলক হচ্ছে..." : "Unlocking..."}</span>
+                  </>
+                ) : (
+                  <>
+                    <span>🪙</span>
+                    <span>{language === "bn" ? "১০ ক্রেডিটে আনলক করুন" : "Unlock for 10 Credits"}</span>
+                  </>
+                )}
+              </button>
+            </div>
+          </div>
+
+          {/* How Peer Credit Rewards Work (3 Explainers) */}
+          <div className="space-y-3">
+            <h4 className="text-xs font-black uppercase tracking-wider text-slate-500 dark:text-slate-400">
+              {language === "bn" ? "ক্রেডিট রিওয়ার্ড কীভাবে কাজ করে?" : "How Academic Credit Rewards Work"}
+            </h4>
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/60 space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center font-black">
+                    1
+                  </div>
+                  <span className="font-extrabold text-slate-900 dark:text-white">
+                    {language === "bn" ? "নোট ও প্রশ্ন শেয়ার করুন" : "1. Share Verified Notes"}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {language === "bn"
+                    ? "সাউথইস্ট ইউনিভার্সিটির ক্লাস নোট, মিড ও ফাইনাল পরীক্ষার প্রশ্ন আপলোড করুন। অ্যাডমিন ভেরিফাই করলেই সরাসরি ১০ ক্রেডিট পেয়ে যাবেন।"
+                    : "Upload SEU lecture notes, mid & final question papers. Admin verification immediately deposits 10 credits."}
+                </p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/60 space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center font-black">
+                    2
+                  </div>
+                  <span className="font-extrabold text-slate-900 dark:text-white">
+                    {language === "bn" ? "৬ মাসের দীর্ঘস্থায়ী মেয়াদ" : "2. 6 Full Months Validity"}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {language === "bn"
+                    ? "কোনো তাড়াহুড়া নেই। আপনার অর্জিত ক্রেডিট ১৮০ দিন পর্যন্ত সুরক্ষিত থাকে। যেকোনো সেমিস্টার বা পরীক্ষার সময় ব্যবহার করতে পারবেন।"
+                    : "No rush. Earned credits remain safe in your wallet for 180 days to unlock courses whenever exams arrive."}
+                </p>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/70 dark:border-slate-700/60 space-y-1.5">
+                <div className="flex items-center gap-2">
+                  <div className="w-7 h-7 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center font-black">
+                    3
+                  </div>
+                  <span className="font-extrabold text-slate-900 dark:text-white">
+                    {language === "bn" ? "১০ ক্রেডিটে ১টি পূর্ণাঙ্গ কোর্স" : "3. 10 Credits = 1 Full Course"}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                  {language === "bn"
+                    ? "১০ ক্রেডিট খরচ করে যেকোনো ১টি কোর্স আনলক করুন এবং পুরো ৬ মাস সব শিক্ষকদের ম্যাটেরিয়াল ও সলিউশন নিশ্চিন্তে পড়ুন।"
+                    : "Spend 10 credits to unlock any 1 course and enjoy full access to all faculty materials & exam archives for 180 days."}
+                </p>
+              </div>
+            </div>
+          </div>
+
+          {/* Credit Transaction Ledger (History) */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-3">
+              <h3 className="text-sm font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <Clock className="w-4 h-4 text-amber-500" />
+                <span>{language === "bn" ? "ওয়ালেট লেনদেনের ইতিহাস (লেজার)" : "Credit Transaction Ledger"}</span>
+              </h3>
+              <span className="text-[11px] text-slate-500 font-mono">
+                {walletOverview?.history ? `${walletOverview.history.length} record(s)` : "0 records"}
+              </span>
+            </div>
+
+            <div className="space-y-2.5">
+              {walletOverview?.history && walletOverview.history.length > 0 ? (
+                walletOverview.history.map((tx: any) => {
+                  const isEarn = tx.amount > 0;
+                  const isExpire = tx.type === "EXPIRED";
+                  return (
+                    <div
+                      key={tx.id}
+                      className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/70 dark:border-slate-700/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs"
+                    >
+                      <div className="space-y-1">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span
+                            className={`font-black px-2.5 py-0.5 rounded-full text-[10px] font-mono border ${
+                              isEarn
+                                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
+                                : isExpire
+                                ? "bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-500/30"
+                                : "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30"
+                            }`}
+                          >
+                            {isEarn ? `+${tx.amount} Credits` : `${tx.amount} Credits`}
+                          </span>
+                          <span className="font-extrabold text-slate-900 dark:text-white">
+                            {tx.description}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-3 text-[10px] text-slate-400 font-mono">
+                          <span>
+                            {tx.createdAt ? new Date(tx.createdAt).toLocaleString() : ""}
+                          </span>
+                          {tx.expiresAt && isEarn && tx.remainingAmount > 0 && (
+                            <span className="text-amber-600 dark:text-amber-400 font-bold">
+                              • {language === "bn" ? "মেয়াদ:" : "Valid until"} {new Date(tx.expiresAt).toLocaleDateString()} ({tx.remainingAmount} Cr remaining)
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="shrink-0">
+                        <span className="text-[10px] uppercase font-mono font-bold px-2 py-0.5 rounded-lg bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-300">
+                          {tx.type}
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <div className="text-center py-12 space-y-3 rounded-2xl bg-slate-50 dark:bg-slate-800/40 border border-dashed border-slate-200 dark:border-slate-700">
+                  <div className="w-12 h-12 rounded-2xl bg-amber-500/10 text-amber-500 flex items-center justify-center mx-auto text-xl font-black">
+                    🪙
+                  </div>
+                  <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
+                    {language === "bn" ? "এখনো কোনো ওয়ালেট লেনদেন নেই" : "No credit transactions yet"}
+                  </p>
+                  <p className="text-xs text-slate-500 max-w-sm mx-auto">
+                    {language === "bn"
+                      ? "সাউথইস্ট ইউনিভার্সিটির ক্লাস নোট অথবা প্রশ্নপত্র আপলোড করে প্রথম ১০ ক্রেডিট অর্জন করুন!"
+                      : "Contribute Southeast University study materials or exam question papers to earn your first 10 credits!"}
+                  </p>
+                  <Link
+                    href="/contribute"
+                    className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-black text-slate-950 bg-amber-500 hover:bg-amber-400 transition-all shadow-sm"
+                  >
+                    <Upload className="w-3.5 h-3.5" />
+                    <span>{language === "bn" ? "ম্যাটেরিয়াল আপলোড করুন (+১০ ক্রেডিট)" : "Submit Material & Earn 10 Credits"}</span>
+                  </Link>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

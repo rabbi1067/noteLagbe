@@ -57,6 +57,13 @@ public class ContributionService {
     }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private UserRepository userRepository;
+
+    public void setUserRepository(UserRepository userRepository) {
+        this.userRepository = userRepository;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private EmailService emailService;
 
     public void setEmailService(EmailService emailService) {
@@ -123,6 +130,13 @@ public class ContributionService {
 
     @Transactional
     public ContributionRequest submitContribution(ContributionSubmitRequest request, User user) {
+        if (user == null || user.getId() == null) {
+            throw new ApiException("Authentication required to submit contribution", org.springframework.http.HttpStatus.UNAUTHORIZED);
+        }
+        User activeUser = (userRepository != null)
+                ? userRepository.findById(user.getId()).orElse(user)
+                : user;
+
         // Sanitize and validate title against XSS, spam, and profanity
         String cleanTitle = inputSanitizationService.validateGenuineText(request.getTitle(), "Material title", 5, 80, true);
 
@@ -214,7 +228,7 @@ public class ContributionService {
         resource.setCourse(uploadCourse);
         resource.setTeacher(teacher);
         resource.setDepartment(targetDept);
-        resource.setUploader(user);
+        resource.setUploader(activeUser);
         resource.setStatus(ResourceStatus.PENDING);
         resource = resourceRepository.save(resource);
 
@@ -230,7 +244,7 @@ public class ContributionService {
 
         // 2. Create Contribution Request
         ContributionRequest cr = new ContributionRequest();
-        cr.setUser(user);
+        cr.setUser(activeUser);
         cr.setUploadedResource(resource);
         cr.setRewardType(isCreditReward ? ContributionRewardType.WALLET_10_CREDITS : ContributionRewardType.INSTANT_2_COURSES);
         cr.setRequestedCourse1(rewardCourse1);

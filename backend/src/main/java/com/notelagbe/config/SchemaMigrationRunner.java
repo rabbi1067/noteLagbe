@@ -75,6 +75,58 @@ public class SchemaMigrationRunner implements ApplicationRunner {
             log.debug("admin_feedback TEXT migration skipped/completed: {}", e.getMessage());
         }
         try {
+            jdbcTemplate.execute("ALTER TABLE contribution_requests MODIFY COLUMN requested_course1_id BIGINT NULL");
+            log.info("Migrated contribution_requests.requested_course1_id to NULLABLE");
+        } catch (Exception e) {
+            try {
+                jdbcTemplate.execute("ALTER TABLE contribution_requests ALTER COLUMN requested_course1_id SET NULL");
+            } catch (Exception ignored) {}
+            log.debug("requested_course1_id NULL migration: {}", e.getMessage());
+        }
+        try {
+            jdbcTemplate.execute("ALTER TABLE contribution_requests MODIFY COLUMN requested_course2_id BIGINT NULL");
+            log.info("Migrated contribution_requests.requested_course2_id to NULLABLE");
+        } catch (Exception e) {
+            try {
+                jdbcTemplate.execute("ALTER TABLE contribution_requests ALTER COLUMN requested_course2_id SET NULL");
+            } catch (Exception ignored) {}
+            log.debug("requested_course2_id NULL migration: {}", e.getMessage());
+        }
+        try {
+            jdbcTemplate.execute("ALTER TABLE contribution_requests MODIFY COLUMN requested_teacher1_id BIGINT NULL");
+        } catch (Exception ignored) {}
+        try {
+            jdbcTemplate.execute("ALTER TABLE contribution_requests MODIFY COLUMN requested_teacher2_id BIGINT NULL");
+        } catch (Exception ignored) {}
+        try {
+            jdbcTemplate.execute("ALTER TABLE contribution_requests ADD COLUMN IF NOT EXISTS reward_type VARCHAR(32) DEFAULT 'INSTANT_2_COURSES'");
+            log.info("Ensured contribution_requests.reward_type column exists");
+        } catch (Exception e) {
+            try {
+                jdbcTemplate.execute("ALTER TABLE contribution_requests ADD COLUMN reward_type VARCHAR(32) DEFAULT 'INSTANT_2_COURSES'");
+            } catch (Exception ignored) {}
+        }
+        try {
+            jdbcTemplate.execute(
+                "CREATE TABLE IF NOT EXISTS credit_transactions (" +
+                "id BIGINT AUTO_INCREMENT PRIMARY KEY, " +
+                "user_id BIGINT NOT NULL, " +
+                "amount INT NOT NULL, " +
+                "remaining_amount INT NOT NULL DEFAULT 0, " +
+                "type VARCHAR(32) NOT NULL, " +
+                "description TEXT, " +
+                "reference_id BIGINT, " +
+                "expires_at DATETIME NULL, " +
+                "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                "INDEX idx_credit_user_id (user_id), " +
+                "INDEX idx_credit_expires_at (expires_at)" +
+                ")"
+            );
+            log.info("Verified credit_transactions table structure");
+        } catch (Exception e) {
+            log.debug("credit_transactions table creation skipped: {}", e.getMessage());
+        }
+        try {
             jdbcTemplate.execute("ALTER TABLE waiver_requests MODIFY COLUMN admin_notes TEXT");
             log.info("Migrated waiver_requests.admin_notes to TEXT");
         } catch (Exception e) {
