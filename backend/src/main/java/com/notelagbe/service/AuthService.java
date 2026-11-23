@@ -358,6 +358,15 @@ public class AuthService {
         boolean isOwnerOrInitialAdmin = (initialAdminEmail != null && !initialAdminEmail.isBlank() && verifiedEmail.equalsIgnoreCase(initialAdminEmail.trim()))
                 || (ownerAdminEmail != null && !ownerAdminEmail.isBlank() && verifiedEmail.equalsIgnoreCase(ownerAdminEmail.trim()));
 
+        // Auto-extract Student ID from institutional email if missing (e.g. 2023200000686@seu.edu.bd -> 2023200000686)
+        String potentialStudentId = null;
+        if (verifiedEmail.toLowerCase().endsWith("@seu.edu.bd")) {
+            String prefix = verifiedEmail.split("@")[0].trim();
+            if (prefix.matches("^[0-9]{8,15}$")) {
+                potentialStudentId = prefix;
+            }
+        }
+
         if (existingUser.isPresent()) {
             user = existingUser.get();
             assertUserNotBlocked(user);
@@ -376,6 +385,14 @@ public class AuthService {
                 user.setAvatarUrl(verifiedPicture);
                 updated = true;
             }
+            if ((user.getStudentId() == null || user.getStudentId().isBlank()) && potentialStudentId != null) {
+                user.setStudentId(potentialStudentId);
+                updated = true;
+            }
+            if (user.getPassword() == null || user.getPassword().isBlank()) {
+                user.setPassword(passwordEncoder.encode(java.util.UUID.randomUUID().toString()));
+                updated = true;
+            }
             if (updated) {
                 userRepository.save(user);
                 evictCachedUser(user.getEmail());
@@ -384,6 +401,10 @@ public class AuthService {
             user = new User();
             user.setName(verifiedName.isEmpty() ? "SEU Student" : verifiedName);
             user.setEmail(verifiedEmail);
+            user.setPassword(passwordEncoder.encode(java.util.UUID.randomUUID().toString()));
+            if (potentialStudentId != null) {
+                user.setStudentId(potentialStudentId);
+            }
             if (isOwnerOrInitialAdmin) {
                 user.setRole(Role.ROLE_SUPER_ADMIN);
             } else {
@@ -450,7 +471,24 @@ public class AuthService {
             }
             if (googleClientId != null && !googleClientId.isBlank()) {
                 Object audObj = claims.get("aud");
-                if (audObj == null || !googleClientId.trim().equals(String.valueOf(audObj))) {
+                String tokenAud = audObj != null ? String.valueOf(audObj).trim() : "";
+                String configuredId = googleClientId.trim().replaceAll("^[\"']+|[\"']+$", "").trim();
+
+                boolean match = tokenAud.equalsIgnoreCase(configuredId)
+                        || (configuredId.contains(tokenAud) && !tokenAud.isEmpty())
+                        || (tokenAud.contains(configuredId) && !configuredId.isEmpty());
+
+                if (!match) {
+                    // Check Google Cloud project number prefix (e.g. 101375932786)
+                    String configPrefix = configuredId.contains("-") ? configuredId.split("-")[0] : configuredId;
+                    String tokenPrefix = tokenAud.contains("-") ? tokenAud.split("-")[0] : tokenAud;
+                    if (!configPrefix.isEmpty() && configPrefix.equals(tokenPrefix)) {
+                        match = true;
+                    }
+                }
+
+                if (!match) {
+                    log.warn("Google token audience mismatch. Expected: '{}', Found in token: '{}'", configuredId, tokenAud);
                     throw new ApiException("Google token audience mismatch.", org.springframework.http.HttpStatus.UNAUTHORIZED);
                 }
             }

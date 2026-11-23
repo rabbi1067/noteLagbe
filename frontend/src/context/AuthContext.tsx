@@ -430,7 +430,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [refreshProfile]
   );
 
-  const login = async (email: string, pass: string) => {
+  const login = useCallback(async (email: string, pass: string) => {
     try {
       const res = await api.auth.login({ email, password: pass });
       setToken(res.token);
@@ -463,9 +463,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       throw err;
     }
-  };
+  }, [applySessionFromAuthResponse, router]);
 
-  const loginWithGoogle = async (idToken: string, email?: string, name?: string) => {
+  const loginWithGoogle = useCallback(async (idToken: string, email?: string, name?: string) => {
     try {
       const res = await api.auth.googleLogin({ idToken, email, name });
       setToken(res.token);
@@ -498,9 +498,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       throw err;
     }
-  };
+  }, [applySessionFromAuthResponse, router]);
 
-  const register = async (name: string, email: string, pass: string, studentId?: string, phone?: string) => {
+  const register = useCallback(async (name: string, email: string, pass: string, studentId?: string, phone?: string) => {
     const res = await api.auth.register({ name, email, password: pass, studentId, phone });
     setToken(res.token);
     setTokenState(res.token);
@@ -518,9 +518,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } else {
       router.push(targetPath);
     }
-  };
+  }, [applySessionFromAuthResponse, router]);
 
-  const logout = (showToast: boolean = true) => {
+  const logout = useCallback((showToast: boolean = true) => {
     api.auth.logout().catch(() => {});
     clearLocalSession();
     // Notify Google Identity Services that the user has explicitly logged out
@@ -542,7 +542,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     }
     router.push("/");
-  };
+  }, [clearLocalSession, router]);
 
   const hasUnlocked = (courseCode: string): boolean => {
     if (!user) return false;

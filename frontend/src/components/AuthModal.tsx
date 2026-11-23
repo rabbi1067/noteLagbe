@@ -128,6 +128,9 @@ function AuthModalContent() {
   const isRegister = authMode === "register";
   const isForgot = authMode === "forgot";
 
+  const loginWithGoogleRef = React.useRef(loginWithGoogle);
+  loginWithGoogleRef.current = loginWithGoogle;
+
   // Google Identity Services (GSI) Client Loader & Button Renderer
   useEffect(() => {
     if (!hasGoogleClientId || typeof window === "undefined") {
@@ -147,7 +150,7 @@ function AuthModalContent() {
               if (response?.credential) {
                 setGoogleLoading(true);
                 try {
-                  await loginWithGoogle(response.credential);
+                  await loginWithGoogleRef.current(response.credential);
                   clearCredentialFields();
                 } catch (err: any) {
                   const raw = err.message || (language === "bn" ? "গুগল সাইন ইন ব্যর্থ হয়েছে" : "Google sign-in failed");
@@ -167,7 +170,7 @@ function AuthModalContent() {
               type: "standard",
               theme: isDark ? "filled_black" : "outline",
               size: "large",
-              text: isRegister ? "signup_with" : "continue_with",
+              text: isRegister ? "signup_with" : "signin_with",
               shape: "pill",
               logo_alignment: "left",
               width: btnWidth,
@@ -198,7 +201,7 @@ function AuthModalContent() {
     } else {
       setTimeout(initGsi, 30);
     }
-  }, [language, loginWithGoogle, hasGoogleClientId, isRegister, isDark]);
+  }, [hasGoogleClientId, clientId, isDark, isRegister, language]);
 
   const handleGoogleSignInClick = () => {
     if (!hasGoogleClientId) {
