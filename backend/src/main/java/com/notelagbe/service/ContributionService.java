@@ -492,8 +492,8 @@ public class ContributionService {
                         contributor,
                         res.getTitle(),
                         res.getCourse() != null ? res.getCourse().getCode() : "SEU Course",
-                        c1Code,
-                        c2Code,
+                        isCreditReward ? "10_CREDITS" : c1Code,
+                        isCreditReward ? "WALLET" : c2Code,
                         cr.getAdminFeedback()
                 );
             } catch (Exception e) {

@@ -1690,9 +1690,16 @@ export default function StudentDashboardPage() {
                 >
                   <div className="truncate mr-2">
                     <p className="font-bold text-slate-800 dark:text-slate-200 truncate">{item.uploadedResource?.title}</p>
-                    <p className="text-[10px] text-slate-500 mt-0.5">
-                      Reward Courses: {item.requestedCourse1?.code}{item.requestedTeacher1 ? ` (${item.requestedTeacher1.initial || item.requestedTeacher1.name})` : ""}, {item.requestedCourse2?.code}{item.requestedTeacher2 ? ` (${item.requestedTeacher2.initial || item.requestedTeacher2.name})` : ""}
-                    </p>
+                    {item.rewardType === "WALLET_10_CREDITS" ? (
+                      <p className="text-[10px] text-amber-600 dark:text-amber-400 font-bold mt-0.5 flex items-center gap-1">
+                        <span>🪙</span>
+                        <span>{language === "bn" ? "+১০ ক্রেডিট রিওয়ার্ড (ওয়ালেট • ৬ মাস মেয়াদ)" : "+10 Academic Credits Reward (Wallet • 6 Months)"}</span>
+                      </p>
+                    ) : (
+                      <p className="text-[10px] text-slate-500 mt-0.5">
+                        Reward Courses: {item.requestedCourse1?.code}{item.requestedTeacher1 ? ` (${item.requestedTeacher1.initial || item.requestedTeacher1.name})` : ""}, {item.requestedCourse2?.code}{item.requestedTeacher2 ? ` (${item.requestedTeacher2.initial || item.requestedTeacher2.name})` : ""}
+                      </p>
+                    )}
                   </div>
                   <span
                     className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full shrink-0 ${
@@ -1784,7 +1791,7 @@ export default function StudentDashboardPage() {
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 shadow-md transition-all self-start sm:self-auto"
             >
               <Upload className="w-3.5 h-3.5" />
-              <span>Submit New Material (+2 Free Unlocks)</span>
+              <span>{language === "bn" ? "নতুন মেটেরিয়াল জমা দিন (+১০ ক্রেডিট / +২ কোর্স)" : "Submit Material (+10 Credits / +2 Unlocks)"}</span>
             </Link>
           </div>
 
@@ -1798,10 +1805,21 @@ export default function StudentDashboardPage() {
                   <p className="font-extrabold text-slate-900 dark:text-white text-sm">
                     {item.uploadedResource?.title || "Academic Contribution"}
                   </p>
-                  <p className="text-slate-500 dark:text-slate-400 text-[11px]">
-                    Requested Rewards: <strong className="text-slate-700 dark:text-slate-300">{item.requestedCourse1?.code || "N/A"}{item.requestedTeacher1 ? ` (${item.requestedTeacher1.initial || item.requestedTeacher1.name})` : ""}</strong> and{" "}
-                    <strong className="text-slate-700 dark:text-slate-300">{item.requestedCourse2?.code || "N/A"}{item.requestedTeacher2 ? ` (${item.requestedTeacher2.initial || item.requestedTeacher2.name})` : ""}</strong>
-                  </p>
+                  {item.rewardType === "WALLET_10_CREDITS" ? (
+                    <p className="text-amber-600 dark:text-amber-400 text-[11px] font-bold flex items-center gap-1.5">
+                      <span>🪙</span>
+                      <span>
+                        {language === "bn"
+                          ? "ওয়ালেট পুরস্কার: +১০ অ্যাকাডেমিক ক্রেডিট (৬ মাস মেয়াদে ১টি কোর্স আনলক)"
+                          : "Wallet Reward: +10 Academic Credits (Unlocks 1 Course for 6 Months)"}
+                      </span>
+                    </p>
+                  ) : (
+                    <p className="text-slate-500 dark:text-slate-400 text-[11px]">
+                      Requested Rewards: <strong className="text-slate-700 dark:text-slate-300">{item.requestedCourse1?.code || "N/A"}{item.requestedTeacher1 ? ` (${item.requestedTeacher1.initial || item.requestedTeacher1.name})` : ""}</strong> and{" "}
+                      <strong className="text-slate-700 dark:text-slate-300">{item.requestedCourse2?.code || "N/A"}{item.requestedTeacher2 ? ` (${item.requestedTeacher2.initial || item.requestedTeacher2.name})` : ""}</strong>
+                    </p>
+                  )}
                   {item.adminNote && (
                     <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
                       Admin Review Note: {item.adminNote}

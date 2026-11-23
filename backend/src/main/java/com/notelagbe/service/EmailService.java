@@ -1094,8 +1094,64 @@ public class EmailService {
             return;
         }
 
-        String dashboardUrl = resolveFrontendBaseUrl() + "/dashboard";
-        String cleanFeedback = hasText(adminFeedback) ? adminFeedback : "Approved by Administrator. 2 courses unlocked for 90 days free!";
+        boolean isCreditReward = "10_CREDITS".equalsIgnoreCase(course1Code) || "WALLET".equalsIgnoreCase(course2Code);
+        String dashboardUrl = resolveFrontendBaseUrl() + (isCreditReward ? "/dashboard?tab=wallet" : "/dashboard");
+        String defaultFeedback = isCreditReward
+                ? "Approved by Administrator. 10 Credits added to your NoteLagbe Wallet (valid for 6 months)!"
+                : "Approved by Administrator. 2 courses unlocked for 90 days free!";
+        String cleanFeedback = hasText(adminFeedback) ? adminFeedback : defaultFeedback;
+
+        String rewardRowHtml = isCreditReward
+                ? """
+                  <tr>
+                      <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">
+                          Wallet Reward:
+                      </td>
+                      <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; text-align: right; vertical-align: middle;">
+                          <span style="display: inline-block; padding: 4px 10px; background-color: #fef3c7; color: #92400e; border: 1px solid #fcd34d; border-radius: 6px; font-weight: 800; font-size: 13px;">🪙 +10 Academic Credits</span>
+                      </td>
+                  </tr>
+                  <tr>
+                      <td style="padding: 12px 16px; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">
+                          Reward Validity:
+                      </td>
+                      <td style="padding: 12px 16px; text-align: right; vertical-align: middle;">
+                          <span style="display: inline-block; padding: 4px 10px; background-color: #fef3c7; color: #78350f; border: 1px solid #fde68a; border-radius: 6px; font-weight: 800; font-size: 13px;">6 Months (180 Days) Full Validity</span>
+                      </td>
+                  </tr>
+                  """
+                : """
+                  <tr>
+                      <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">
+                          Reward Courses:
+                      </td>
+                      <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; text-align: right; vertical-align: middle;">
+                          <span style="display: inline-block; padding: 4px 10px; background-color: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; border-radius: 6px; font-weight: 800; font-size: 13px; font-family: 'Courier New', Courier, monospace;">%s &amp; %s</span>
+                      </td>
+                  </tr>
+                  <tr>
+                      <td style="padding: 12px 16px; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">
+                          Reward Access:
+                      </td>
+                      <td style="padding: 12px 16px; text-align: right; vertical-align: middle;">
+                          <span style="display: inline-block; padding: 4px 10px; background-color: #dcfce7; color: #14532d; border: 1px solid #86efac; border-radius: 6px; font-weight: 800; font-size: 13px;">3 Months (90 Days) Free Access</span>
+                      </td>
+                  </tr>
+                  """.formatted(HtmlUtils.htmlEscape(course1Code), HtmlUtils.htmlEscape(course2Code));
+
+        String explanationHtml = isCreditReward
+                ? """
+                  <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 16px 0;">
+                      10 Academic Credits have been deposited to your NoteLagbe Credit Wallet! You can use these credits to unlock any course across all faculties for 6 full months at your own convenience.
+                  </p>
+                  """
+                : """
+                  <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 16px 0;">
+                      Your requested reward courses (<strong>%s</strong> and <strong>%s</strong>) have been automatically unlocked on your account with full access to all lecture notes and exam archives.
+                  </p>
+                  """.formatted(HtmlUtils.htmlEscape(course1Code), HtmlUtils.htmlEscape(course2Code));
+
+        String ctaText = isCreditReward ? "View Credit Wallet & Unlock Courses &rarr;" : "View Unlocked Courses on Dashboard &rarr;";
 
         String html = """
             <!DOCTYPE html>
@@ -1115,7 +1171,7 @@ public class EmailService {
                     <div style="margin-bottom: 8px;">
                         <span class="badge" style="display: inline-block; padding: 6px 14px; background-color: #dcfce7; color: #166534; border: 1px solid #86efac; border-radius: 999px; font-size: 12px; font-weight: 800;">Academic Contribution Verified &amp; Approved</span>
                     </div>
-                    <div class="title" style="font-size: 24px; font-weight: 900; color: #0f172a; margin-top: 12px; margin-bottom: 8px; line-height: 1.3;">Your Contribution is Approved! 🎉</div>
+                    <div class="title" style="font-size: 24px; font-weight: 900; color: #0f172a; margin-top: 12px; margin-bottom: 8px; line-height: 1.3;">Your Contribution is Approved! %s</div>
                     <p style="font-size: 14px; color: #334155; line-height: 1.6; margin: 12px 0 20px 0;">
                         Dear <strong>%s</strong>,<br>
                         Thank you for contributing to the Southeast University student community! Your uploaded academic material has been verified by the administration and is now live on NoteLagbe.
@@ -1138,37 +1194,20 @@ public class EmailService {
                                 <span style="display: inline-block; padding: 3px 10px; background-color: #f1f5f9; color: #0f172a; border: 1px solid #cbd5e1; border-radius: 6px; font-weight: 800; font-family: 'Courier New', Courier, monospace; font-size: 13px;">%s</span>
                             </td>
                         </tr>
-                        <tr>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">
-                                Reward Courses:
-                            </td>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; text-align: right; vertical-align: middle;">
-                                <span style="display: inline-block; padding: 4px 10px; background-color: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; border-radius: 6px; font-weight: 800; font-size: 13px; font-family: 'Courier New', Courier, monospace;">%s &amp; %s</span>
-                            </td>
-                        </tr>
-                        <tr>
-                            <td style="padding: 12px 16px; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">
-                                Reward Access:
-                            </td>
-                            <td style="padding: 12px 16px; text-align: right; vertical-align: middle;">
-                                <span style="display: inline-block; padding: 4px 10px; background-color: #dcfce7; color: #14532d; border: 1px solid #86efac; border-radius: 6px; font-weight: 800; font-size: 13px;">3 Months (90 Days) Free Access</span>
-                            </td>
-                        </tr>
+                        %s
                     </table>
 
                     <div style="background-color: #f0fdf4; border: 1px solid #bbf7d0; border-left: 5px solid #16a34a; padding: 14px 18px; border-radius: 8px; margin: 18px 0; font-size: 14px; line-height: 1.6;">
                         <strong style="color: #14532d;">Admin Feedback:</strong> <span style="color: #166534; font-weight: 600;">%s</span>
                     </div>
 
-                    <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 16px 0;">
-                        Your requested reward courses (<strong>%s</strong> and <strong>%s</strong>) have been automatically unlocked on your account with full access to all lecture notes and exam archives.
-                    </p>
+                    %s
 
                     <table border="0" cellspacing="0" cellpadding="0" align="center" style="margin: 26px auto 16px auto;">
                         <tr>
                             <td align="center" style="border-radius: 12px; background-color: #16a34a;">
                                 <a href="%s" target="_blank" rel="noopener noreferrer" style="display: inline-block; background-color: #16a34a; color: #ffffff !important; text-decoration: none !important; padding: 15px 32px; border-radius: 12px; font-weight: 800; font-size: 15px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; letter-spacing: 0.3px; border: 1px solid #15803d; text-align: center; mso-padding-alt: 0;">
-                                    <span style="color: #ffffff !important; text-decoration: none !important; font-weight: 800; font-size: 15px; line-height: 1;">View Unlocked Courses on Dashboard &rarr;</span>
+                                    <span style="color: #ffffff !important; text-decoration: none !important; font-weight: 800; font-size: 15px; line-height: 1;">%s</span>
                                 </a>
                             </td>
                         </tr>
@@ -1179,20 +1218,23 @@ public class EmailService {
             </body>
             </html>
             """.formatted(
+                isCreditReward ? "🪙" : "🎉",
                 HtmlUtils.htmlEscape(user.getName()),
                 HtmlUtils.htmlEscape(materialTitle),
                 HtmlUtils.htmlEscape(courseCode),
-                HtmlUtils.htmlEscape(course1Code),
-                HtmlUtils.htmlEscape(course2Code),
+                rewardRowHtml,
                 HtmlUtils.htmlEscape(cleanFeedback),
-                HtmlUtils.htmlEscape(course1Code),
-                HtmlUtils.htmlEscape(course2Code),
+                explanationHtml,
                 HtmlUtils.htmlEscape(dashboardUrl),
+                ctaText,
                 buildEmailSocialFooterHtml()
         );
 
         try {
-            dispatchHtmlEmail(user.getEmail(), "🎉 Academic Contribution Approved! 2 Courses Unlocked Free (" + courseCode + ")", html);
+            String subject = isCreditReward
+                    ? "🪙 Academic Contribution Approved! 10 Credits Added to Your Wallet (" + courseCode + ")"
+                    : "🎉 Academic Contribution Approved! 2 Courses Unlocked Free (" + courseCode + ")";
+            dispatchHtmlEmail(user.getEmail(), subject, html);
             log.info("Contribution approval email sent successfully to: {}", user.getEmail());
         } catch (Exception e) {
             log.warn("Failed to send contribution approval email to {}: {}", user.getEmail(), e.getMessage());

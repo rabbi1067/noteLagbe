@@ -3594,7 +3594,11 @@ export default function AdminDashboardPage() {
     }
 
     confetti({ particleCount: 70, spread: 80, origin: { y: 0.6 } });
-    toast.success("Contribution approved! Resource is published and student's 2 reward courses unlocked.");
+    toast.success(
+      targetItem?.rewardType === "WALLET_10_CREDITS"
+        ? "Contribution approved! Resource published & 10 credits added to student's wallet."
+        : "Contribution approved! Resource is published and student's 2 reward courses unlocked."
+    );
 
     try {
       let updated: any;
@@ -8918,20 +8922,36 @@ export default function AdminDashboardPage() {
                             <span className="text-slate-400"> • Submitted: {new Date(c.createdAt).toLocaleDateString()}</span>
                           </p>
 
-                          <div className={`p-3 rounded-2xl border text-xs ${
-                            isApproved
-                              ? "bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/40 text-emerald-800 dark:text-emerald-400"
-                              : "bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
-                          }`}>
-                            <p className="font-bold text-emerald-600 dark:text-emerald-400">
-                              {isApproved ? "✓ 2 Reward Courses permanently unlocked for student:" : "🎁 2 Reward Courses to be permanently unlocked:"}
-                            </p>
-                            <p className="font-mono mt-0.5">
-                              1. {c.requestedCourse1?.code} ({c.requestedCourse1?.title}){c.requestedTeacher1 ? ` — Faculty: ${c.requestedTeacher1.name} (${c.requestedTeacher1.initial})` : ""}
-                              <br />
-                              2. {c.requestedCourse2?.code} ({c.requestedCourse2?.title}){c.requestedTeacher2 ? ` — Faculty: ${c.requestedTeacher2.name} (${c.requestedTeacher2.initial})` : ""}
-                            </p>
-                          </div>
+                          {c.rewardType === "WALLET_10_CREDITS" ? (
+                            <div className={`p-3 rounded-2xl border text-xs ${
+                              isApproved
+                                ? "bg-amber-50/60 dark:bg-amber-950/20 border-amber-200 dark:border-amber-800/40 text-amber-800 dark:text-amber-400"
+                                : "bg-amber-500/10 border-amber-500/30 text-amber-700 dark:text-amber-300"
+                            }`}>
+                              <p className="font-bold flex items-center gap-1.5">
+                                <span>🪙</span>
+                                <span>{isApproved ? "✓ 10 Credits added to student's wallet (Validity: 6 Months):" : "🪙 10 Credits to be added to student's wallet (Validity: 6 Months):"}</span>
+                              </p>
+                              <p className="text-[11px] mt-0.5 opacity-90">
+                                Student chose flexible credit rewards. Can unlock any 1 course for 6 full months.
+                              </p>
+                            </div>
+                          ) : (
+                            <div className={`p-3 rounded-2xl border text-xs ${
+                              isApproved
+                                ? "bg-emerald-50/60 dark:bg-emerald-950/20 border-emerald-200 dark:border-emerald-800/40 text-emerald-800 dark:text-emerald-400"
+                                : "bg-slate-50 dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300"
+                            }`}>
+                              <p className="font-bold text-emerald-600 dark:text-emerald-400">
+                                {isApproved ? "✓ 2 Reward Courses permanently unlocked for student:" : "🎁 2 Reward Courses to be permanently unlocked:"}
+                              </p>
+                              <p className="font-mono mt-0.5">
+                                1. {c.requestedCourse1?.code} ({c.requestedCourse1?.title}){c.requestedTeacher1 ? ` — Faculty: ${c.requestedTeacher1.name} (${c.requestedTeacher1.initial})` : ""}
+                                <br />
+                                2. {c.requestedCourse2?.code} ({c.requestedCourse2?.title}){c.requestedTeacher2 ? ` — Faculty: ${c.requestedTeacher2.name} (${c.requestedTeacher2.initial})` : ""}
+                              </p>
+                            </div>
+                          )}
 
                           {/* File Preview Thumbnail & Actions */}
                           {c.uploadedResource?.fileUrl && (
@@ -15618,19 +15638,35 @@ export default function AdminDashboardPage() {
                   maxLength={150}
                   value={contribEditFeedback}
                   onChange={(e) => setContribEditFeedback(e.target.value)}
-                  placeholder="Verified and approved! Your 2 reward courses have been unlocked."
+                  placeholder={
+                    editingContribution.rewardType === "WALLET_10_CREDITS"
+                      ? "Verified and approved! 10 Credits added to your NoteLagbe Wallet."
+                      : "Verified and approved! Your 2 reward courses have been unlocked."
+                  }
                   className="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:outline-none focus:border-blue-500"
                 />
               </div>
 
-              {/* Reward Courses Reminder */}
-              <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-800 dark:text-emerald-400">
-                <span className="font-bold">🎁 2 Reward Courses will be unlocked upon approval:</span>
-                <p className="font-mono text-[11px] mt-0.5">
-                  1. {editingContribution.requestedCourse1?.code} ({editingContribution.requestedCourse1?.title}){editingContribution.requestedTeacher1 ? ` — Faculty: ${editingContribution.requestedTeacher1.name} (${editingContribution.requestedTeacher1.initial})` : ""}<br />
-                  2. {editingContribution.requestedCourse2?.code} ({editingContribution.requestedCourse2?.title}){editingContribution.requestedTeacher2 ? ` — Faculty: ${editingContribution.requestedTeacher2.name} (${editingContribution.requestedTeacher2.initial})` : ""}
-                </p>
-              </div>
+              {/* Reward Courses / Credits Reminder */}
+              {editingContribution.rewardType === "WALLET_10_CREDITS" ? (
+                <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-xs text-amber-800 dark:text-amber-300">
+                  <span className="font-bold flex items-center gap-1.5">
+                    <span>🪙</span>
+                    <span>10 Credits will be credited to student&apos;s wallet upon approval:</span>
+                  </span>
+                  <p className="text-[11px] mt-0.5 text-slate-600 dark:text-slate-300">
+                    Validity: Full 6 Months (180 Days) • Can unlock any 1 course for all faculties.
+                  </p>
+                </div>
+              ) : (
+                <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 text-xs text-emerald-800 dark:text-emerald-400">
+                  <span className="font-bold">🎁 2 Reward Courses will be unlocked upon approval:</span>
+                  <p className="font-mono text-[11px] mt-0.5">
+                    1. {editingContribution.requestedCourse1?.code} ({editingContribution.requestedCourse1?.title}){editingContribution.requestedTeacher1 ? ` — Faculty: ${editingContribution.requestedTeacher1.name} (${editingContribution.requestedTeacher1.initial})` : ""}<br />
+                    2. {editingContribution.requestedCourse2?.code} ({editingContribution.requestedCourse2?.title}){editingContribution.requestedTeacher2 ? ` — Faculty: ${editingContribution.requestedTeacher2.name} (${editingContribution.requestedTeacher2.initial})` : ""}
+                  </p>
+                </div>
+              )}
 
               {/* Modal Action Buttons */}
               <div className="flex items-center justify-end gap-2.5 pt-2 border-t border-slate-100 dark:border-slate-800">
