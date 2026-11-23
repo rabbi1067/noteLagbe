@@ -302,7 +302,7 @@ export default function PDFViewerModal({
   const justSavedTimeRef = useRef<number>(0);
   const [detectedKind, setDetectedKind] = useState<ViewerDocKind>("pdf");
   const [embedUrl, setEmbedUrl] = useState<string>("");
-  const [useGoogleDocsEmbed, setUseGoogleDocsEmbed] = useState(false);
+  const [useGoogleDocsEmbed, setUseGoogleDocsEmbed] = useState(true);
   const [retryTick, setRetryTick] = useState(0);
 
   const replaceBlobUrl = useCallback((nextUrl: string | null) => {
@@ -523,7 +523,30 @@ export default function PDFViewerModal({
           }
         }
 
-        // 4. Ultra-Resilient Fallback: If byte fetch fails or times out, immediately switch to seamless cloud iframe!
+        // 4. Server-Side Next.js Proxy Fallback: If direct browser fetches failed due to Cloudinary/R2 CORS or security blocks,
+        // use our internal Next.js API proxy which downloads server-to-server with ZERO CORS/X-Frame-Options blocks!
+        if ((!res || !res.ok) && resource.fileUrl && !cancelled && resource.fileUrl.startsWith("http")) {
+          try {
+            const proxyTimeout = new AbortController();
+            const proxyTimer = setTimeout(() => proxyTimeout.abort(), 6000);
+            const abortHandler = () => proxyTimeout.abort();
+            controller.signal.addEventListener("abort", abortHandler);
+
+            const proxyRes = await fetch(`/api/pdf-proxy?url=${encodeURIComponent(resource.fileUrl)}`, {
+              method: "GET",
+              signal: proxyTimeout.signal,
+            });
+            clearTimeout(proxyTimer);
+            controller.signal.removeEventListener("abort", abortHandler);
+            if (proxyRes.ok) {
+              res = proxyRes;
+            }
+          } catch {
+            // continue to iframe fallback
+          }
+        }
+
+        // 5. Ultra-Resilient Fallback: If byte fetch fails or times out, immediately switch to seamless cloud iframe!
         if (!res || !res.ok) {
           if (drivePreviewUrl && !cancelled) {
             setDetectedKind("drive-embed");

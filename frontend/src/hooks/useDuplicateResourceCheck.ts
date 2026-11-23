@@ -389,21 +389,23 @@ export function useDuplicateResourceCheck({
     const fetchedForCourse =
       courseSlotsState.courseKey === courseKey ? courseSlotsState.items : null;
 
-    if (!seedSlots || seedSlots.length === 0) {
-      return fetchedForCourse;
-    }
-    if (!fetchedForCourse) {
-      return seedSlots;
+    // Senior Optimization: If seedSlots is explicitly passed (even if empty []),
+    // the caller already has the authoritative catalog in RAM! Return immediately in 0ms!
+    if (seedSlots !== undefined && seedSlots !== null) {
+      if (!fetchedForCourse || fetchedForCourse.length === 0) {
+        return seedSlots;
+      }
+      const byId = new Map<number, DuplicateSlotItem>();
+      for (const s of seedSlots) {
+        if (s?.id) byId.set(Number(s.id), s);
+      }
+      for (const f of fetchedForCourse) {
+        if (f?.id) byId.set(Number(f.id), f);
+      }
+      return Array.from(byId.values());
     }
 
-    const byId = new Map<number, DuplicateSlotItem>();
-    for (const s of seedSlots) {
-      if (s?.id) byId.set(Number(s.id), s);
-    }
-    for (const f of fetchedForCourse) {
-      if (f?.id) byId.set(Number(f.id), f);
-    }
-    return Array.from(byId.values());
+    return fetchedForCourse;
   }, [cleanCourse, courseSlotsState, seedSlots]);
 
   // Zero-latency synchronous check when local slots are available; fast fallback otherwise
@@ -442,11 +444,18 @@ export function useDuplicateResourceCheck({
       return;
     }
 
+    // Strict 800ms safety timeout: checkingDuplicate will NEVER spin indefinitely
+    let safetyTimer: ReturnType<typeof setTimeout> | null = setTimeout(() => {
+      setCheckingDuplicate(false);
+    }, 800);
+
     // If prefetch is still resolving cleanly and has not failed, wait briefly for prefetch instead of doubling traffic
     if (!courseSlotsState.failed) {
       setDuplicateInfo(null);
       setCheckingDuplicate(true);
-      return;
+      return () => {
+        if (safetyTimer) clearTimeout(safetyTimer);
+      };
     }
 
     // Fallback: direct API check if slot prefetch failed
@@ -480,12 +489,17 @@ export function useDuplicateResourceCheck({
       } finally {
         if (seq === requestSeqRef.current) {
           setCheckingDuplicate(false);
+          if (safetyTimer) {
+            clearTimeout(safetyTimer);
+            safetyTimer = null;
+          }
         }
       }
     }, 80);
 
     return () => {
       window.clearTimeout(timer);
+      if (safetyTimer) clearTimeout(safetyTimer);
     };
   }, [
     enabled,

@@ -404,6 +404,9 @@ const format12HourDateTime = (dateVal: string | number | Date | null | undefined
   }
 };
 
+// Global RAM cache for teacher courses to make modal open in 0ms with instant in-memory resolution
+const globalTeacherCoursesCache = new Map<number, any[]>();
+
 export default function AdminDashboardPage() {
   const { user, isAuthenticated, isLoading, logout, refreshProfile, setShowAuthModal } = useAuth();
   const { language, toggleLanguage } = useLanguage();
@@ -2374,29 +2377,104 @@ export default function AdminDashboardPage() {
   };
 
   // Faculty Course Video Lecture Management (Select Faculty -> Select Course -> Assign 1 video per course)
+  // Senior Architecture: Instant in-memory synthesis from RAM (0ms) + 800ms race for live API refresh
   const loadTeacherCoursesForVideo = async (teacherId: number, targetCourseCode?: string) => {
-    setLoadingTeacherCourses(true);
-    try {
-      const list = await api.teachers.getCourses(teacherId);
-      setTeacherCoursesList(list || []);
-
-      let selectedTc = null;
-      if (targetCourseCode) {
-        selectedTc = list?.find(
-          (item: any) => (item.course?.code || item.code)?.toUpperCase() === targetCourseCode.toUpperCase()
-        );
+    // 1. Instant Cache or In-Memory Synthesis (0ms)
+    let initialList: any[] = [];
+    if (globalTeacherCoursesCache.has(teacherId)) {
+      initialList = globalTeacherCoursesCache.get(teacherId) || [];
+    } else {
+      const foundTeacher = teachers.find((t: any) => t.id === teacherId);
+      const coursesTaught: string[] = Array.isArray(foundTeacher?.coursesTaught)
+        ? foundTeacher.coursesTaught
+        : [];
+      const resourceCourseCodes = new Set<string>();
+      for (const r of resources) {
+        if ((r.teacher?.id === teacherId || r.teacherId === teacherId) && r.course?.code) {
+          resourceCourseCodes.add(r.course.code.trim().toUpperCase());
+        }
       }
-      // Senior Engineer: Zero demo auto-selection! Only set if targetCourseCode was explicitly provided!
-      if (selectedTc) {
-        const cCode = selectedTc.course?.code || selectedTc.code || "";
-        setCourseVideoCode(cCode);
-        setCourseVideoUrl(selectedTc.videoUrl || selectedTc.course?.videoUrl || "");
+
+      const seenCodes = new Set<string>();
+      for (const cNameOrCode of coursesTaught) {
+        const clean = String(cNameOrCode).trim().toLowerCase();
+        const matchedCourse = courses.find((c: any) =>
+          c.code?.toLowerCase() === clean ||
+          c.title?.toLowerCase() === clean ||
+          clean.includes(c.code?.toLowerCase())
+        );
+        if (matchedCourse && !seenCodes.has(matchedCourse.code.toUpperCase())) {
+          seenCodes.add(matchedCourse.code.toUpperCase());
+          initialList.push({
+            course: matchedCourse,
+            code: matchedCourse.code,
+            title: matchedCourse.title,
+            videoUrl: matchedCourse.videoUrl || "",
+          });
+        }
+      }
+
+      for (const code of resourceCourseCodes) {
+        if (!seenCodes.has(code)) {
+          seenCodes.add(code);
+          const matchedCourse = courses.find((c: any) => c.code?.toUpperCase() === code);
+          if (matchedCourse) {
+            initialList.push({
+              course: matchedCourse,
+              code: matchedCourse.code,
+              title: matchedCourse.title,
+              videoUrl: matchedCourse.videoUrl || "",
+            });
+          }
+        }
+      }
+    }
+
+    if (initialList.length > 0) {
+      setTeacherCoursesList(initialList);
+    }
+
+    // Only show spinner if memory has 0 courses for this teacher
+    if (initialList.length === 0) {
+      setLoadingTeacherCourses(true);
+    }
+
+    // Synchronously set selection if targetCourseCode was provided
+    if (targetCourseCode) {
+      const selected = initialList.find(
+        (item: any) => (item.course?.code || item.code)?.toUpperCase() === targetCourseCode.toUpperCase()
+      );
+      if (selected) {
+        setCourseVideoCode(selected.course?.code || selected.code || "");
+        setCourseVideoUrl(selected.videoUrl || selected.course?.videoUrl || "");
       } else {
-        setCourseVideoCode(targetCourseCode || "");
+        setCourseVideoCode(targetCourseCode);
         setCourseVideoUrl("");
       }
+    }
+
+    // 2. Fast background revalidation with strict 800ms timeout
+    try {
+      const apiPromise = api.teachers.getCourses(teacherId);
+      const timeoutPromise = new Promise<null>((resolve) => setTimeout(() => resolve(null), 800));
+      const list = await Promise.race([apiPromise, timeoutPromise]);
+      if (Array.isArray(list) && list.length > 0) {
+        globalTeacherCoursesCache.set(teacherId, list);
+        setTeacherCoursesList(list);
+
+        if (targetCourseCode) {
+          const selectedTc = list.find(
+            (item: any) => (item.course?.code || item.code)?.toUpperCase() === targetCourseCode.toUpperCase()
+          );
+          if (selectedTc) {
+            const cCode = selectedTc.course?.code || selectedTc.code || "";
+            setCourseVideoCode(cCode);
+            setCourseVideoUrl(selectedTc.videoUrl || selectedTc.course?.videoUrl || "");
+          }
+        }
+      }
     } catch {
-      setTeacherCoursesList([]);
+      // Keep synthesized list
     } finally {
       setLoadingTeacherCourses(false);
     }
@@ -13235,7 +13313,7 @@ export default function AdminDashboardPage() {
                         </span>
                       </div>
 
-                      {loadingTeacherCourses ? (
+                      {loadingTeacherCourses && teacherCoursesList.length === 0 ? (
                         <div className="p-4 rounded-xl border border-slate-200 dark:border-slate-800 text-center text-xs text-slate-400 flex items-center justify-center gap-2">
                           <RefreshCw className="w-3.5 h-3.5 animate-spin text-red-500" />
                           <span>Loading courses conducted by {targetTeacher.name}...</span>
