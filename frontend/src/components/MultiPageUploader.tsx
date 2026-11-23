@@ -851,14 +851,14 @@ export default function MultiPageUploader({
                     <span
                       className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${badgeClass}`}
                     >
-                      ✓ Uniform A4 PDF
+                      {language === "bn" ? "✓ ইউনিফর্ম A4 PDF" : "✓ Uniform A4 PDF"}
                     </span>
                   )}
                   {pageFiles.length === 1 && !isImageFileObject(pageFiles[0]) && isPdfFileObject(pageFiles[0]) && (
                     <span
                       className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border ${badgeClass}`}
                     >
-                      ✓ PDF Document
+                      {language === "bn" ? "✓ PDF নথি" : "✓ PDF Document"}
                     </span>
                   )}
                   {pageFiles.length === 1 && !isImageFileObject(pageFiles[0]) && !isPdfFileObject(pageFiles[0]) && (
@@ -870,7 +870,7 @@ export default function MultiPageUploader({
                   )}
                   {autoAlignedCount > 0 && (
                     <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full border bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25">
-                      ↻ {autoAlignedCount} Auto-Aligned
+                      {language === "bn" ? `↻ ${autoAlignedCount}টি সোজা করা হয়েছে` : `↻ ${autoAlignedCount} Auto-Aligned`}
                     </span>
                   )}
                 </div>
@@ -1156,8 +1156,8 @@ export default function MultiPageUploader({
                   <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
                     <CheckCircle2 className="w-2.5 h-2.5" />
                     {pageFiles.length > 1
-                      ? `${pageFiles.length} Pages Merged`
-                      : "Ready"}
+                      ? language === "bn" ? `${pageFiles.length}টি পৃষ্ঠা সংযুক্ত` : `${pageFiles.length} Pages Merged`
+                      : language === "bn" ? "প্রস্তুত" : "Ready"}
                   </span>
                 </div>
                 <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono">

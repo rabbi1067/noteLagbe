@@ -62,7 +62,11 @@ export function DuplicateWarningBanner({
           )}
         </div>
         <p className="text-[11px] leading-relaxed font-medium text-red-700/95 dark:text-red-300/95">
-          {duplicateInfo.message}
+          {language === "bn"
+            ? (duplicateInfo.singleSlotExam
+                ? `একই পরীক্ষা চিহ্নিত হয়েছে: ${duplicateInfo.existingCourseCode || ""} কোর্সের ${duplicateInfo.existingTeacherName ? `(${duplicateInfo.existingTeacherName})` : ""} ${duplicateInfo.normalizedSemester || ""} সেমিস্টারের পরীক্ষা ইতিমধ্যে ${duplicateInfo.existingStatus === "PENDING" ? "রিভিউতে অপেক্ষমাণ" : "আপলোড করা আছে"} ("${duplicateInfo.existingTitle || ""}").`
+                : `একই শিরোনামের মেটেরিয়াল ইতিমধ্যে ${duplicateInfo.existingStatus === "PENDING" ? "রিভিউতে অপেক্ষমাণ" : "আপলোড করা আছে"}: "${duplicateInfo.existingTitle || ""}" (${duplicateInfo.existingCourseCode || ""}, ${duplicateInfo.normalizedSemester || ""})।`)
+            : duplicateInfo.message}
         </p>
         <p className="text-[10px] font-semibold text-red-600/90 dark:text-red-400/90">
           {duplicateInfo.singleSlotExam

@@ -35,6 +35,8 @@ interface AnalysisResult {
   detectedType: string | null;
   hasMismatch: boolean;
   mismatchReason: string | null;
+  mismatchReasonEn?: string | null;
+  mismatchReasonBn?: string | null;
   isValidAcademicDoc: boolean;
   confidence: number;
 }
@@ -184,27 +186,40 @@ export async function POST(req: NextRequest) {
     // 4. Mismatch Checking
     let hasMismatch = false;
     let mismatchReason: string | null = null;
+    let mismatchReasonEn: string | null = null;
+    let mismatchReasonBn: string | null = null;
 
     if (detectedType && detectedType !== resourceType) {
-      const typeLabels: Record<string, string> = {
-        NOTE: language === "bn" ? "লেকচার হ্যান্ড নোট" : "Lecture Note",
-        MID_QUESTION: language === "bn" ? "মিডটার্ম পরীক্ষার প্রশ্ন" : "Midterm Exam",
-        FINAL_QUESTION: language === "bn" ? "ফাইনাল পরীক্ষার প্রশ্ন" : "Final Exam",
-        QUIZ_CT: language === "bn" ? "কুইজ / ক্লাস টেস্ট" : "Quiz / CT",
-        LAB_MANUAL: language === "bn" ? "ল্যাব ম্যানুয়াল" : "Lab Manual",
-        LAB_REPORT: language === "bn" ? "ল্যাব রিপোর্ট" : "Lab Report",
-        LAB_QUIZ: language === "bn" ? "ল্যাব কুইজ" : "Lab Quiz",
-        LAB_FINAL: language === "bn" ? "ল্যাব ফাইনাল" : "Lab Final",
+      const typeLabelsBn: Record<string, string> = {
+        NOTE: "লেকচার হ্যান্ড নোট",
+        MID_QUESTION: "মিডটার্ম পরীক্ষার প্রশ্ন",
+        FINAL_QUESTION: "ফাইনাল পরীক্ষার প্রশ্ন",
+        QUIZ_CT: "কুইজ / ক্লাস টেস্ট",
+        LAB_MANUAL: "ল্যাব ম্যানুয়াল",
+        LAB_REPORT: "ল্যাব রিপোর্ট",
+        LAB_QUIZ: "ল্যাব কুইজ",
+        LAB_FINAL: "ল্যাব ফাইনাল",
+      };
+      const typeLabelsEn: Record<string, string> = {
+        NOTE: "Lecture Hand Note",
+        MID_QUESTION: "Midterm Exam Paper",
+        FINAL_QUESTION: "Final Exam Paper",
+        QUIZ_CT: "Quiz / Class Test",
+        LAB_MANUAL: "Lab Manual",
+        LAB_REPORT: "Lab Report",
+        LAB_QUIZ: "Lab Quiz",
+        LAB_FINAL: "Lab Final",
       };
 
-      const selectedLabel = typeLabels[resourceType] || resourceType;
-      const detectedLabel = typeLabels[detectedType] || detectedType;
+      const selectedLabelBn = typeLabelsBn[resourceType] || resourceType;
+      const detectedLabelBn = typeLabelsBn[detectedType] || detectedType;
+      const selectedLabelEn = typeLabelsEn[resourceType] || resourceType;
+      const detectedLabelEn = typeLabelsEn[detectedType] || detectedType;
 
       hasMismatch = true;
-      mismatchReason =
-        language === "bn"
-          ? `সতর্কতা: আপনি সিলেক্ট করেছেন '${selectedLabel}', কিন্তু আপলোডকৃত ফাইলের তথ্য অনুযায়ী এটি '${detectedLabel}' মনে হচ্ছে। সঠিক ক্যাটাগরি নিশ্চিত করুন।`
-          : `Notice: You selected '${selectedLabel}', but the uploaded document appears to be '${detectedLabel}'. Please verify your selection.`;
+      mismatchReasonBn = `সতর্কতা: আপনি সিলেক্ট করেছেন '${selectedLabelBn}', কিন্তু আপলোডকৃত ফাইলের তথ্য অনুযায়ী এটি '${detectedLabelBn}' মনে হচ্ছে। সঠিক ক্যাটাগরি নিশ্চিত করুন।`;
+      mismatchReasonEn = `Notice: You selected '${selectedLabelEn}', but the uploaded document appears to be '${detectedLabelEn}'. Please verify your selection.`;
+      mismatchReason = language === "bn" ? mismatchReasonBn : mismatchReasonEn;
     }
 
     // 5. Build Default Deterministic Concise Title based on user's selected parameters (e.g. "CSE141 Midterm Question")
@@ -218,6 +233,8 @@ export async function POST(req: NextRequest) {
       detectedType,
       hasMismatch,
       mismatchReason,
+      mismatchReasonEn,
+      mismatchReasonBn,
       isValidAcademicDoc: !/(meme|selfie|whatsapp_image_funny|screenshot_game|wallpaper)/i.test(lowerName),
       confidence: 0.92,
     };
@@ -257,6 +274,7 @@ export async function POST(req: NextRequest) {
           // Proceed to text prompt fallback
         }
 
+        const isBn = language === "bn";
         const shortTypeName = getShortResourceTypeName(resourceType);
         const promptText = `You are an academic document analyzer for Southeast University (SEU).
 The student is uploading study material with the following form selection:
@@ -264,6 +282,7 @@ The student is uploading study material with the following form selection:
 - Resource Type: "${resourceType}" (${shortTypeName})
 - Target Semester: "${semPart}"
 - Uploaded File Name: "${fileName}"
+- Preferred Language: "${isBn ? "Bengali (Bangla)" : "English"}"
 
 Analyze the document image or file metadata.
 Return STRICT JSON ONLY:
@@ -273,6 +292,8 @@ Return STRICT JSON ONLY:
   "detectedSemester": string or null,
   "hasMismatch": boolean,
   "mismatchReason": string or null,
+  "mismatchReasonEn": string or null,
+  "mismatchReasonBn": string or null,
   "suggestedTitle": string
 }
 
@@ -280,7 +301,13 @@ CRITICAL RULES:
 1. "suggestedTitle" MUST be concise and strictly follow the format: "${cleanCourse} [Short Resource Type]" (e.g. "${cleanCourse} Midterm Question", "${cleanCourse} Final Question", "${cleanCourse} Lecture Handnote", "${cleanCourse} Lab Manual", "${cleanCourse} Quiz & CT Question").
    Keep it concise under 40 characters. Do NOT add full course names (e.g. do NOT write Computer Fundamentals) and do NOT add semester in parenthesis.
 2. "detectedSemester" MUST accurately extract the semester and year from the paper if present (e.g. "Spring 2027", "Summer 2027", "Fall 2026", "Spring 2026").
-3. If the document content completely contradicts the academic document (e.g. meme, selfie, payment receipt, non-educational photo), set "hasMismatch": true with a clear explanation in Bengali.`;
+3. If the document content completely contradicts an academic study material (e.g. meme, selfie, payment receipt, non-educational photo/screenshot, casual social media screenshot, browser window), set "hasMismatch": true.
+4. LANGUAGE REQUIREMENT FOR "mismatchReason":
+   - "mismatchReasonEn" MUST be in fluent, professional English (e.g. "The uploaded file is not an academic document. It appears to be a computer screenshot displaying a social media feed and browser window.").
+   - "mismatchReasonBn" MUST be in natural, polite Bengali (e.g. "আপলোডকৃত ফাইলটি একাডেমিক কোনো নথিপত্র নয়, এটি একটি কম্পিউটারের স্ক্রিনশটের ছবি যেখানে ফেসবুক ফিড এবং একটি ব্রাউজারের উইন্ডো দেখা যাচ্ছে।").
+   - "mismatchReason" MUST match the Preferred Language:
+     * If Preferred Language is "English", write "mismatchReason" in English!
+     * If Preferred Language is "Bengali (Bangla)", write "mismatchReason" in Bengali!`;
 
         const parts: any[] = [];
         if (imagePart) parts.push(imagePart);
@@ -313,9 +340,13 @@ CRITICAL RULES:
             if (parsed.detectedSemester && typeof parsed.detectedSemester === "string" && parsed.detectedSemester.trim()) {
               result.suggestedSemester = parsed.detectedSemester.trim().slice(0, 20);
             }
-            if (parsed.hasMismatch && parsed.mismatchReason) {
+            if (parsed.hasMismatch && (parsed.mismatchReason || parsed.mismatchReasonEn || parsed.mismatchReasonBn)) {
               result.hasMismatch = true;
-              result.mismatchReason = parsed.mismatchReason;
+              result.mismatchReasonEn = parsed.mismatchReasonEn || (!/[\u0980-\u09FF]/.test(parsed.mismatchReason || "") ? parsed.mismatchReason : null);
+              result.mismatchReasonBn = parsed.mismatchReasonBn || (/[\u0980-\u09FF]/.test(parsed.mismatchReason || "") ? parsed.mismatchReason : null);
+              result.mismatchReason = isBn
+                ? (result.mismatchReasonBn || parsed.mismatchReason)
+                : (result.mismatchReasonEn || parsed.mismatchReason);
             }
           }
         }
