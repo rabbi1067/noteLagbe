@@ -47,6 +47,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { DeleteConfirmationModal, DeleteSuccessModal } from "@/components/DeleteConfirmationModal";
+import CreditUnlockModal from "@/components/CreditUnlockModal";
 
 function computeMyCourses(userObj: any, catalogList: any[]): any[] {
   if (!userObj) return [];
@@ -154,6 +155,8 @@ export default function StudentDashboardPage() {
   const [selectedCourseToUnlock, setSelectedCourseToUnlock] = useState("");
   const [unlockingCourse, setUnlockingCourse] = useState(false);
   const [walletCourseSearch, setWalletCourseSearch] = useState("");
+  const [showCreditUnlockModal, setShowCreditUnlockModal] = useState(false);
+  const [courseToUnlockData, setCourseToUnlockData] = useState<{ code: string; title?: string } | null>(null);
 
   const creditUnlockedCount = useMemo(() => {
     if (typeof walletOverview?.coursesUnlockedWithCredits === "number") {
@@ -211,7 +214,7 @@ export default function StudentDashboardPage() {
     }
   };
 
-  const handleUnlockCourseWithCredits = async (targetCode: string) => {
+  const promptUnlockCourseWithCredits = (targetCode: string) => {
     const cleanCode = (targetCode || selectedCourseToUnlock).trim().toUpperCase();
     if (!cleanCode) {
       toast.error(language === "bn" ? "অনুগ্রহ করে আনলক করার জন্য একটি কোর্স নির্বাচন করুন!" : "Please select a course to unlock!");
@@ -226,18 +229,31 @@ export default function StudentDashboardPage() {
       );
       return;
     }
+    const catalog = (coursesCatalogData as any[]) || [];
+    const found = catalog.find((c: any) => c.code?.toUpperCase() === cleanCode);
+    setCourseToUnlockData({
+      code: cleanCode,
+      title: found?.title || cleanCode,
+    });
+    setShowCreditUnlockModal(true);
+  };
+
+  const executeUnlockCourseWithCredits = async () => {
+    if (!courseToUnlockData?.code) return;
     setUnlockingCourse(true);
     try {
-      await api.wallet.unlockCourse(cleanCode);
+      await api.wallet.unlockCourse(courseToUnlockData.code);
+      setShowCreditUnlockModal(false);
       confetti({ particleCount: 120, spread: 80, origin: { y: 0.5 } });
       toast.success(
         language === "bn"
-          ? `অভিনন্দন! ${cleanCode} কোর্সটি সফলভাবে ১০ ক্রেডিট দিয়ে ৬ মাসের (১৮০ দিন) জন্য আনলক হয়েছে!`
-          : `Success! ${cleanCode} has been unlocked for 6 full months (180 days) using 10 credits!`
+          ? `অভিনন্দন! ${courseToUnlockData.code} কোর্সটি সফলভাবে ১০ ক্রেডিট দিয়ে ৬ মাসের (১৮০ দিন) জন্য আনলক হয়েছে!`
+          : `Success! ${courseToUnlockData.code} has been unlocked for 6 full months (180 days) using 10 credits!`
       );
       if (refreshProfile) await refreshProfile();
       await loadWallet();
       setSelectedCourseToUnlock("");
+      setCourseToUnlockData(null);
     } catch (err: any) {
       toast.error(err.message || "Failed to unlock course with credits");
     } finally {
@@ -2098,7 +2114,7 @@ export default function StudentDashboardPage() {
 
               <button
                 type="button"
-                onClick={() => handleUnlockCourseWithCredits(selectedCourseToUnlock)}
+                onClick={() => promptUnlockCourseWithCredits(selectedCourseToUnlock)}
                 disabled={!selectedCourseToUnlock || unlockingCourse || (walletOverview?.balance ?? user?.creditBalance ?? 0) < 10}
                 className="w-full sm:w-auto px-5 py-2.5 rounded-xl font-black text-xs text-slate-950 bg-amber-500 hover:bg-amber-400 disabled:opacity-50 disabled:cursor-not-allowed shadow-md shadow-amber-500/20 transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer active:scale-95"
               >
@@ -2284,6 +2300,24 @@ export default function StudentDashboardPage() {
         title={deleteSuccessModal.title}
         itemName={deleteSuccessModal.itemName}
         message={deleteSuccessModal.message}
+      />
+
+      {/* 🪙 Academic Credit Course Unlock Confirmation Modal */}
+      <CreditUnlockModal
+        isOpen={showCreditUnlockModal}
+        onClose={() => {
+          if (!unlockingCourse) {
+            setShowCreditUnlockModal(false);
+          }
+        }}
+        onConfirm={executeUnlockCourseWithCredits}
+        isUnlocking={unlockingCourse}
+        courseCode={courseToUnlockData?.code || selectedCourseToUnlock}
+        courseTitle={courseToUnlockData?.title}
+        userCredits={walletOverview?.balance ?? user?.creditBalance ?? 0}
+        creditCost={10}
+        validityMonths={6}
+        language={language}
       />
     </div>
   );

@@ -9,6 +9,7 @@ import { useLanguage } from "@/context/LanguageContext";
 import { useDataSync, notifyDataChanged } from "@/lib/sync";
 import PDFViewerModal from "@/components/PDFViewerModal";
 import CheatSheetModal from "@/components/CheatSheetModal";
+import CreditUnlockModal from "@/components/CreditUnlockModal";
 import FacultyAvatar from "@/components/FacultyAvatar";
 import { formatSemesterDisplay } from "@/lib/academicSemester";
 import { 
@@ -369,8 +370,9 @@ export default function CourseDetailPage() {
   };
 
   const [unlockingCredits, setUnlockingCredits] = useState(false);
+  const [showCreditUnlockModal, setShowCreditUnlockModal] = useState(false);
 
-  const handleUnlockWithCredits = async () => {
+  const handleUnlockWithCredits = () => {
     if (!isAuthenticated) {
       setShowAuthModal(true);
       return;
@@ -383,16 +385,14 @@ export default function CourseDetailPage() {
       );
       return;
     }
+    setShowCreditUnlockModal(true);
+  };
 
-    const confirmMsg = language === "bn"
-      ? `আপনি কি আপনার ১০ ক্রেডিট দিয়ে ${code} কোর্সটি আগামী ৬ মাসের জন্য আনলক করতে চান?`
-      : `Do you want to spend 10 credits to unlock ${code} for 6 months?`;
-
-    if (!window.confirm(confirmMsg)) return;
-
+  const executeUnlockWithCredits = async () => {
     setUnlockingCredits(true);
     try {
       await api.wallet.unlockCourse(code);
+      setShowCreditUnlockModal(false);
       confetti({ particleCount: 120, spread: 80, origin: { y: 0.5 } });
       toast.success(
         language === "bn"
@@ -2727,6 +2727,20 @@ function sortMaterialsBySemesterDesc(materials: any[]): any[] {
         isCourseUnlocked={isCourseUnlocked}
         teachers={courseFacultyList || []}
         resources={resources || []}
+      />
+
+      <CreditUnlockModal
+        isOpen={showCreditUnlockModal}
+        onClose={() => setShowCreditUnlockModal(false)}
+        onConfirm={executeUnlockWithCredits}
+        isUnlocking={unlockingCredits}
+        courseCode={code}
+        courseTitle={course?.title}
+        courseDepartment={course?.department}
+        userCredits={user?.creditBalance || 0}
+        creditCost={10}
+        validityMonths={6}
+        language={language}
       />
     </div>
   );
