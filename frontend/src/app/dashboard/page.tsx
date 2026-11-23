@@ -778,13 +778,6 @@ export default function StudentDashboardPage() {
                 <span>🪙</span>
                 <span>{language === "bn" ? "ক্রেডিট ওয়ালেট" : "Credit Wallet"}</span>
               </span>
-              <button
-                onClick={() => handleSelectTab("wallet")}
-                className="text-[10px] font-bold text-amber-700 dark:text-amber-300 hover:underline inline-flex items-center gap-0.5"
-              >
-                <span>{language === "bn" ? "বিস্তারিত" : "Details"}</span>
-                <ChevronRight className="w-3 h-3" />
-              </button>
             </div>
 
             <div className="flex items-baseline justify-between">
@@ -801,19 +794,15 @@ export default function StudentDashboardPage() {
               </span>
             </div>
 
-            <div className="pt-1 flex items-center gap-2">
-              <button
-                onClick={() => handleSelectTab("wallet")}
-                className="flex-1 py-1.5 px-3 rounded-xl bg-amber-500 hover:bg-amber-600 text-slate-950 font-black text-[11px] shadow-sm transition-all text-center cursor-pointer active:scale-95"
-              >
-                {language === "bn" ? "ওয়ালেট ওপেন করুন" : "Open Wallet"}
-              </button>
+            <div className="pt-1">
               <Link
-                href="/contribute"
-                className="py-1.5 px-2.5 rounded-xl bg-white/70 dark:bg-slate-800/80 hover:bg-white dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 font-bold text-[11px] border border-slate-200 dark:border-slate-700 transition-all text-center whitespace-nowrap"
-                title={language === "bn" ? "নোট আপলোড করে ১০ ক্রেডিট অর্জন করুন" : "Upload materials to earn 10 credits"}
+                href="/courses"
+                className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-slate-950 font-black text-xs shadow-md shadow-amber-500/20 transition-all text-center cursor-pointer active:scale-95"
+                title={language === "bn" ? "কোর্স ও নোট ব্রাউজ করতে ওয়ালেট ব্যবহার করুন" : "Browse Courses & Notes and unlock with credits"}
               >
-                +10 Cr
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>{language === "bn" ? "ওয়ালেট ব্যবহার করুন" : "Use Wallet"}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
               </Link>
             </div>
           </div>
