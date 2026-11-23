@@ -11759,7 +11759,10 @@ export default function AdminDashboardPage() {
                         const pageItems = filtered.slice(startIndex, startIndex + chatPageSize);
 
                         return pageItems.map((msg) => {
-                          const isRoleAdmin = msg.senderRole === "ROLE_ADMIN" || msg.senderRole === "ROLE_SUPER_ADMIN";
+                          const isRoleAdmin =
+                            msg.senderRole === "ROLE_ADMIN" ||
+                            msg.senderRole === "ROLE_SUPER_ADMIN" ||
+                            msg.senderRole === "ROLE_MANAGER";
                           const isRoleFaculty = msg.senderRole === "ROLE_FACULTY";
                           const matchedUser = staffList.find((s: any) => s.id === msg.senderId);
                           const isBlocked = Boolean(matchedUser?.chatBlocked);
@@ -11770,7 +11773,11 @@ export default function AdminDashboardPage() {
                               <td className="py-3 px-4">
                                 <div className="flex items-center gap-2.5">
                                   <div className="w-8 h-8 rounded-full bg-slate-800 text-white flex items-center justify-center font-bold text-xs shrink-0 ring-1 ring-white/10 overflow-hidden">
-                                    {msg.senderAvatarUrl ? (
+                                    {isRoleAdmin ? (
+                                      <div className="w-full h-full bg-gradient-to-tr from-amber-500 via-rose-500 to-indigo-600 flex items-center justify-center text-white" title="Official Staff Shield">
+                                        <ShieldCheck className="w-4 h-4" />
+                                      </div>
+                                    ) : msg.senderAvatarUrl ? (
                                       <img src={msg.senderAvatarUrl} alt={msg.senderName} className="w-full h-full object-cover" />
                                     ) : (
                                       msg.senderName?.charAt(0).toUpperCase() || "U"
@@ -11779,10 +11786,11 @@ export default function AdminDashboardPage() {
                                   <div className="min-w-0">
                                     <div className="flex items-center gap-1.5">
                                       <span className="font-bold text-slate-900 dark:text-white truncate max-w-[120px]">
-                                        {msg.senderName}
+                                        {isRoleAdmin ? "NoteLagbe Admin" : msg.senderName}
                                       </span>
                                       {isRoleAdmin ? (
-                                        <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/20 text-amber-500 border border-amber-500/30">
+                                        <span className="px-1.5 py-0.2 rounded text-[9px] font-bold bg-amber-500/20 text-amber-500 border border-amber-500/30 inline-flex items-center gap-0.5">
+                                          <ShieldCheck className="w-2.5 h-2.5" />
                                           Admin
                                         </span>
                                       ) : isRoleFaculty ? (
@@ -11796,7 +11804,7 @@ export default function AdminDashboardPage() {
                                       )}
                                     </div>
                                     <p className="text-[10px] font-mono text-slate-500 dark:text-slate-400 truncate max-w-[140px]">
-                                      {msg.senderEmail}
+                                      {isRoleAdmin ? "• Official Staff Team" : (msg.senderEmail || "—")}
                                     </p>
                                   </div>
                                 </div>
@@ -11806,7 +11814,7 @@ export default function AdminDashboardPage() {
                               <td className="py-3 px-4 max-w-xs">
                                 {msg.replyToText && (
                                   <div className="mb-1 text-[10px] text-slate-400 bg-slate-100 dark:bg-slate-900/80 px-2 py-0.5 rounded border-l-2 border-cyan-500 truncate">
-                                    Replying to {msg.replyToSender}: {msg.replyToText}
+                                    Replying to {msg.replyToSender && (msg.replyToSender.toLowerCase().includes("admin") || msg.replyToSender.toLowerCase().includes("fazle") || msg.replyToSender.toLowerCase().includes("rabbi")) ? "NoteLagbe Admin" : (msg.replyToSender || "User")}: {msg.replyToText}
                                   </div>
                                 )}
                                 {msg.messageType === "IMAGE" || msg.imageUrl ? (

@@ -755,10 +755,18 @@ export default function FloatingCommunityChat() {
                     ? "📷 ছবি"
                     : "📷 Image");
 
+                const isLatestStaff =
+                  latest.senderRole === "ROLE_ADMIN" ||
+                  latest.senderRole === "ROLE_SUPER_ADMIN" ||
+                  latest.senderRole === "ROLE_MANAGER";
+                const displaySenderName = isLatestStaff
+                  ? (isBn ? "নোটলাগবে এডমিন" : "NoteLagbe Admin")
+                  : latest.senderName;
+
                 setIncomingBanner({
                   id: latest.id,
-                  senderName: latest.senderName,
-                  senderAvatarUrl: latest.senderAvatarUrl,
+                  senderName: displaySenderName,
+                  senderAvatarUrl: isLatestStaff ? null : latest.senderAvatarUrl,
                   senderRole: latest.senderRole,
                   text: messageSnippet,
                 });
@@ -775,9 +783,9 @@ export default function FloatingCommunityChat() {
                   Notification.permission === "granted"
                 ) {
                   try {
-                    const notif = new Notification(`SEU Campus Live: ${latest.senderName}`, {
+                    const notif = new Notification(`SEU Campus Live: ${displaySenderName}`, {
                       body: messageSnippet,
-                      icon: latest.senderAvatarUrl || "/icon.png",
+                      icon: isLatestStaff ? "/icon.png" : (latest.senderAvatarUrl || "/icon.png"),
                       tag: `chat-msg-${latest.id}`,
                     });
                     notif.onclick = () => {
@@ -968,8 +976,18 @@ export default function FloatingCommunityChat() {
         formData.append("caption", caption);
       }
       if (replyTo?.id) {
+        const isReplyingToStaff =
+          replyTo.senderRole === "ROLE_ADMIN" ||
+          replyTo.senderRole === "ROLE_SUPER_ADMIN" ||
+          replyTo.senderRole === "ROLE_MANAGER" ||
+          (replyTo.senderName &&
+            (replyTo.senderName.toLowerCase().includes("admin") ||
+             replyTo.senderName.toLowerCase().includes("fazle") ||
+             replyTo.senderName.toLowerCase().includes("rabbi")));
+        const sanitizedReplySender = isReplyingToStaff ? "NoteLagbe Admin" : replyTo.senderName;
+
         formData.append("replyToId", String(replyTo.id));
-        formData.append("replyToSender", replyTo.senderName);
+        formData.append("replyToSender", sanitizedReplySender || "");
         formData.append(
           "replyToText",
           replyTo.text ||
@@ -1040,10 +1058,20 @@ export default function FloatingCommunityChat() {
 
     try {
       setIsSubmitting(true);
+      const isReplyingToStaff =
+        replyTo?.senderRole === "ROLE_ADMIN" ||
+        replyTo?.senderRole === "ROLE_SUPER_ADMIN" ||
+        replyTo?.senderRole === "ROLE_MANAGER" ||
+        (replyTo?.senderName &&
+          (replyTo.senderName.toLowerCase().includes("admin") ||
+           replyTo.senderName.toLowerCase().includes("fazle") ||
+           replyTo.senderName.toLowerCase().includes("rabbi")));
+      const sanitizedReplySender = isReplyingToStaff ? "NoteLagbe Admin" : replyTo?.senderName;
+
       const newMsg = await api.chat.sendMessage({
         text: trimmed,
         replyToId: replyTo?.id,
-        replyToSender: replyTo?.senderName,
+        replyToSender: sanitizedReplySender,
         replyToText:
           replyTo?.text ||
           (replyTo?.messageType === "VOICE"
@@ -1206,8 +1234,18 @@ export default function FloatingCommunityChat() {
       formData.append("file", voiceBlob, `voice-note.${ext}`);
       formData.append("duration", String(voiceDuration || recordingSeconds || 1));
       if (replyTo?.id) {
+        const isReplyingToStaff =
+          replyTo.senderRole === "ROLE_ADMIN" ||
+          replyTo.senderRole === "ROLE_SUPER_ADMIN" ||
+          replyTo.senderRole === "ROLE_MANAGER" ||
+          (replyTo.senderName &&
+            (replyTo.senderName.toLowerCase().includes("admin") ||
+             replyTo.senderName.toLowerCase().includes("fazle") ||
+             replyTo.senderName.toLowerCase().includes("rabbi")));
+        const sanitizedReplySender = isReplyingToStaff ? "NoteLagbe Admin" : replyTo.senderName;
+
         formData.append("replyToId", String(replyTo.id));
-        formData.append("replyToSender", replyTo.senderName);
+        formData.append("replyToSender", sanitizedReplySender || "");
         formData.append(
           "replyToText",
           replyTo.text || (isBn ? "🎙️ ভয়েস মেসেজ" : "🎙️ Voice Note")
@@ -1977,7 +2015,9 @@ export default function FloatingCommunityChat() {
               messages.map((msg) => {
                 const isMe = user?.id === msg.senderId;
                 const isRoleAdmin =
-                  msg.senderRole === "ROLE_ADMIN" || msg.senderRole === "ROLE_SUPER_ADMIN";
+                  msg.senderRole === "ROLE_ADMIN" ||
+                  msg.senderRole === "ROLE_SUPER_ADMIN" ||
+                  msg.senderRole === "ROLE_MANAGER";
                 const isRoleFaculty = msg.senderRole === "ROLE_FACULTY";
 
                 return (
@@ -1994,9 +2034,16 @@ export default function FloatingCommunityChat() {
                         : ""
                     }`}
                   >
-                    {/* User Avatar */}
+                    {/* User Avatar - Staff ALWAYS receives the official Admin Shield emblem */}
                     <div className="relative shrink-0 mt-0.5">
-                      {msg.senderAvatarUrl ? (
+                      {isRoleAdmin ? (
+                        <div
+                          className="w-7 h-7 rounded-full flex items-center justify-center bg-gradient-to-tr from-amber-500 via-rose-500 to-indigo-600 ring-2 ring-amber-400/60 shadow-md"
+                          title={isBn ? "নোটলাগবে অফিসিয়াল এডমিন" : "NoteLagbe Official Admin"}
+                        >
+                          <ShieldCheck className="w-4 h-4 text-white" />
+                        </div>
+                      ) : msg.senderAvatarUrl ? (
                         <img
                           src={msg.senderAvatarUrl}
                           alt={msg.senderName}
@@ -2005,9 +2052,7 @@ export default function FloatingCommunityChat() {
                       ) : (
                         <div
                           className={`w-7 h-7 rounded-full flex items-center justify-center text-[11px] font-bold text-white shadow ${
-                            isRoleAdmin
-                              ? "bg-gradient-to-tr from-amber-600 to-rose-600 ring-2 ring-amber-400/50"
-                              : isRoleFaculty
+                            isRoleFaculty
                               ? "bg-gradient-to-tr from-cyan-600 to-blue-600 ring-2 ring-cyan-400/50"
                               : "bg-gradient-to-tr from-slate-700 to-indigo-800 ring-1 ring-white/20"
                           }`}
@@ -2024,14 +2069,14 @@ export default function FloatingCommunityChat() {
                         <span className={`font-semibold text-xs ${
                           isDark ? "text-slate-200" : "text-slate-800"
                         }`}>
-                          {msg.senderName}
+                          {isRoleAdmin ? (isBn ? "নোটলাগবে এডমিন" : "NoteLagbe Admin") : msg.senderName}
                         </span>
 
                         {/* Verified Role Badge */}
                         {isRoleAdmin ? (
                           <span className="inline-flex items-center gap-0.5 px-2 py-0.2 rounded-full text-[9px] font-bold bg-amber-500/20 border border-amber-500/40 text-amber-400">
                             <ShieldCheck className="w-2.5 h-2.5 text-amber-400" />
-                            {isBn ? "অ্যাডমিন (SEU)" : "Admin"}
+                            {isBn ? "অ্যাডমিন" : "Admin"}
                           </span>
                         ) : isRoleFaculty ? (
                           <span className="inline-flex items-center gap-0.5 px-2 py-0.2 rounded-full text-[9px] font-bold bg-cyan-500/20 border border-cyan-500/40 text-cyan-400">
@@ -2057,14 +2102,18 @@ export default function FloatingCommunityChat() {
                           </span>
                         )}
 
-                        {/* Verified Student Email */}
-                        {msg.senderEmail && (
+                        {/* Verified Student Email - ADMIN EMAIL NEVER DISPLAYED */}
+                        {!isRoleAdmin && msg.senderEmail ? (
                           <span className={`text-[10px] font-mono truncate max-w-[140px] ${
                             isDark ? "text-slate-400/70" : "text-slate-500"
                           }`}>
                             {msg.senderEmail}
                           </span>
-                        )}
+                        ) : isRoleAdmin ? (
+                          <span className="text-[10px] font-medium text-amber-400/80">
+                            • {isBn ? "অফিসিয়াল টিম" : "Official Team"}
+                          </span>
+                        ) : null}
                       </div>
 
                       {/* Quoted Reply Reference */}
@@ -2083,7 +2132,14 @@ export default function FloatingCommunityChat() {
                         >
                           <div className="truncate">
                             <span className="text-cyan-400 font-semibold">
-                              {msg.replyToSender}:{" "}
+                              {(() => {
+                                const sender = msg.replyToSender || "";
+                                const lower = sender.toLowerCase();
+                                if (lower.includes("admin") || lower.includes("fazle") || lower.includes("rabbi")) {
+                                  return isBn ? "নোটলাগবে এডমিন" : "NoteLagbe Admin";
+                                }
+                                return sender;
+                              })()}:{" "}
                             </span>
                             <span className={isDark ? "text-slate-400" : "text-slate-500"}>{msg.replyToText}</span>
                           </div>
@@ -2329,7 +2385,17 @@ export default function FloatingCommunityChat() {
                 <Reply className="w-3.5 h-3.5 text-blue-500 shrink-0" />
                 <span className="truncate">
                   {isBn ? "রিপ্লাই দিচ্ছেন" : "Replying to"}{" "}
-                  <span className="font-bold">{replyTo.senderName}</span>: &quot;
+                  <span className="font-bold">
+                    {replyTo.senderRole === "ROLE_ADMIN" ||
+                    replyTo.senderRole === "ROLE_SUPER_ADMIN" ||
+                    replyTo.senderRole === "ROLE_MANAGER" ||
+                    (replyTo.senderName &&
+                      (replyTo.senderName.toLowerCase().includes("admin") ||
+                       replyTo.senderName.toLowerCase().includes("fazle") ||
+                       replyTo.senderName.toLowerCase().includes("rabbi")))
+                      ? (isBn ? "নোটলাগবে এডমিন" : "NoteLagbe Admin")
+                      : replyTo.senderName}
+                  </span>: &quot;
                   {replyTo.text ||
                     (replyTo.messageType === "VOICE"
                       ? isBn
@@ -2720,7 +2786,11 @@ export default function FloatingCommunityChat() {
           <div className="flex items-start gap-3">
             {/* Sender Avatar / Initial */}
             <div className="relative shrink-0 mt-0.5">
-              {incomingBanner.senderAvatarUrl ? (
+              {incomingBanner.senderRole?.includes("ADMIN") || incomingBanner.senderRole === "ROLE_MANAGER" ? (
+                <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-amber-500 via-rose-500 to-indigo-600 border-2 border-amber-400 flex items-center justify-center text-white shadow-md shadow-amber-500/30">
+                  <ShieldCheck className="w-5 h-5 text-white" />
+                </div>
+              ) : incomingBanner.senderAvatarUrl ? (
                 // eslint-disable-next-line @next/next/no-img-element
                 <img
                   src={incomingBanner.senderAvatarUrl}
@@ -2743,9 +2813,10 @@ export default function FloatingCommunityChat() {
                   {incomingBanner.senderName}
                 </span>
 
-                {incomingBanner.senderRole?.toUpperCase() === "ADMIN" && (
-                  <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-bold">
-                    Admin
+                {(incomingBanner.senderRole?.includes("ADMIN") || incomingBanner.senderRole === "ROLE_MANAGER") && (
+                  <span className="px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-500/40 text-amber-300 text-[10px] font-bold inline-flex items-center gap-1">
+                    <ShieldCheck className="w-2.5 h-2.5" />
+                    {isBn ? "এডমিন" : "Admin"}
                   </span>
                 )}
 

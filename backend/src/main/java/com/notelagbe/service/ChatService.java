@@ -70,6 +70,30 @@ public class ChatService {
         this.systemSettingRepository = systemSettingRepository;
     }
 
+    @jakarta.annotation.PostConstruct
+    public void sanitizeHistoricalAdminMessages() {
+        try {
+            List<ChatMessage> staffMsgs = chatMessageRepository.findAll().stream()
+                    .filter(m -> m.getSenderRole() == Role.ROLE_ADMIN ||
+                                 m.getSenderRole() == Role.ROLE_SUPER_ADMIN ||
+                                 m.getSenderRole() == Role.ROLE_MANAGER)
+                    .filter(m -> !"NoteLagbe Admin".equals(m.getSenderName()) || m.getSenderEmail() != null || m.getSenderAvatarUrl() != null)
+                    .collect(Collectors.toList());
+
+            if (!staffMsgs.isEmpty()) {
+                for (ChatMessage m : staffMsgs) {
+                    m.setSenderName("NoteLagbe Admin");
+                    m.setSenderEmail(null);
+                    m.setSenderAvatarUrl(null);
+                }
+                chatMessageRepository.saveAll(staffMsgs);
+                log.info("Sanitized {} historical staff chat messages: masked name to NoteLagbe Admin and stripped emails & avatars", staffMsgs.size());
+            }
+        } catch (Exception e) {
+            log.warn("Failed to sanitize historical staff chat messages: {}", e.getMessage());
+        }
+    }
+
     // High-performance thread-safe memory cache to eliminate database load on repeated polls
     private final Object cacheLock = new Object();
     private volatile List<ChatMessage> cachedMessages = null;
@@ -159,9 +183,16 @@ public class ChatService {
 
         ChatMessage msg = new ChatMessage();
         msg.setSender(sender);
-        msg.setSenderName(sender.getName());
-        msg.setSenderEmail(sender.getEmail());
-        msg.setSenderAvatarUrl(sender.getAvatarUrl());
+        if (isStaff) {
+            // Mask personal admin details completely for system security and staff privacy
+            msg.setSenderName("NoteLagbe Admin");
+            msg.setSenderEmail(null);
+            msg.setSenderAvatarUrl(null);
+        } else {
+            msg.setSenderName(sender.getName());
+            msg.setSenderEmail(sender.getEmail());
+            msg.setSenderAvatarUrl(sender.getAvatarUrl());
+        }
         msg.setSenderRole(sender.getRole() != null ? sender.getRole() : Role.ROLE_STUDENT);
         msg.setMessageType("TEXT");
         msg.setText(cleanText);
@@ -170,7 +201,10 @@ public class ChatService {
         if (req.getReplyToId() != null) {
             chatMessageRepository.findById(req.getReplyToId()).ifPresent(parentMsg -> {
                 msg.setReplyToId(parentMsg.getId());
-                msg.setReplyToSender(parentMsg.getSenderName() != null ? parentMsg.getSenderName() : "Community Member");
+                boolean parentIsStaff = parentMsg.getSenderRole() == Role.ROLE_ADMIN ||
+                                        parentMsg.getSenderRole() == Role.ROLE_SUPER_ADMIN ||
+                                        parentMsg.getSenderRole() == Role.ROLE_MANAGER;
+                msg.setReplyToSender(parentIsStaff ? "NoteLagbe Admin" : (parentMsg.getSenderName() != null ? parentMsg.getSenderName() : "Community Member"));
                 String snippet = parentMsg.getText();
                 if (snippet == null || snippet.isBlank()) {
                     snippet = "VOICE".equalsIgnoreCase(parentMsg.getMessageType()) ? "Voice Message" : "Shared Media";
@@ -218,11 +252,21 @@ public class ChatService {
             voiceUrl = "/uploads/voice/" + fileName;
         }
 
+        boolean isStaff = sender.getRole() == Role.ROLE_ADMIN ||
+                          sender.getRole() == Role.ROLE_SUPER_ADMIN ||
+                          sender.getRole() == Role.ROLE_MANAGER;
+
         ChatMessage msg = new ChatMessage();
         msg.setSender(sender);
-        msg.setSenderName(sender.getName());
-        msg.setSenderEmail(sender.getEmail());
-        msg.setSenderAvatarUrl(sender.getAvatarUrl());
+        if (isStaff) {
+            msg.setSenderName("NoteLagbe Admin");
+            msg.setSenderEmail(null);
+            msg.setSenderAvatarUrl(null);
+        } else {
+            msg.setSenderName(sender.getName());
+            msg.setSenderEmail(sender.getEmail());
+            msg.setSenderAvatarUrl(sender.getAvatarUrl());
+        }
         msg.setSenderRole(sender.getRole() != null ? sender.getRole() : Role.ROLE_STUDENT);
         msg.setMessageType("VOICE");
         msg.setVoiceUrl(voiceUrl);
@@ -231,7 +275,14 @@ public class ChatService {
 
         if (replyToId != null) {
             msg.setReplyToId(replyToId);
-            msg.setReplyToSender(replyToSender != null ? inputSanitizationService.sanitizePlainText(replyToSender) : null);
+            String rSender = replyToSender != null ? inputSanitizationService.sanitizePlainText(replyToSender) : null;
+            if (rSender != null) {
+                String lower = rSender.toLowerCase();
+                if (lower.contains("admin") || lower.contains("fazle") || lower.contains("rabbi")) {
+                    rSender = "NoteLagbe Admin";
+                }
+            }
+            msg.setReplyToSender(rSender);
             msg.setReplyToText(replyToText != null ? inputSanitizationService.sanitizePlainText(replyToText) : null);
         }
 
@@ -289,9 +340,15 @@ public class ChatService {
 
         ChatMessage msg = new ChatMessage();
         msg.setSender(sender);
-        msg.setSenderName(sender.getName());
-        msg.setSenderEmail(sender.getEmail());
-        msg.setSenderAvatarUrl(sender.getAvatarUrl());
+        if (isStaff) {
+            msg.setSenderName("NoteLagbe Admin");
+            msg.setSenderEmail(null);
+            msg.setSenderAvatarUrl(null);
+        } else {
+            msg.setSenderName(sender.getName());
+            msg.setSenderEmail(sender.getEmail());
+            msg.setSenderAvatarUrl(sender.getAvatarUrl());
+        }
         msg.setSenderRole(sender.getRole() != null ? sender.getRole() : Role.ROLE_STUDENT);
         msg.setMessageType("IMAGE");
         msg.setImageUrl(imageUrl);
@@ -301,7 +358,14 @@ public class ChatService {
 
         if (replyToId != null) {
             msg.setReplyToId(replyToId);
-            msg.setReplyToSender(replyToSender != null ? inputSanitizationService.sanitizePlainText(replyToSender) : null);
+            String rSender = replyToSender != null ? inputSanitizationService.sanitizePlainText(replyToSender) : null;
+            if (rSender != null) {
+                String lower = rSender.toLowerCase();
+                if (lower.contains("admin") || lower.contains("fazle") || lower.contains("rabbi")) {
+                    rSender = "NoteLagbe Admin";
+                }
+            }
+            msg.setReplyToSender(rSender);
             msg.setReplyToText(replyToText != null ? inputSanitizationService.sanitizePlainText(replyToText) : null);
         }
 

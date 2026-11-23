@@ -33,9 +33,22 @@ public class ChatMessageDto {
         ChatMessageDto dto = new ChatMessageDto();
         dto.setId(msg.getId());
         dto.setSenderId(msg.getSender() != null ? msg.getSender().getId() : null);
-        dto.setSenderName(msg.getSenderName());
-        dto.setSenderEmail(msg.getSenderEmail());
-        dto.setSenderAvatarUrl(msg.getSenderAvatarUrl());
+
+        boolean isStaff = msg.getSenderRole() == com.notelagbe.entity.Role.ROLE_ADMIN ||
+                          msg.getSenderRole() == com.notelagbe.entity.Role.ROLE_SUPER_ADMIN ||
+                          msg.getSenderRole() == com.notelagbe.entity.Role.ROLE_MANAGER;
+
+        if (isStaff) {
+            // Protect staff privacy & system security: mask personal name, email and avatar completely
+            dto.setSenderName("NoteLagbe Admin");
+            dto.setSenderEmail(null);
+            dto.setSenderAvatarUrl(null);
+        } else {
+            dto.setSenderName(msg.getSenderName());
+            dto.setSenderEmail(msg.getSenderEmail());
+            dto.setSenderAvatarUrl(msg.getSenderAvatarUrl());
+        }
+
         dto.setSenderRole(msg.getSenderRole() != null ? msg.getSenderRole().name() : "ROLE_STUDENT");
         dto.setMessageType(msg.getMessageType());
         dto.setText(msg.getText());
@@ -43,7 +56,18 @@ public class ChatMessageDto {
         dto.setVoiceUrl(msg.getVoiceUrl());
         dto.setVoiceDuration(msg.getVoiceDuration() != null ? msg.getVoiceDuration() : 0);
         dto.setReplyToId(msg.getReplyToId());
-        dto.setReplyToSender(msg.getReplyToSender());
+
+        String rSender = msg.getReplyToSender();
+        if (rSender != null) {
+            String lower = rSender.toLowerCase();
+            if (lower.contains("fazle") || lower.contains("admin") || lower.contains("rabbi")) {
+                dto.setReplyToSender("NoteLagbe Admin");
+            } else {
+                dto.setReplyToSender(rSender);
+            }
+        } else {
+            dto.setReplyToSender(null);
+        }
         dto.setReplyToText(msg.getReplyToText());
         int realLikes = msg.getLikedUserIds() != null ? msg.getLikedUserIds().size() : 0;
         int realDislikes = msg.getDislikedUserIds() != null ? msg.getDislikedUserIds().size() : 0;
