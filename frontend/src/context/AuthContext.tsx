@@ -441,18 +441,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const isBn = getActiveLanguage() === "bn";
       toast.success(isBn ? `স্বাগতম, ${res.name}!` : `Welcome back, ${res.name}!`);
 
-      // Strict Role-Based Redirection
+      // Blazing Fast Instant SPA Redirection (Zero Full-Page Reloads)
       const isStaff = res.role === "ROLE_ADMIN" || res.role === "ROLE_SUPER_ADMIN" || res.role === "ROLE_MANAGER";
       const targetPath = isStaff ? "/admin" : "/dashboard";
-      if (typeof window !== "undefined") {
-        if (window.location.pathname.startsWith(targetPath)) {
-          window.location.replace(targetPath);
-        } else {
-          window.location.assign(targetPath);
-        }
-      } else {
-        router.push(targetPath);
-      }
+      router.replace(targetPath);
     } catch (err: any) {
       if (err?.code === "ACCOUNT_BLOCKED" || err?.blocked) {
         setBlockedNotice({
@@ -476,18 +468,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const isBn = getActiveLanguage() === "bn";
       toast.success(isBn ? `গুগল দিয়ে সফলভাবে সাইন ইন হয়েছে, ${res.name}!` : `Signed in with Google, welcome ${res.name}!`);
 
-      // Strict Role-Based Redirection
+      // Blazing Fast Instant SPA Redirection (Zero Full-Page Reloads)
       const isStaff = res.role === "ROLE_ADMIN" || res.role === "ROLE_SUPER_ADMIN" || res.role === "ROLE_MANAGER";
       const targetPath = isStaff ? "/admin" : "/dashboard";
-      if (typeof window !== "undefined") {
-        if (window.location.pathname.startsWith(targetPath)) {
-          window.location.replace(targetPath);
-        } else {
-          window.location.assign(targetPath);
-        }
-      } else {
-        router.push(targetPath);
-      }
+      router.replace(targetPath);
     } catch (err: any) {
       if (err?.code === "ACCOUNT_BLOCKED" || err?.blocked) {
         setBlockedNotice({
@@ -509,15 +493,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const isBn = getActiveLanguage() === "bn";
     toast.success(isBn ? "স্টুডেন্ট অ্যাকাউন্ট সফলভাবে তৈরি হয়েছে! NoteLagbe-তে স্বাগতম।" : "Student account created successfully! Welcome to NoteLagbe.");
     const targetPath = "/dashboard";
-    if (typeof window !== "undefined") {
-      if (window.location.pathname.startsWith(targetPath)) {
-        window.location.replace(targetPath);
-      } else {
-        window.location.assign(targetPath);
-      }
-    } else {
-      router.push(targetPath);
-    }
+    router.replace(targetPath);
   }, [applySessionFromAuthResponse, router]);
 
   const logout = useCallback((showToast: boolean = true) => {

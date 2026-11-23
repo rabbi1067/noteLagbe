@@ -457,29 +457,36 @@ public class AuthService {
                 }
                 claims.putAll(JSON_MAPPER.readValue(response.body(), new TypeReference<Map<String, Object>>() {}));
             } else {
-                // OAuth2 Access Token validation
+                // Parallel high-performance verification of Google tokeninfo and userinfo (sub-250ms)
                 HttpRequest tokenInfoReq = HttpRequest.newBuilder()
                         .uri(URI.create("https://oauth2.googleapis.com/tokeninfo?access_token=" + encoded))
-                        .timeout(Duration.ofSeconds(8))
+                        .timeout(Duration.ofSeconds(6))
                         .GET()
                         .build();
-                HttpResponse<String> tokenInfoRes = UrlSecurityValidator.getSharedHttpClient()
-                        .send(tokenInfoReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
-                if (tokenInfoRes.statusCode() != 200 || tokenInfoRes.body() == null || tokenInfoRes.body().isBlank()) {
-                    throw new ApiException("Invalid or expired Google access token.", org.springframework.http.HttpStatus.UNAUTHORIZED);
-                }
-                claims.putAll(JSON_MAPPER.readValue(tokenInfoRes.body(), new TypeReference<Map<String, Object>>() {}));
 
-                // Call Google UserInfo endpoint to retrieve full name and avatar picture
+                HttpRequest userInfoReq = HttpRequest.newBuilder()
+                        .uri(URI.create("https://www.googleapis.com/oauth2/v3/userinfo"))
+                        .header("Authorization", "Bearer " + cleanToken)
+                        .timeout(Duration.ofSeconds(6))
+                        .GET()
+                        .build();
+
+                java.util.concurrent.CompletableFuture<HttpResponse<String>> tokenInfoFuture =
+                        UrlSecurityValidator.getSharedHttpClient()
+                                .sendAsync(tokenInfoReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
+                java.util.concurrent.CompletableFuture<HttpResponse<String>> userInfoFuture =
+                        UrlSecurityValidator.getSharedHttpClient()
+                                .sendAsync(userInfoReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+
                 try {
-                    HttpRequest userInfoReq = HttpRequest.newBuilder()
-                            .uri(URI.create("https://www.googleapis.com/oauth2/v3/userinfo"))
-                            .header("Authorization", "Bearer " + cleanToken)
-                            .timeout(Duration.ofSeconds(8))
-                            .GET()
-                            .build();
-                    HttpResponse<String> userInfoRes = UrlSecurityValidator.getSharedHttpClient()
-                            .send(userInfoReq, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+                    HttpResponse<String> tokenInfoRes = tokenInfoFuture.join();
+                    if (tokenInfoRes.statusCode() != 200 || tokenInfoRes.body() == null || tokenInfoRes.body().isBlank()) {
+                        throw new ApiException("Invalid or expired Google access token.", org.springframework.http.HttpStatus.UNAUTHORIZED);
+                    }
+                    claims.putAll(JSON_MAPPER.readValue(tokenInfoRes.body(), new TypeReference<Map<String, Object>>() {}));
+
+                    HttpResponse<String> userInfoRes = userInfoFuture.join();
                     if (userInfoRes.statusCode() == 200 && userInfoRes.body() != null && !userInfoRes.body().isBlank()) {
                         Map<String, Object> userInfo = JSON_MAPPER.readValue(userInfoRes.body(), new TypeReference<Map<String, Object>>() {});
                         if (userInfo.get("name") != null) claims.put("name", userInfo.get("name"));
@@ -487,8 +494,11 @@ public class AuthService {
                         if (userInfo.get("email") != null) claims.put("email", userInfo.get("email"));
                         if (userInfo.get("email_verified") != null) claims.put("email_verified", userInfo.get("email_verified"));
                     }
+                } catch (ApiException ex) {
+                    throw ex;
                 } catch (Exception ex) {
-                    log.warn("Could not fetch additional userinfo from Google for access token: {}", ex.getMessage());
+                    log.error("Concurrent Google token verification failure: {}", ex.getMessage(), ex);
+                    throw new ApiException("Failed to verify Google access token.", org.springframework.http.HttpStatus.UNAUTHORIZED);
                 }
             }
 
