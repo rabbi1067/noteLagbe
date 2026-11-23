@@ -6,8 +6,8 @@ import com.notelagbe.entity.User;
 import com.notelagbe.exception.ApiException;
 import com.notelagbe.repository.CourseRepository;
 import com.notelagbe.repository.TeacherRepository;
+import com.notelagbe.repository.UserRepository;
 import com.notelagbe.service.CreditWalletService;
-import com.notelagbe.service.UserService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -21,13 +21,13 @@ import java.util.Map;
 public class WalletController {
 
     private final CreditWalletService walletService;
-    private final UserService userService;
+    private final UserRepository userRepository;
     private final CourseRepository courseRepo;
     private final TeacherRepository teacherRepo;
 
-    public WalletController(CreditWalletService walletService, UserService userService, CourseRepository courseRepo, TeacherRepository teacherRepo) {
+    public WalletController(CreditWalletService walletService, UserRepository userRepository, CourseRepository courseRepo, TeacherRepository teacherRepo) {
         this.walletService = walletService;
-        this.userService = userService;
+        this.userRepository = userRepository;
         this.courseRepo = courseRepo;
         this.teacherRepo = teacherRepo;
     }
@@ -36,7 +36,7 @@ public class WalletController {
         if (userDetails == null) {
             throw new ApiException("Authentication required", HttpStatus.UNAUTHORIZED);
         }
-        return userService.findByEmail(userDetails.getUsername())
+        return userRepository.findByEmail(userDetails.getUsername())
                 .orElseThrow(() -> new ApiException("User not found", HttpStatus.UNAUTHORIZED));
     }
 
