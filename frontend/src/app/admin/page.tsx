@@ -771,6 +771,37 @@ export default function AdminDashboardPage() {
   }, [courses, teachers, customDepartments]);
 
   const [assigning, setAssigning] = useState(false);
+  const [refreshingMaterialsFast, setRefreshingMaterialsFast] = useState(false);
+
+  const handleFastRefreshMaterials = async () => {
+    if (refreshingMaterialsFast) return;
+    setRefreshingMaterialsFast(true);
+    try {
+      const [rData, cList, tList] = await Promise.all([
+        api.admin.getResources(),
+        api.courses.getAll(),
+        api.teachers.getAll(),
+      ]);
+      if (Array.isArray(rData)) {
+        setResources(rData);
+      }
+      if (Array.isArray(cList) && cList.length > 0) {
+        setCourses(sortCoursesNaturally(cList));
+      }
+      if (Array.isArray(tList) && tList.length > 0) {
+        setTeachers(tList);
+      }
+      toast.success(
+        language === "bn"
+          ? "ম্যাটেরিয়াল ও কোর্স ডিরেক্টরি সফলভাবে রিফ্রেশ হয়েছে"
+          : "Materials & courses refreshed successfully!"
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to refresh materials");
+    } finally {
+      setRefreshingMaterialsFast(false);
+    }
+  };
 
   // Modals & Forms
   const [showResourceModal, setShowResourceModal] = useState(false);
@@ -1788,44 +1819,83 @@ export default function AdminDashboardPage() {
         }
       });
 
-      const tier2Promises = Promise.all([
-        api.admin.getResources().catch(() => []).then((rData) => setResources(rData || [])),
-        (isSuperAdmin ? api.admin.getPayments().catch(() => []) : Promise.resolve([])).then((pData) =>
-          setPayments(pData || [])
-        ),
-        api.admin.getStaff().catch(() => []).then((staffData) => {
-          const visibleStaffList = Array.isArray(staffData)
-            ? isSuperAdmin
-              ? staffData
-              : staffData.filter((u: any) => u.role === "ROLE_STUDENT")
-            : [];
-          setStaffList(visibleStaffList);
-        }),
-        api.admin.getContributions().catch(() => []).then((cData) => setContributions(cData || [])),
-        api.admin.getWaivers().catch(() => []).then((wData) => setWaivers(wData || [])),
-        api.courses.getAll().catch(() => []).then((cList) => {
-          const sortedCourses = sortCoursesNaturally(cList || []);
-          setCourses(sortedCourses);
-          if (cList && cList.length > 0) {
-            setResCourseCode((prev) => prev || cList[0].code);
+      // Staged, bounded concurrency batches to protect Render free-tier container and HikariCP connection pool.
+      // Critical: Existing data is retained on transient network lag/reboots and never zeroed out.
+      await tier1Promises;
+
+      // Batch 1: High-Priority Academic & User Directory Data (bounded concurrency)
+      await Promise.all([
+        api.admin.getResources().then((rData) => {
+          if (Array.isArray(rData)) {
+            setResources(rData);
           }
+        }).catch((err) => {
+          console.warn('[Admin] Preserving cached resources after refresh error:', err);
         }),
-        api.teachers.getAll().catch(() => []).then((tList) => setTeachers(tList || [])),
-        api.admin.getReviews().catch(() => []).then((revData) => setAdminReviews(revData || [])),
-        api.chat.getMessages().catch(() => []).then((chatMsgs) => setChatMessages(chatMsgs || [])),
-        api.chat.getPinned().catch(() => null).then((pinnedChat) => setPinnedChatMessage(pinnedChat || null)),
-        api.chat.getActiveCount().catch(() => ({ activeCount: 0 })).then((chatActiveData) =>
-          setActiveChatUsersCount(chatActiveData?.activeCount ?? 0)
-        ),
-        api.admin.getChatRetention().catch(() => null).then((chatRetentionData) => {
+        api.courses.getAll().then((cList) => {
+          if (Array.isArray(cList) && cList.length > 0) {
+            const sortedCourses = sortCoursesNaturally(cList);
+            setCourses(sortedCourses);
+            setResCourseCode((prev) => prev || sortedCourses[0]?.code);
+          }
+        }).catch((err) => {
+          console.warn('[Admin] Preserving cached courses after refresh error:', err);
+        }),
+        api.teachers.getAll().then((tList) => {
+          if (Array.isArray(tList) && tList.length > 0) {
+            setTeachers(tList);
+          }
+        }).catch((err) => {
+          console.warn('[Admin] Preserving cached teachers after refresh error:', err);
+        }),
+        api.admin.getStaff().then((staffData) => {
+          if (Array.isArray(staffData)) {
+            const visibleStaffList = isSuperAdmin
+              ? staffData
+              : staffData.filter((u: any) => u.role === 'ROLE_STUDENT');
+            setStaffList(visibleStaffList);
+          }
+        }).catch((err) => {
+          console.warn('[Admin] Preserving cached staff after refresh error:', err);
+        }),
+      ]);
+
+      // Batch 2: Moderation & Verification Queues
+      await Promise.all([
+        (isSuperAdmin ? api.admin.getPayments().catch(() => null) : Promise.resolve([])).then((pData) => {
+          if (Array.isArray(pData)) setPayments(pData);
+        }),
+        api.admin.getContributions().then((cData) => {
+          if (Array.isArray(cData)) setContributions(cData);
+        }).catch(() => {}),
+        api.admin.getWaivers().then((wData) => {
+          if (Array.isArray(wData)) setWaivers(wData);
+        }).catch(() => {}),
+        api.admin.getReviews().then((revData) => {
+          if (Array.isArray(revData)) setAdminReviews(revData);
+        }).catch(() => {}),
+      ]);
+
+      // Batch 3: Background Telemetry, Chat & System State
+      await Promise.all([
+        api.chat.getMessages().then((chatMsgs) => {
+          if (Array.isArray(chatMsgs)) setChatMessages(chatMsgs);
+        }).catch(() => {}),
+        api.chat.getPinned().then((pinnedChat) => {
+          if (pinnedChat !== undefined) setPinnedChatMessage(pinnedChat);
+        }).catch(() => {}),
+        api.chat.getActiveCount().then((chatActiveData) => {
+          setActiveChatUsersCount(chatActiveData?.activeCount ?? 0);
+        }).catch(() => {}),
+        api.admin.getChatRetention().then((chatRetentionData) => {
           if (chatRetentionData) {
             setChatRetention(chatRetentionData);
             setSelectedChatRetentionDays(chatRetentionData.retentionDays ?? 30);
           }
-        }),
+        }).catch(() => {}),
         isSuperAdmin
           ? api.admin.getSubscriptions(true).then((subs) => {
-              setActiveSubscribers(subs || []);
+              if (Array.isArray(subs)) setActiveSubscribers(subs);
             }).catch(() => {})
           : Promise.resolve(),
         isSuperAdmin
@@ -1837,11 +1907,6 @@ export default function AdminDashboardPage() {
           if (logData) setActivityLogsData(logData);
         }).catch(() => {}),
       ]);
-
-      await Promise.all([tier1Promises, tier2Promises]);
-      if (!isInitial) {
-        notifyDataChanged("all", "admin_broadcast");
-      }
     } catch (err: any) {
       toast.error(err.message || "Failed to load admin data");
     } finally {
@@ -6912,6 +6977,18 @@ export default function AdminDashboardPage() {
 
                   {/* Right Side: Action Buttons (Upload Material, Course Video & Add Department) */}
                   <div className="flex items-center gap-2 shrink-0">
+                    {/* FAST REFRESH ACTION: 1-Click scoped refresh for Materials & Courses */}
+                    <button
+                      type="button"
+                      onClick={handleFastRefreshMaterials}
+                      disabled={refreshingMaterialsFast}
+                      className="px-3.5 py-2.5 rounded-2xl font-bold text-xs bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 shadow-sm flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                      title={language === "bn" ? "ম্যাটেরিয়াল ও কোর্স রিফ্রেশ করুন" : "Refresh Materials & Courses"}
+                    >
+                      <RefreshCw className={`w-3.5 h-3.5 text-blue-500 ${refreshingMaterialsFast ? "animate-spin" : ""}`} />
+                      <span className="hidden sm:inline">{language === "bn" ? "রিফ্রেশ" : "Refresh"}</span>
+                    </button>
+
                     {/* PRIMARY ACTION: Upload Material */}
                     <button
                       type="button"

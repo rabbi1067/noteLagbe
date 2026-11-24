@@ -313,15 +313,9 @@ public class ResourceService {
     }
 
     public List<Resource> getAllResourcesForAdmin() {
-        List<Resource> list = resourceRepository.findByStatusOrderByCreatedAtDesc(ResourceStatus.APPROVED);
-        if (r2Service.isConfigured()) {
-            for (Resource r : list) {
-                if (r.getFileUrl() != null && (r.getFileUrl().contains(".r2.") || r.getFileUrl().contains("r2_"))) {
-                    r.setFileUrl(r2Service.getPresignedDownloadUrl(r.getFileUrl(), 1));
-                }
-            }
-        }
-        return list;
+        // High-performance direct read using @EntityGraph; avoid presigning hundreds of URLs in a blocking loop.
+        // Document viewing/streaming uses /api/admin/resources/{id}/stream which presigns on-demand in real-time.
+        return resourceRepository.findByStatusOrderByCreatedAtDesc(ResourceStatus.APPROVED);
     }
 
     @PostConstruct

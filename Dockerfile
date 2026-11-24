@@ -32,5 +32,6 @@ EXPOSE 10000
 
 # Safe startup for Render free tier (512MB limit):
 # 1. Unset any conflicting host/dashboard JAVA_TOOL_OPTIONS (e.g. -XX:+UseG1GC) to avoid "Multiple garbage collectors selected" JVM crashes.
-# 2. Enforce Serial GC and explicit memory boundaries (Max Heap: 240m, Metaspace: 110m, CodeCache: 40m) -> Total max RSS ~420m (safe from 512MB OOM killer).
-ENTRYPOINT ["/bin/sh", "-c", "unset JAVA_TOOL_OPTIONS && exec java -XX:+UseContainerSupport -XX:+UseSerialGC -Xmx240m -Xms96m -XX:MaxMetaspaceSize=110m -XX:ReservedCodeCacheSize=40m -Xss256k -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom -jar app.jar"]
+# 2. Enforce Serial GC and explicit memory boundaries (Max Heap: 280m, Metaspace: 100m, CodeCache: 35m) -> Total max RSS ~440m (safe from 512MB OOM killer).
+# 3. Exclude -XX:+ExitOnOutOfMemoryError so temporary heap spikes trigger GC instead of killing the entire container and causing 5-6 min cold reboot downtime.
+ENTRYPOINT ["/bin/sh", "-c", "unset JAVA_TOOL_OPTIONS && exec java -XX:+UseContainerSupport -XX:+UseSerialGC -Xmx280m -Xms128m -XX:MaxMetaspaceSize=100m -XX:ReservedCodeCacheSize=35m -Xss256k -Djava.security.egd=file:/dev/./urandom -jar app.jar"]

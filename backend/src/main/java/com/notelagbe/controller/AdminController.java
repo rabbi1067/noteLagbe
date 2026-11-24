@@ -188,7 +188,7 @@ public class AdminController {
         return ResponseEntity.ok(activityLogService.getRetentionStatus());
     }
 
-    @PutMapping("/activity-logs/retention")
+    @RequestMapping(value = "/activity-logs/retention", method = {RequestMethod.PUT, RequestMethod.POST})
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     public ResponseEntity<Map<String, Object>> updateActivityLogRetention(
             @RequestBody Map<String, Object> body,
