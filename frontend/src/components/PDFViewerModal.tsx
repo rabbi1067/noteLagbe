@@ -30,6 +30,9 @@ import {
   RefreshCw,
   Eye,
   GripVertical,
+  Coins,
+  CheckCircle2,
+  GraduationCap,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { formatSemesterDisplay } from "@/lib/academicSemester";
@@ -260,8 +263,9 @@ export default function PDFViewerModal({
   isAdminMode = false,
   onFileUpdated,
 }: PDFViewerModalProps) {
-  const { user, isAuthenticated, setShowAuthModal } = useAuth();
+  const { user, isAuthenticated, setShowAuthModal, refreshProfile } = useAuth();
   const [unlocking, setUnlocking] = useState(false);
+  const [unlockingCredits, setUnlockingCredits] = useState(false);
   const [zoom, setZoom] = useState(100);
   const [rotation, setRotation] = useState(0); // 0, 90, 180, 270 degrees (for images/embeds)
   const [viewWidthMode, setViewWidthMode] = useState<"narrow" | "wide">("wide");
@@ -1118,11 +1122,44 @@ export default function PDFViewerModal({
       await api.courses.unlock(courseCode);
       confetti({ particleCount: 80, spread: 60, origin: { y: 0.6 } });
       toast.success(`${courseCode} materials successfully unlocked!`);
+      if (refreshProfile) await refreshProfile();
       onUnlockedSuccess();
     } catch (err: any) {
       toast.error(err.message || "Failed to unlock course");
     } finally {
       setUnlocking(false);
+    }
+  };
+
+  const handleCreditUnlockTeacher = async () => {
+    if (!isAuthenticated) {
+      setShowAuthModal(true);
+      return;
+    }
+    const teacherId = resource?.teacher?.id;
+    if (!teacherId) {
+      toast.error("Faculty information not found for this resource");
+      return;
+    }
+    if ((user?.creditBalance || 0) < 10) {
+      toast.error("Insufficient credits. 10 credits required to unlock this faculty's materials.");
+      return;
+    }
+
+    setUnlockingCredits(true);
+    try {
+      await api.wallet.unlockCourse(courseCode, teacherId);
+      confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
+      const teacherName = resource?.teacher?.name || resource?.teacher?.initial || "Teacher";
+      toast.success(`${teacherName}'s materials unlocked for 6 Months!`);
+      if (refreshProfile) {
+        await refreshProfile();
+      }
+      onUnlockedSuccess();
+    } catch (err: any) {
+      toast.error(err.message || "Failed to unlock faculty materials with credits");
+    } finally {
+      setUnlockingCredits(false);
     }
   };
 
@@ -1844,38 +1881,126 @@ export default function PDFViewerModal({
             </div>
           ) : (
             /* Locked Preview Overlay */
-            <div className="w-full h-full flex flex-col items-center justify-center p-6 text-center relative">
-              <div className="absolute inset-0 bg-gradient-to-b from-transparent to-white/90 dark:to-slate-900/95 z-0" />
+            <div className="w-full h-full flex flex-col items-center justify-center p-4 sm:p-6 text-center relative overflow-y-auto">
+              <div className="absolute inset-0 bg-gradient-to-b from-transparent via-slate-900/60 to-slate-950/95 z-0 pointer-events-none" />
 
-              <div className="relative z-10 max-w-md p-8 rounded-3xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-800 shadow-xl backdrop-blur-md">
-                <div className="w-14 h-14 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 flex items-center justify-center mx-auto mb-4 border border-amber-200 dark:border-amber-800">
+              <div className="relative z-10 max-w-lg w-full p-6 sm:p-8 rounded-3xl bg-white/95 dark:bg-[#0d1527]/95 border border-slate-200 dark:border-slate-800 shadow-2xl backdrop-blur-xl animate-in zoom-in-95 duration-200">
+                {/* Glowing Lock Icon */}
+                <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-amber-500/20 via-amber-400/25 to-yellow-500/15 border border-amber-500/40 text-amber-500 dark:text-amber-400 flex items-center justify-center mx-auto mb-3 shadow-lg shadow-amber-500/20">
                   <Lock className="w-7 h-7" />
                 </div>
-                <h4 className="text-lg font-extrabold text-slate-900 dark:text-slate-100 mb-2">
-                  Material Protected
-                </h4>
-                <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mb-6">
-                  This lecture note / question paper requires an active plan or unlocked quota for {courseCode}.
-                </p>
 
+                <div className="space-y-1 mb-4">
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-mono font-bold uppercase tracking-wider px-2.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                    <Sparkles className="w-3 h-3 text-amber-500" />
+                    <span>Protected Academic Material</span>
+                  </span>
+                  <h4 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white leading-tight">
+                    {resource?.title || "Academic Resource Protected"}
+                  </h4>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Course: <strong className="text-slate-700 dark:text-slate-200">{courseCode}</strong>
+                  </p>
+                </div>
+
+                {/* Faculty Association Card */}
+                {resource?.teacher ? (
+                  <div className="p-3 sm:p-3.5 rounded-2xl bg-slate-100 dark:bg-slate-950/70 border border-amber-500/25 mb-5 text-left flex items-center gap-3">
+                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-amber-400 to-amber-600 text-slate-950 font-black text-xs flex items-center justify-center shrink-0 shadow-md shadow-amber-500/20">
+                      {resource.teacher.initial || resource.teacher.name.slice(0, 2).toUpperCase()}
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                        {resource.teacher.name} {resource.teacher.initial ? `[${resource.teacher.initial}]` : ""}
+                      </p>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                        {resource.teacher.designation || "Assigned Faculty"}
+                      </p>
+                    </div>
+                    <span className="text-[10px] font-mono font-black px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 shrink-0">
+                      🪙 10 Credits
+                    </span>
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed mb-5">
+                    This lecture note / question paper requires an active plan or unlocked quota for {courseCode}.
+                  </p>
+                )}
+
+                {/* Unlock Action Flow */}
                 <div className="space-y-3">
+                  {/* Faculty-Scoped 10-Credit Unlock Button */}
+                  {resource?.teacher && (
+                    <div className="space-y-2">
+                      {(user?.creditBalance || 0) >= 10 ? (
+                        <button
+                          type="button"
+                          onClick={handleCreditUnlockTeacher}
+                          disabled={unlockingCredits}
+                          className="w-full py-3 px-4 rounded-2xl text-xs font-black text-slate-950 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-700 shadow-lg shadow-amber-500/25 transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer active:scale-98 disabled:opacity-50"
+                        >
+                          <div className="flex items-center gap-2">
+                            <Coins className="w-4 h-4 text-slate-950" />
+                            <span>
+                              {unlockingCredits
+                                ? "Unlocking with Credits..."
+                                : `Unlock ${resource.teacher.initial || resource.teacher.name}'s Archive (10 Credits)`}
+                            </span>
+                          </div>
+                          <span className="text-[10px] font-medium opacity-90">
+                            Unlocks all CTs, mid, final & notes by this faculty for 6 Months (Balance: {user?.creditBalance || 0})
+                          </span>
+                        </button>
+                      ) : (
+                        <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-left text-xs">
+                          <div className="flex items-center justify-between font-bold text-amber-600 dark:text-amber-400 mb-1">
+                            <span className="flex items-center gap-1.5">
+                              <Coins className="w-4 h-4" />
+                              10 Credits to Unlock {resource.teacher.initial || "Faculty"}
+                            </span>
+                            <span className="font-mono text-[11px] bg-amber-500/20 px-2 py-0.5 rounded-md">
+                              Balance: {user?.creditBalance || 0}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug mb-2">
+                            You need {10 - (user?.creditBalance || 0)} more credits to unlock all materials by {resource.teacher.name}.
+                          </p>
+                          <a
+                            href="/contribute"
+                            className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:text-amber-500 underline"
+                          >
+                            Upload lecture notes to earn +2 credits per note →
+                          </a>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Divider */}
+                  <div className="relative py-1 flex items-center justify-center">
+                    <div className="absolute inset-0 flex items-center">
+                      <div className="w-full border-t border-slate-200 dark:border-slate-800" />
+                    </div>
+                    <span className="relative px-3 bg-white dark:bg-[#0d1527] text-[10px] uppercase font-bold text-slate-400 dark:text-slate-500 tracking-wider">
+                      {resource?.teacher ? "OR UNLOCK FULL COURSE" : "COURSE ACCESS"}
+                    </span>
+                  </div>
+
+                  {/* Quota Button */}
                   <button
+                    type="button"
                     onClick={handleUnlockClick}
                     disabled={unlocking}
-                    className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-md shadow-blue-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                    className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-md shadow-blue-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98 disabled:opacity-50"
                   >
                     <Sparkles className="w-4 h-4" />
-                    <span>{unlocking ? "Unlocking..." : "Unlock Course Using Quota"}</span>
+                    <span>{unlocking ? "Unlocking..." : "Unlock Full Course (All Faculty) with Quota"}</span>
                   </button>
 
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400">
+                  <div className="text-[11px] text-slate-500 dark:text-slate-400 pt-1">
                     No active quota?{" "}
                     <a href="/pricing" className="text-blue-600 dark:text-blue-400 font-bold underline">
-                      Get a 6-Course Plan for ৳99
-                    </a>{" "}
-                    or{" "}
-                    <a href="/contribute" className="text-emerald-600 dark:text-emerald-400 font-bold underline">
-                      Upload Notes to Earn +2 Free
+                      Get 6-Course Semester Plan for ৳99
                     </a>
                   </div>
                 </div>

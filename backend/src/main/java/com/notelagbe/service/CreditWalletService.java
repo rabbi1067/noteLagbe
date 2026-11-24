@@ -6,6 +6,7 @@ import com.notelagbe.repository.CreditTransactionRepository;
 import com.notelagbe.repository.UnlockedCourseRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
@@ -101,6 +102,7 @@ public class CreditWalletService {
     }
 
     @Transactional
+    @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources"}, allEntries = true)
     public Map<String, Object> unlockCourseWithCredits(User user, Course course, Teacher teacher) {
         if (user == null) {
             throw new ApiException("User not authenticated", HttpStatus.UNAUTHORIZED);
@@ -194,7 +196,14 @@ public class CreditWalletService {
             result.put("courseCode", course.getCode());
             result.put("expiresAt", rewardExpiresAt);
             result.put("remainingBalance", remainingBalance);
-            result.put("message", "Course successfully unlocked for 6 months!");
+            if (teacher != null) {
+                result.put("teacherId", teacher.getId());
+                result.put("teacherName", teacher.getName());
+                result.put("teacherInitial", teacher.getInitial());
+                result.put("message", "All materials by " + (teacher.getInitial() != null ? teacher.getInitial() : teacher.getName()) + " unlocked for 6 months!");
+            } else {
+                result.put("message", "Course successfully unlocked for 6 months!");
+            }
             return result;
         }
     }

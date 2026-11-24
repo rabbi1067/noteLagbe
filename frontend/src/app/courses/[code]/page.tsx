@@ -371,8 +371,9 @@ export default function CourseDetailPage() {
 
   const [unlockingCredits, setUnlockingCredits] = useState(false);
   const [showCreditUnlockModal, setShowCreditUnlockModal] = useState(false);
+  const [selectedCreditTeacherId, setSelectedCreditTeacherId] = useState<number | null>(null);
 
-  const handleUnlockWithCredits = () => {
+  const handleUnlockWithCredits = (targetTeacherId?: number | null) => {
     if (!isAuthenticated) {
       setShowAuthModal(true);
       return;
@@ -385,19 +386,41 @@ export default function CourseDetailPage() {
       );
       return;
     }
+    if (typeof targetTeacherId === "number") {
+      setSelectedCreditTeacherId(targetTeacherId);
+    } else if (selectedFacultyId !== "ALL") {
+      setSelectedCreditTeacherId(selectedFacultyId);
+    } else {
+      setSelectedCreditTeacherId(null);
+    }
     setShowCreditUnlockModal(true);
   };
 
-  const executeUnlockWithCredits = async () => {
+  const executeUnlockWithCredits = async (teacherIdToUnlock?: number | null) => {
+    const finalTeacherId =
+      typeof teacherIdToUnlock === "number"
+        ? teacherIdToUnlock
+        : selectedCreditTeacherId || (selectedFacultyId !== "ALL" ? selectedFacultyId : null);
+
     setUnlockingCredits(true);
     try {
-      await api.wallet.unlockCourse(code);
+      await api.wallet.unlockCourse(code, finalTeacherId);
       setShowCreditUnlockModal(false);
       confetti({ particleCount: 120, spread: 80, origin: { y: 0.5 } });
+
+      const targetTeacherObj = finalTeacherId
+        ? courseFacultyList.find((t: any) => t.id === finalTeacherId)
+        : null;
+      const tLabel = targetTeacherObj ? `${targetTeacherObj.name} [${targetTeacherObj.initial || ""}]` : "";
+
       toast.success(
         language === "bn"
-          ? `অভিনন্দন! ${code} কোর্সটি সফলভাবে ৬ মাসের জন্য আনলক হয়েছে!`
-          : `Congratulations! ${code} unlocked successfully for 6 months!`
+          ? (tLabel
+              ? `অভিনন্দন! ${tLabel} শিক্ষকের সকল মেটেরিয়াল ৬ মাসের জন্য আনলক হয়েছে!`
+              : `অভিনন্দন! ${code} কোর্সটি সফলভাবে ৬ মাসের জন্য আনলক হয়েছে!`)
+          : (tLabel
+              ? `Congratulations! ${tLabel}'s materials unlocked for 6 months!`
+              : `Congratulations! ${code} unlocked successfully for 6 months!`)
       );
       await refreshProfile();
       await loadCourseData();
@@ -1126,27 +1149,84 @@ function sortMaterialsBySemesterDesc(materials: any[]): any[] {
                     </div>
                   </div>
                 )}
-                {/* 🪙 Unlock Course with 10 Wallet Credits (6 Months Full Access) */}
-                {(user?.creditBalance || 0) >= 10 && (
-                  <button
-                    onClick={handleUnlockWithCredits}
-                    disabled={unlockingCredits}
-                    className="w-full py-3 px-5 rounded-2xl text-xs font-bold text-slate-950 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-700 shadow-md shadow-amber-500/25 transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2">
-                      <Coins className="w-4 h-4" />
-                      <span>
-                        {unlockingCredits
-                          ? (language === "bn" ? "ক্রেডিটে আনলক হচ্ছে..." : "Unlocking with Credits...")
-                          : (language === "bn"
-                              ? `🪙 ১০ ক্রেডিটে কোর্স আনলক করুন (ব্যালেন্স: ${user?.creditBalance})`
-                              : `🪙 Unlock Course with 10 Credits (Balance: ${user?.creditBalance})`)}
+                {/* 🪙 Faculty-Scoped 10 Wallet Credits Unlock (6 Months Full Access) */}
+                {selectedFacultyId !== "ALL" && selectedFacultyObj ? (
+                  // A specific faculty tab is currently selected
+                  (hasUnlockedForTeacher(code, selectedFacultyObj.id) ||
+                    course?.unlockedTeacherIds?.some((id: number) => Number(id) === Number(selectedFacultyObj.id))) ? (
+                    <div className="w-full py-3 px-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 flex items-center justify-between text-xs font-bold shadow-sm">
+                      <div className="flex items-center gap-2">
+                        <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                        <span>
+                          {selectedFacultyObj.name} {selectedFacultyObj.initial ? `[${selectedFacultyObj.initial}]` : ""} {language === "bn" ? "আনলকড" : "Unlocked"}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 font-bold">
+                        {language === "bn" ? "৬ মাস মেয়াদ" : "6 Months Active"}
                       </span>
                     </div>
-                    <span className="text-[10px] font-medium opacity-90">
-                      {language === "bn" ? "৬ মাস (১৮০ দিন) মেয়াদে সকল ফ্যাকাল্টি আনলক" : "Unlocks All Faculty for 6 Months (180 Days)"}
-                    </span>
-                  </button>
+                  ) : (user?.creditBalance || 0) >= 10 ? (
+                    <button
+                      onClick={() => handleUnlockWithCredits(selectedFacultyObj.id)}
+                      disabled={unlockingCredits}
+                      className="w-full py-3 px-5 rounded-2xl text-xs font-bold text-slate-950 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-700 shadow-md shadow-amber-500/25 transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer active:scale-98"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Coins className="w-4 h-4" />
+                        <span>
+                          {unlockingCredits
+                            ? (language === "bn" ? "ক্রেডিটে আনলক হচ্ছে..." : "Unlocking with Credits...")
+                            : (language === "bn"
+                                ? `🪙 ১০ ক্রেডিটে ${selectedFacultyObj.initial || selectedFacultyObj.name} আনলক করুন`
+                                : `🪙 Unlock ${selectedFacultyObj.initial || selectedFacultyObj.name} (10 Credits)`)}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-medium opacity-90">
+                        {language === "bn"
+                          ? `এই শিক্ষকের সকল নোট ও পরীক্ষা মেটেরিয়াল ৬ মাসের জন্য আনলক (ব্যালেন্স: ${user?.creditBalance || 0})`
+                          : `Unlocks all notes & exams by this teacher for 6 Months (Balance: ${user?.creditBalance || 0})`}
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="w-full p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-500 text-xs flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <Coins className="w-4 h-4 shrink-0" />
+                        <span>
+                          {language === "bn"
+                            ? `${selectedFacultyObj.initial || selectedFacultyObj.name} আনলকে ১০ ক্রেডিট প্রয়োজন`
+                            : `10 Credits to unlock ${selectedFacultyObj.initial || "faculty"}`}
+                        </span>
+                      </div>
+                      <span className="font-mono text-[10px] font-bold bg-amber-500/20 px-2 py-0.5 rounded">
+                        Balance: {user?.creditBalance || 0}
+                      </span>
+                    </div>
+                  )
+                ) : (
+                  // All Faculty is currently selected
+                  (user?.creditBalance || 0) >= 10 ? (
+                    <button
+                      onClick={() => handleUnlockWithCredits(null)}
+                      disabled={unlockingCredits}
+                      className="w-full py-3 px-5 rounded-2xl text-xs font-bold text-slate-950 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-700 shadow-md shadow-amber-500/25 transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer active:scale-98"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Coins className="w-4 h-4" />
+                        <span>
+                          {unlockingCredits
+                            ? (language === "bn" ? "ক্রেডিটে আনলক হচ্ছে..." : "Unlocking with Credits...")
+                            : (language === "bn"
+                                ? `🪙 ১০ ক্রেডিটে শিক্ষক আর্কাইভ আনলক করুন (ব্যালেন্স: ${user?.creditBalance})`
+                                : `🪙 Unlock Faculty Archive with 10 Credits (Balance: ${user?.creditBalance})`)}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-medium opacity-90">
+                        {language === "bn"
+                          ? "যেকোনো একজন শিক্ষকের সম্পূর্ণ মেটেরিয়াল ৬ মাসের জন্য আনলক হবে"
+                          : "Unlocks 1 Faculty's entire archive for 6 Months"}
+                      </span>
+                    </button>
+                  ) : null
                 )}
 
                 <button
@@ -1351,9 +1431,14 @@ function sortMaterialsBySemesterDesc(materials: any[]): any[] {
                     {tItem.name} {tItem.initial ? `[${tItem.initial}]` : ""}
                   </p>
                   <div className="flex items-center gap-1.5 mt-0.5 flex-wrap">
-                    {isThisTeacherGifted && (
-                      <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/30">
-                        🎁 Unlocked
+                    {(isCourseUnlocked || isThisTeacherGifted) ? (
+                      <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 flex items-center gap-0.5">
+                        <Check className="w-2.5 h-2.5" />
+                        <span>{language === "bn" ? "আনলকড" : "Unlocked"}</span>
+                      </span>
+                    ) : (
+                      <span className="text-[9px] font-mono font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/25">
+                        🪙 10 Cr
                       </span>
                     )}
                     {notesCount > 0 && (
@@ -2741,6 +2826,12 @@ function sortMaterialsBySemesterDesc(materials: any[]): any[] {
         creditCost={10}
         validityMonths={6}
         language={language}
+        targetTeacher={
+          selectedCreditTeacherId
+            ? courseFacultyList.find((t: any) => t.id === selectedCreditTeacherId)
+            : (selectedFacultyId !== "ALL" ? selectedFacultyObj : null)
+        }
+        teachers={courseFacultyList || []}
       />
     </div>
   );
