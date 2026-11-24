@@ -1944,8 +1944,11 @@ export default function AdminDashboardPage() {
       return;
     }
 
-    if (isSuperAdmin && (activeTab === "activityLogs" || entity === "activity_log")) {
+    if (isSuperAdmin && (activeTab === "activityLogs" || entity === "activity_log" || entity === "security_alert")) {
       loadActivityLogs(activityLogPage, activityLogSearch, activityLogCategory);
+      if (entity === "security_alert") {
+        toast.error("🚨 Security Alert: High-frequency traffic spike or brute-force hit detected!");
+      }
     }
 
     if (isQueueEvent || entity === "focus") {
@@ -12438,7 +12441,7 @@ export default function AdminDashboardPage() {
                           {/* Row 2: Action Badge & Relative Time */}
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-black border ${
-                              log.action === "LOGS_CLEAR_DENIED" || log.action?.includes("FAILED") || log.action?.includes("BLOCKED") || (log.status || "").toUpperCase() === "FAILED" || (log.status || "").toUpperCase() === "DENIED"
+                              log.action === "LOGS_CLEAR_DENIED" || log.action?.includes("FAILED") || log.action?.includes("BLOCKED") || (log.status || "").toUpperCase() === "FAILED" || (log.status || "").toUpperCase() === "DENIED" || log.action?.startsWith("SECURITY_")
                                 ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25"
                                 : log.action === "COURSE_UNLOCK_CREDIT" || log.action === "WALLET_CREDIT_SPENT"
                                 ? "bg-purple-500/15 text-purple-600 dark:text-purple-300 border-purple-500/30"
@@ -12554,7 +12557,7 @@ export default function AdminDashboardPage() {
                               {/* Action Badge */}
                               <td className="px-5 py-3.5 whitespace-nowrap">
                                 <span className={`px-2.5 py-1 rounded-md text-[10px] font-black font-mono border ${
-                                  log.action === "LOGS_CLEAR_DENIED" || log.action?.includes("FAILED") || log.action?.includes("BLOCKED") || (log.status || "").toUpperCase() === "FAILED" || (log.status || "").toUpperCase() === "DENIED"
+                                  log.action === "LOGS_CLEAR_DENIED" || log.action?.includes("FAILED") || log.action?.includes("BLOCKED") || (log.status || "").toUpperCase() === "FAILED" || (log.status || "").toUpperCase() === "DENIED" || log.action?.startsWith("SECURITY_")
                                     ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25"
                                     : log.action === "COURSE_UNLOCK_CREDIT" || log.action === "WALLET_CREDIT_SPENT"
                                     ? "bg-purple-500/15 text-purple-600 dark:text-purple-300 border-purple-500/30"

@@ -94,6 +94,12 @@ public class AuthService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private CreditWalletService creditWalletService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private SecurityAnomalyDetectionService securityAnomalyDetectionService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private jakarta.servlet.http.HttpServletRequest httpServletRequest;
+
     public void setCreditWalletService(CreditWalletService creditWalletService) {
         this.creditWalletService = creditWalletService;
     }
@@ -221,6 +227,11 @@ public class AuthService {
                     u.setLockoutUntil(LocalDateTime.now().plusMinutes(30));
                     userRepository.save(u);
                     evictCachedUser(cleanEmail);
+                    if (securityAnomalyDetectionService != null) {
+                        try {
+                            securityAnomalyDetectionService.recordAuthBruteForce(u, cleanEmail, httpServletRequest);
+                        } catch (Exception ignored) {}
+                    }
                     throw new ApiException(
                             "Account temporarily locked for 30 minutes due to 5 consecutive failed login attempts.",
                             "অ্যাকাউন্টে ৫ বার ভুল পাসওয়ার্ড দেওয়ার কারণে ৩০ মিনিটের জন্য সাময়িকভাবে ব্লক করা হয়েছে। ৩০ মিনিট পর স্বয়ংক্রিয়ভাবে আনলক হবে।",

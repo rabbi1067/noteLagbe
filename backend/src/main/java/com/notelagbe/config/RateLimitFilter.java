@@ -41,6 +41,9 @@ public class RateLimitFilter implements Filter {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.notelagbe.security.JwtTokenProvider tokenProvider;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.notelagbe.service.SecurityAnomalyDetectionService securityAnomalyDetectionService;
+
     // Multi-tier bucket maps with endpoint classification
     private final Map<String, BucketEntry> buckets = new ConcurrentHashMap<>();
     
@@ -157,6 +160,9 @@ public class RateLimitFilter implements Filter {
             long now = System.currentTimeMillis();
             Long lastTime = lastMutationTimes.put(burstKey, now);
             if (lastTime != null && (now - lastTime) < 350) {
+                if (securityAnomalyDetectionService != null) {
+                    securityAnomalyDetectionService.recordRequest(request, clientIp, clientIdentifier, true);
+                }
                 response.setStatus(429);
                 response.setHeader("Retry-After", "1");
                 response.setHeader("X-RateLimit-Remaining", "0");
@@ -198,9 +204,15 @@ public class RateLimitFilter implements Filter {
         ConsumptionProbe probe = entry.bucket.tryConsumeAndReturnRemaining(1);
 
         if (probe.isConsumed()) {
+            if (securityAnomalyDetectionService != null) {
+                securityAnomalyDetectionService.recordRequest(request, clientIp, clientIdentifier, false);
+            }
             response.setHeader("X-RateLimit-Remaining", String.valueOf(probe.getRemainingTokens()));
             filterChain.doFilter(servletRequest, servletResponse);
         } else {
+            if (securityAnomalyDetectionService != null) {
+                securityAnomalyDetectionService.recordRequest(request, clientIp, clientIdentifier, true);
+            }
             long waitForRefillNanos = probe.getNanosToWaitForRefill();
             long waitForRefillSeconds = Math.max(1, waitForRefillNanos / 1_000_000_000L);
 

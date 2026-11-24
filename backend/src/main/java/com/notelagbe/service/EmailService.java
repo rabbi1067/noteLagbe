@@ -1476,6 +1476,129 @@ public class EmailService {
     }
 
     @Async
+    public void notifySuperAdminSecurityAnomaly(
+            String anomalyType,
+            String actorLabel,
+            String clientIp,
+            String deviceInfo,
+            String endpointPath,
+            int hitCount,
+            int windowSeconds,
+            String actionTaken,
+            String details
+    ) {
+        if (!isEmailNotificationsEnabled()) return;
+        if (!isSmtpConfigured()) return;
+
+        List<String> adminEmails = getSuperAdminEmails();
+        if (adminEmails.isEmpty()) return;
+
+        String adminDashboardUrl = resolveFrontendBaseUrl() + "/admin";
+        String safeAnomaly = anomalyType != null ? anomalyType : "High Traffic Spike";
+        String safeIp = clientIp != null ? clientIp : "127.0.0.1";
+        String subject = String.format("🚨 [Security Alert] %s from %s (%d hits in %ds)",
+                safeAnomaly, safeIp, hitCount, windowSeconds);
+
+        String html = """
+            <!DOCTYPE html>
+            <html>
+            <head>
+                <meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1.0">
+                <style>
+                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b132b; color: #1e293b; margin: 0; padding: 24px; -webkit-font-smoothing: antialiased; }
+                    .card { max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 20px; padding: 32px; border: 1px solid #fee2e2; box-shadow: 0 10px 25px rgba(220,38,38,0.1); }
+                    .badge { display: inline-block; padding: 6px 14px; background: #fee2e2; color: #b91c1c; border-radius: 999px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid #fca5a5; }
+                    .title { font-size: 22px; font-weight: 900; color: #991b1b; margin-top: 12px; margin-bottom: 6px; line-height: 1.3; }
+                    .subtitle { font-size: 13px; color: #475569; margin-bottom: 20px; line-height: 1.5; }
+                </style>
+            </head>
+            <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b132b; color: #1e293b; margin: 0; padding: 24px;">
+                <div class="card" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 20px; padding: 32px; border: 1px solid #fee2e2; box-shadow: 0 10px 25px rgba(220,38,38,0.1);">
+                    <div style="margin-bottom: 8px;">
+                        <span class="badge" style="display: inline-block; padding: 6px 14px; background-color: #fee2e2; color: #b91c1c; border-radius: 999px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid #fca5a5;">🚨 CRITICAL SECURITY TELEMETRY • ANOMALY SHIELD</span>
+                    </div>
+                    <div class="title" style="font-size: 22px; font-weight: 900; color: #991b1b; margin-top: 12px; margin-bottom: 6px; line-height: 1.3;">Security Anomaly: %s 🛡️</div>
+                    <div class="subtitle" style="font-size: 13px; color: #475569; margin-bottom: 20px; line-height: 1.5;">The NoteLagbe enterprise rate-shield and anomaly engine identified an abnormal surge of traffic matching automated scraping, bot attacks, or brute-force behavior.</div>
+
+                    <table width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #fef2f2; border: 1px solid #fecaca; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%%;">
+                        <tr>
+                            <td style="padding: 11px 16px; border-bottom: 1px solid #fecaca; color: #7f1d1d; font-size: 13px; font-weight: 700; width: 38%%; vertical-align: middle;">Incident Type:</td>
+                            <td style="padding: 11px 16px; border-bottom: 1px solid #fecaca; color: #991b1b; font-size: 13px; font-weight: 800; text-align: right; vertical-align: middle;">%s</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 11px 16px; border-bottom: 1px solid #fecaca; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">Originating Entity:</td>
+                            <td style="padding: 11px 16px; border-bottom: 1px solid #fecaca; color: #0f172a; font-size: 13px; font-weight: 700; text-align: right; vertical-align: middle;">%s</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 11px 16px; border-bottom: 1px solid #fecaca; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">Client IP Address:</td>
+                            <td style="padding: 11px 16px; border-bottom: 1px solid #fecaca; text-align: right; vertical-align: middle;">
+                                <span style="display: inline-block; padding: 4px 10px; background-color: #fee2e2; color: #b91c1c; border: 1px solid #fca5a5; border-radius: 6px; font-weight: 900; font-family: monospace; font-size: 13px;">%s</span>
+                            </td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 11px 16px; border-bottom: 1px solid #fecaca; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">Traffic Velocity:</td>
+                            <td style="padding: 11px 16px; border-bottom: 1px solid #fecaca; color: #dc2626; font-size: 14px; font-weight: 900; text-align: right; vertical-align: middle;">%d hits in %d seconds</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 11px 16px; border-bottom: 1px solid #fecaca; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">Target Endpoint:</td>
+                            <td style="padding: 11px 16px; border-bottom: 1px solid #fecaca; color: #0f172a; font-size: 13px; font-weight: 700; font-family: monospace; text-align: right; vertical-align: middle;">%s</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 11px 16px; border-bottom: 1px solid #fecaca; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">Device / Client:</td>
+                            <td style="padding: 11px 16px; border-bottom: 1px solid #fecaca; color: #475569; font-size: 12px; font-weight: 600; text-align: right; vertical-align: middle;">%s</td>
+                        </tr>
+                        <tr>
+                            <td style="padding: 11px 16px; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">Protective Action:</td>
+                            <td style="padding: 11px 16px; color: #15803d; font-size: 13px; font-weight: 800; text-align: right; vertical-align: middle;">%s</td>
+                        </tr>
+                    </table>
+
+                    <table border="0" cellspacing="0" cellpadding="0" align="center" style="margin: 26px auto 16px auto;">
+                        <tr>
+                            <td align="center" style="border-radius: 12px; background-color: #dc2626;">
+                                <a href="%s" target="_blank" rel="noopener noreferrer" style="display: inline-block; background-color: #dc2626; color: #ffffff !important; text-decoration: none !important; padding: 14px 28px; border-radius: 12px; font-weight: 800; font-size: 14px; letter-spacing: 0.3px; border: 1px solid #b91c1c; text-align: center;">
+                                    <span style="color: #ffffff !important; text-decoration: none !important; font-weight: 800; font-size: 14px; line-height: 1;">Open Security &amp; Activity Logs &rarr;</span>
+                                </a>
+                            </td>
+                        </tr>
+                    </table>
+
+                    <div style="padding: 12px 16px; background-color: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 10px; margin-top: 18px; text-align: center;">
+                        <p style="font-size: 11px; color: #64748b; margin: 0; line-height: 1.5;">
+                            🛡️ <strong>Anti-Fatigue Cooldown Active:</strong> To avoid inbox flooding, you will not receive another security email for this specific entity for the next <strong>30 minutes</strong>. The server continues to throttle offending requests with HTTP 429 automatically.
+                        </p>
+                    </div>
+
+                    %s
+                </div>
+            </body>
+            </html>
+            """.formatted(
+                HtmlUtils.htmlEscape(safeAnomaly),
+                HtmlUtils.htmlEscape(safeAnomaly),
+                HtmlUtils.htmlEscape(actorLabel != null ? actorLabel : "Guest Client"),
+                HtmlUtils.htmlEscape(safeIp),
+                hitCount,
+                windowSeconds,
+                HtmlUtils.htmlEscape(endpointPath != null ? endpointPath : "/api/*"),
+                HtmlUtils.htmlEscape(deviceInfo != null ? deviceInfo : "Web Client"),
+                HtmlUtils.htmlEscape(actionTaken != null ? actionTaken : "Auto-Throttled with HTTP 429"),
+                HtmlUtils.htmlEscape(adminDashboardUrl),
+                buildEmailSocialFooterHtml()
+        );
+
+        for (String adminEmail : adminEmails) {
+            try {
+                dispatchHtmlEmail(adminEmail, subject, html);
+                log.info("[Security Anomaly Alert] Dispatched security incident notification to Super Admin: {}", adminEmail);
+            } catch (Exception e) {
+                log.warn("[Security Anomaly Alert] Failed to send security email to {}: {}", adminEmail, e.getMessage());
+            }
+        }
+    }
+
+    @Async
     public void sendPaymentSubmissionPendingEmail(User user, PlanType planType, double amount, String trxId, PaymentMethod method, String senderPhone) {
         if (!isEmailNotificationsEnabled()) {
             log.info("Skipping email notification: Email notifications are disabled by admin.");
