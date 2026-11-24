@@ -109,6 +109,7 @@ public class LiveSyncService {
                             .data(payload));
                 } catch (Exception e) {
                     deadEmitters.add(emitter);
+                    try { emitter.complete(); } catch (Exception ignored) {}
                 }
             }
 
@@ -140,6 +141,7 @@ public class LiveSyncService {
                         .data(System.currentTimeMillis()));
             } catch (Exception e) {
                 deadEmitters.add(emitter);
+                try { emitter.complete(); } catch (Exception ignored) {}
             }
         }
         if (!deadEmitters.isEmpty()) {

@@ -1,6 +1,8 @@
 package com.notelagbe.exception;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import java.io.IOException;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import org.slf4j.Logger;
@@ -204,14 +206,45 @@ public class GlobalExceptionHandler {
         return new ResponseEntity<>(error, HttpStatus.FORBIDDEN);
     }
 
+    @ExceptionHandler(IOException.class)
+    public ResponseEntity<Void> handleIOException(IOException ex, HttpServletRequest request, HttpServletResponse response) {
+        String msg = ex.getMessage() != null ? ex.getMessage() : "";
+        if (msg.contains("Broken pipe") || msg.contains("Connection reset") || ex.getClass().getName().contains("ClientAbortException")) {
+            log.debug("Client closed stream/connection at {}: {}", request != null ? request.getRequestURI() : "", msg);
+            return null;
+        }
+        log.warn("IO error at {}: {}", request != null ? request.getRequestURI() : "", msg);
+        return null;
+    }
+
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ErrorResponse> handleGeneralException(Exception ex, HttpServletRequest request) {
-        log.error("Unhandled exception at {}: {}", request.getRequestURI(), ex.getMessage(), ex);
+    public ResponseEntity<ErrorResponse> handleGeneralException(Exception ex, HttpServletRequest request, HttpServletResponse response) {
+        String exName = ex.getClass().getName();
+        String exMsg = ex.getMessage() != null ? ex.getMessage() : "";
+
+        // Client premature disconnect (SSE/downloads/aborts)
+        if (exName.contains("ClientAbortException")
+                || (ex instanceof IOException && (exMsg.contains("Broken pipe") || exMsg.contains("Connection reset")))) {
+            log.debug("Client disconnected prematurely at {}: {}", request != null ? request.getRequestURI() : "", exMsg);
+            return null;
+        }
+
+        // Avoid HttpMessageNotWritableException if response committed or is an SSE event-stream
+        String uri = request != null ? request.getRequestURI() : "";
+        String acceptHeader = request != null ? request.getHeader("Accept") : null;
+        boolean isSse = uri.startsWith("/api/sync") || (acceptHeader != null && acceptHeader.contains("text/event-stream"));
+
+        if (response != null && (response.isCommitted() || isSse)) {
+            log.debug("Suppressing error response body for committed/SSE stream at {}: {}", uri, exMsg);
+            return null;
+        }
+
+        log.error("Unhandled exception at {}: {}", uri, ex.getMessage(), ex);
         ErrorResponse error = new ErrorResponse(
                 HttpStatus.INTERNAL_SERVER_ERROR.value(),
                 "Internal Server Error",
                 "An unexpected server error occurred. Please contact support.",
-                request.getRequestURI()
+                uri
         );
         return new ResponseEntity<>(error, HttpStatus.INTERNAL_SERVER_ERROR);
     }

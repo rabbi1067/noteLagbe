@@ -38,5 +38,6 @@ COPY --from=build /workspace/target/notelagbe-backend-1.0.0.jar app.jar
 ENV PORT=10000
 EXPOSE 10000
 
-# Run with container optimizations and cgroup memory limits to prevent sudden SIGKILL on Render 512MB RAM
-ENTRYPOINT ["java", "-XX:+UseContainerSupport", "-XX:MaxRAMPercentage=75.0", "-Xss512k", "-Djava.security.egd=file:/dev/./urandom", "-jar", "app.jar"]
+# Run with strict memory bounds and Serial GC tailored for Render's 512MB free tier limit:
+# Max Heap: 240m, Max Metaspace: 110m, CodeCache: 40m, Thread stack: 256k -> Total max RSS ~430m
+ENTRYPOINT ["java", "-XX:+UseContainerSupport", "-XX:+UseSerialGC", "-Xmx240m", "-Xms96m", "-XX:MaxMetaspaceSize=110m", "-XX:ReservedCodeCacheSize=40m", "-Xss256k", "-XX:+ExitOnOutOfMemoryError", "-Djava.security.egd=file:/dev/./urandom", "-jar", "app.jar"]

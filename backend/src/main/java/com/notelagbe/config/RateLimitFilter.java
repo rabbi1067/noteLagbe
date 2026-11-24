@@ -57,41 +57,54 @@ public class RateLimitFilter implements Filter {
         }
     }
 
-    private Bucket createBucketForPath(String path) {
+    private Bucket createBucketForTier(String tierKey) {
         Bandwidth limit;
 
-        if (path.startsWith("/api/auth/forgot-password") ||
-            path.startsWith("/api/auth/verify-reset-code") ||
-            path.startsWith("/api/auth/reset-password")) {
-            // Strict recovery tier: 8 attempts / min (prevents email enumeration & OTP brute force)
-            limit = Bandwidth.builder().capacity(8).refillGreedy(8, Duration.ofMinutes(1)).build();
-        } else if (path.startsWith("/api/auth/login") || path.startsWith("/api/auth/register")) {
-            // Strict tier: 15 attempts / min (brute force protection)
-            limit = Bandwidth.builder().capacity(15).refillGreedy(15, Duration.ofMinutes(1)).build();
-        } else if (path.startsWith("/api/reviews")) {
-            // Review tier: 10 evaluations / min (anti-spam protection)
-            limit = Bandwidth.builder().capacity(10).refillGreedy(10, Duration.ofMinutes(1)).build();
-        } else if (path.startsWith("/api/payments")) {
-            // Payment tier: 8 submissions / min (anti-fraud protection)
-            limit = Bandwidth.builder().capacity(8).refillGreedy(8, Duration.ofMinutes(1)).build();
-        } else if (path.startsWith("/api/waivers")) {
-            // Financial waiver tier: 10 submissions / min
-            limit = Bandwidth.builder().capacity(10).refillGreedy(10, Duration.ofMinutes(1)).build();
-        } else if (path.startsWith("/api/chat/messages") || path.startsWith("/api/chat")) {
-            // Chat tier: 30 messages / min (anti-spam protection)
-            limit = Bandwidth.builder().capacity(30).refillGreedy(30, Duration.ofMinutes(1)).build();
-        } else if (path.startsWith("/api/ai")) {
-            // AI Exam Chat tier: 25 requests / min
-            limit = Bandwidth.builder().capacity(25).refillGreedy(25, Duration.ofMinutes(1)).build();
-        } else if (path.startsWith("/api/contributions")) {
-            // Mutation tier: 15 submissions / min
-            limit = Bandwidth.builder().capacity(15).refillGreedy(15, Duration.ofMinutes(1)).build();
-        } else if (path.startsWith("/api/teachers/sync-cse")) {
-            // Intensive sync tier: 5 requests / min
-            limit = Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofMinutes(1)).build();
-        } else {
-            // General high-throughput API tier: 240 requests / min
-            limit = Bandwidth.builder().capacity(240).refillGreedy(240, Duration.ofMinutes(1)).build();
+        switch (tierKey) {
+            case "auth_reset":
+                // Strict recovery tier: 8 attempts / min (prevents email enumeration & OTP brute force)
+                limit = Bandwidth.builder().capacity(8).refillGreedy(8, Duration.ofMinutes(1)).build();
+                break;
+            case "auth_login":
+                // Login tier: 25 attempts / min (brute force protection, generous enough for accidental typos)
+                limit = Bandwidth.builder().capacity(25).refillGreedy(25, Duration.ofMinutes(1)).build();
+                break;
+            case "auth_register":
+                // Registration tier: 15 attempts / min
+                limit = Bandwidth.builder().capacity(15).refillGreedy(15, Duration.ofMinutes(1)).build();
+                break;
+            case "reviews":
+                // Review tier: 15 evaluations / min (anti-spam protection)
+                limit = Bandwidth.builder().capacity(15).refillGreedy(15, Duration.ofMinutes(1)).build();
+                break;
+            case "payments":
+                // Payment tier: 12 submissions / min (anti-fraud protection)
+                limit = Bandwidth.builder().capacity(12).refillGreedy(12, Duration.ofMinutes(1)).build();
+                break;
+            case "waivers":
+                // Financial waiver tier: 15 submissions / min
+                limit = Bandwidth.builder().capacity(15).refillGreedy(15, Duration.ofMinutes(1)).build();
+                break;
+            case "chat_post":
+                // Chat posting tier: 30 messages / min (anti-spam protection)
+                limit = Bandwidth.builder().capacity(30).refillGreedy(30, Duration.ofMinutes(1)).build();
+                break;
+            case "ai":
+                // AI Exam Chat tier: 30 requests / min
+                limit = Bandwidth.builder().capacity(30).refillGreedy(30, Duration.ofMinutes(1)).build();
+                break;
+            case "contrib":
+                // Mutation tier: 20 submissions / min
+                limit = Bandwidth.builder().capacity(20).refillGreedy(20, Duration.ofMinutes(1)).build();
+                break;
+            case "sync":
+                // Intensive sync tier: 5 requests / min
+                limit = Bandwidth.builder().capacity(5).refillGreedy(5, Duration.ofMinutes(1)).build();
+                break;
+            default:
+                // General high-throughput API tier: 300 requests / min
+                limit = Bandwidth.builder().capacity(300).refillGreedy(300, Duration.ofMinutes(1)).build();
+                break;
         }
 
         return Bucket.builder().addLimit(limit).build();
@@ -105,6 +118,12 @@ public class RateLimitFilter implements Filter {
 
         String path = request.getRequestURI();
         String method = request.getMethod();
+
+        // CORS Preflight requests must never be rate limited
+        if ("OPTIONS".equalsIgnoreCase(method)) {
+            filterChain.doFilter(servletRequest, servletResponse);
+            return;
+        }
 
         // Whitelist static files, h2 console, uploads, SSE sync streams, mail-relay challenge callbacks, and admin read analytics
         if (path.startsWith("/h2-console") ||
@@ -164,12 +183,12 @@ public class RateLimitFilter implements Filter {
         if (buckets.size() > 25_000) {
             cleanupIdleBuckets();
         }
-        String tierKey = getTierKey(path);
+        String tierKey = getTierKey(path, method);
         String bucketKey = clientIp + ":" + tierKey;
 
         BucketEntry entry = buckets.compute(bucketKey, (k, old) -> {
             if (old == null) {
-                return new BucketEntry(createBucketForPath(path));
+                return new BucketEntry(createBucketForTier(tierKey));
             }
             old.lastAccessTime = System.currentTimeMillis();
             return old;
@@ -196,17 +215,26 @@ public class RateLimitFilter implements Filter {
         }
     }
 
-    private String getTierKey(String path) {
+    private String getTierKey(String path, String method) {
         if (path.startsWith("/api/auth/forgot-password") ||
             path.startsWith("/api/auth/verify-reset-code") ||
             path.startsWith("/api/auth/reset-password")) {
             return "auth_reset";
         }
-        if (path.startsWith("/api/auth")) return "auth";
+        if (path.startsWith("/api/auth/login")) return "auth_login";
+        if (path.startsWith("/api/auth/register")) return "auth_register";
+        if (path.startsWith("/api/auth/me") || path.startsWith("/api/auth/profile") || path.startsWith("/api/auth/student-id/verify")) {
+            return "general"; // Reading session profile must not share or deplete the brute-force login bucket!
+        }
+        if (path.startsWith("/api/auth")) return "auth_general";
         if (path.startsWith("/api/reviews")) return "reviews";
         if (path.startsWith("/api/payments")) return "payments";
         if (path.startsWith("/api/waivers")) return "waivers";
-        if (path.startsWith("/api/chat")) return "chat";
+        // ONLY throttles posting of new chat messages:
+        if (path.startsWith("/api/chat/messages") && "POST".equalsIgnoreCase(method)) return "chat_post";
+        // Reading chat messages, active count, pinned notices gets general capacity:
+        if (path.startsWith("/api/chat")) return "general";
+        if (path.startsWith("/api/ai")) return "ai";
         if (path.startsWith("/api/contributions")) return "contrib";
         if (path.startsWith("/api/teachers/sync-cse")) return "sync";
         return "general";
