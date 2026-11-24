@@ -54,13 +54,20 @@ function AuthModalContent() {
   
   // Modes: "signin" | "register" | "forgot"
   const [authMode, setAuthMode] = useState<"signin" | "register" | "forgot">("signin");
-  const [showPassword, setShowPassword] = useState(false);
   
-  const [name, setName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [studentId, setStudentId] = useState("");
-  const [phone, setPhone] = useState("");
+  // Dedicated Login Form State (completely isolated from registration)
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPassword, setLoginPassword] = useState("");
+  const [showLoginPassword, setShowLoginPassword] = useState(false);
+
+  // Dedicated Register Form State (isolated to prevent cross-tab field pollution)
+  const [registerName, setRegisterName] = useState("");
+  const [registerEmail, setRegisterEmail] = useState("");
+  const [registerPassword, setRegisterPassword] = useState("");
+  const [registerStudentId, setRegisterStudentId] = useState("");
+  const [registerPhone, setRegisterPhone] = useState("");
+  const [showRegisterPassword, setShowRegisterPassword] = useState(false);
+
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleReady, setGoogleReady] = useState(false);
@@ -230,14 +237,29 @@ function AuthModalContent() {
   };
 
   const clearCredentialFields = () => {
-    setName("");
-    setEmail("");
-    setPassword("");
-    setStudentId("");
-    setPhone("");
-    setShowPassword(false);
+    setLoginEmail("");
+    setLoginPassword("");
+    setShowLoginPassword(false);
+
+    setRegisterName("");
+    setRegisterEmail("");
+    setRegisterPassword("");
+    setRegisterStudentId("");
+    setRegisterPhone("");
+    setShowRegisterPassword(false);
+
     setShowNewPassword(false);
     setShowConfirmPassword(false);
+  };
+
+  const switchToSignIn = () => {
+    setShowLoginPassword(false);
+    setAuthMode("signin");
+  };
+
+  const switchToRegister = () => {
+    setShowRegisterPassword(false);
+    setAuthMode("register");
   };
 
   const resetForgotFlow = () => {
@@ -276,40 +298,31 @@ function AuthModalContent() {
       document.activeElement.blur();
     }
 
-    const cleanEmail = email.trim().toLowerCase();
-    const cleanPassword = password;
-
-    if (!cleanEmail) {
-      toast.error(language === "bn" ? "অনুগ্রহ করে আপনার ইমেইল ঠিকানা দিন।" : "Please enter your email address.");
-      return;
-    }
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
-      toast.error(language === "bn" ? "সঠিক ইমেইল ফরম্যাট দিন (e.g. name@seu.edu.bd)।" : "Please enter a valid email address (e.g. name@seu.edu.bd).");
-      return;
-    }
-    if (cleanEmail.length > 100) {
-      toast.error(language === "bn" ? "ইমেইল ১০০ অক্ষরের বেশি হতে পারবে না।" : "Email address cannot exceed 100 characters.");
-      return;
-    }
-
-    if (!cleanPassword || cleanPassword.length < 6) {
-      toast.error(language === "bn" ? "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" : "Password must be at least 6 characters.");
-      return;
-    }
-    if (cleanPassword.length > 64) {
-      toast.error(language === "bn" ? "পাসওয়ার্ড ৬৪ অক্ষরের বেশি হতে পারবে না।" : "Password cannot exceed 64 characters.");
-      return;
-    }
-
     if (isRegister) {
+      const cleanEmail = registerEmail.trim().toLowerCase();
+      const cleanPassword = registerPassword;
+
+      if (!cleanEmail) {
+        toast.error(language === "bn" ? "অনুগ্রহ করে আপনার ইমেইল ঠিকানা দিন।" : "Please enter your email address.");
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        toast.error(language === "bn" ? "সঠিক ইমেইল ফরম্যাট দিন (e.g. name@seu.edu.bd)।" : "Please enter a valid email address (e.g. name@seu.edu.bd).");
+        return;
+      }
+      if (cleanEmail.length > 100) {
+        toast.error(language === "bn" ? "ইমেইল ১০০ অক্ষরের বেশি হতে পারবে না।" : "Email address cannot exceed 100 characters.");
+        return;
+      }
+
       if (!isValidAllowedEmail(cleanEmail)) {
         toast.error(language === "bn" ? EMAIL_DOMAIN_ERROR_BN : EMAIL_DOMAIN_ERROR);
         return;
       }
 
-      const cleanName = name.trim();
-      const cleanId = studentId.trim();
-      const cleanPhone = phone.trim();
+      const cleanName = registerName.trim();
+      const cleanId = registerStudentId.trim();
+      const cleanPhone = registerPhone.trim();
 
       if (cleanName.length < 2 || cleanName.length > 60) {
         toast.error(language === "bn" ? "পুরো নাম ২ থেকে ৬০ অক্ষরের মধ্যে হতে হবে।" : "Full name must be between 2 and 60 characters.");
@@ -343,6 +356,15 @@ function AuthModalContent() {
         return;
       }
 
+      if (!cleanPassword || cleanPassword.length < 6) {
+        toast.error(language === "bn" ? "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" : "Password must be at least 6 characters.");
+        return;
+      }
+      if (cleanPassword.length > 64) {
+        toast.error(language === "bn" ? "পাসওয়ার্ড ৬৪ অক্ষরের বেশি হতে পারবে না।" : "Password cannot exceed 64 characters.");
+        return;
+      }
+
       setAuthWaitSeconds(0);
       setWakingBackend(false);
       setLoading(true);
@@ -359,6 +381,32 @@ function AuthModalContent() {
         setLoading(false);
       }
     } else {
+      // SIGN IN (Uses dedicated login state)
+      const cleanEmail = loginEmail.trim().toLowerCase();
+      const cleanPassword = loginPassword;
+
+      if (!cleanEmail) {
+        toast.error(language === "bn" ? "অনুগ্রহ করে আপনার ইমেইল ঠিকানা দিন।" : "Please enter your email address.");
+        return;
+      }
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+        toast.error(language === "bn" ? "সঠিক ইমেইল ফরম্যাট দিন (e.g. name@seu.edu.bd)।" : "Please enter a valid email address (e.g. name@seu.edu.bd).");
+        return;
+      }
+      if (cleanEmail.length > 100) {
+        toast.error(language === "bn" ? "ইমেইল ১০০ অক্ষরের বেশি হতে পারবে না।" : "Email address cannot exceed 100 characters.");
+        return;
+      }
+
+      if (!cleanPassword || cleanPassword.length < 6) {
+        toast.error(language === "bn" ? "পাসওয়ার্ড কমপক্ষে ৬ অক্ষরের হতে হবে।" : "Password must be at least 6 characters.");
+        return;
+      }
+      if (cleanPassword.length > 64) {
+        toast.error(language === "bn" ? "পাসওয়ার্ড ৬৪ অক্ষরের বেশি হতে পারবে না।" : "Password cannot exceed 64 characters.");
+        return;
+      }
+
       setAuthWaitSeconds(0);
       setWakingBackend(false);
       setLoading(true);
@@ -510,9 +558,9 @@ function AuthModalContent() {
 
       if (res && res.success) {
         toast.success(language === "bn" ? "পাসওয়ার্ড সফলভাবে পরিবর্তন করা হয়েছে! এখন লগইন করুন।" : "Password updated successfully! Please sign in now.");
-        setEmail(cleanEmail);
-        setPassword("");
-        setShowPassword(false);
+        setLoginEmail(cleanEmail);
+        setLoginPassword("");
+        setShowLoginPassword(false);
         resetForgotFlow();
         setAuthMode("signin");
       } else {
@@ -634,11 +682,7 @@ function AuthModalContent() {
           <div className="grid grid-cols-2 p-1 bg-slate-100 dark:bg-slate-950/70 border border-slate-200/80 dark:border-white/10 rounded-2xl mb-4 text-xs font-semibold transition-colors">
             <button
               type="button"
-              onClick={() => {
-                setPassword("");
-                setShowPassword(false);
-                setAuthMode("signin");
-              }}
+              onClick={switchToSignIn}
               className={`py-2 px-3 rounded-xl transition-all touch-manipulation cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 ${
                 !isRegister
                   ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md font-bold"
@@ -649,11 +693,7 @@ function AuthModalContent() {
             </button>
             <button
               type="button"
-              onClick={() => {
-                setPassword("");
-                setShowPassword(false);
-                setAuthMode("register");
-              }}
+              onClick={switchToRegister}
               className={`py-2 px-3 rounded-xl transition-all touch-manipulation cursor-pointer flex items-center justify-center gap-1.5 active:scale-95 ${
                 isRegister
                   ? "bg-gradient-to-r from-blue-600 to-indigo-600 text-white shadow-md font-bold"
@@ -999,186 +1039,259 @@ function AuthModalContent() {
         ) : (
           /* SIGN IN & REGISTER FORM */
           <form onSubmit={handleSubmit} className="space-y-3.5">
-            {isRegister && (
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {language === "bn" ? "পুরো নাম" : "Full Name"} <span className="text-red-500">*</span>
-                  </label>
-                  <span className="text-[10px] text-slate-400 font-mono">{name.length}/60</span>
+            {isRegister ? (
+              <>
+                {/* Full Name */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      {language === "bn" ? "পুরো নাম" : "Full Name"} <span className="text-red-500">*</span>
+                    </label>
+                    <span className="text-[10px] text-slate-400 font-mono">{registerName.length}/60</span>
+                  </div>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      name="registerName"
+                      type="text"
+                      autoComplete="name"
+                      autoCapitalize="words"
+                      required
+                      minLength={2}
+                      maxLength={60}
+                      placeholder={language === "bn" ? "যেমন: Fazle Rabbi" : "e.g. Fazle Rabbi"}
+                      value={registerName}
+                      onChange={(e) => setRegisterName(e.target.value.slice(0, 60))}
+                      className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-medium transition-all"
+                    />
+                  </div>
                 </div>
-                <div className="relative">
-                  <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    name="name"
-                    type="text"
-                    autoComplete="name"
-                    autoCapitalize="words"
-                    required
-                    minLength={2}
-                    maxLength={60}
-                    placeholder={language === "bn" ? "যেমন: Fazle Rabbi" : "e.g. Fazle Rabbi"}
-                    value={name}
-                    onChange={(e) => setName(e.target.value.slice(0, 60))}
-                    className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-medium transition-all"
-                  />
+
+                {/* Register Email */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      {language === "bn" ? "ইমেইল ঠিকানা" : "Email Address"} <span className="text-red-500">*</span>
+                    </label>
+                    <span className="text-[10px] text-blue-600 dark:text-blue-400 font-medium">
+                      {language === "bn" ? ALLOWED_EMAIL_HINT_BN : ALLOWED_EMAIL_HINT}
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      name="registerEmail"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      required
+                      maxLength={100}
+                      placeholder="e.g. 2024100000122@seu.edu.bd or name@gmail.com"
+                      value={registerEmail}
+                      onChange={(e) => {
+                        const val = e.target.value.slice(0, 100);
+                        setRegisterEmail(val);
+                        if (!registerStudentId) {
+                          const extracted = val.split("@")[0]?.trim();
+                          if (extracted && /^[A-Za-z0-9-]{5,20}$/.test(extracted) && val.toLowerCase().includes("@seu.edu.bd")) {
+                            setRegisterStudentId(extracted);
+                          }
+                        }
+                      }}
+                      className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-medium transition-all"
+                    />
+                  </div>
                 </div>
-              </div>
+
+                {/* Required Student ID */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      {language === "bn" ? "স্টুডেন্ট আইডি" : "Student ID"} <span className="text-red-500">*</span>
+                    </label>
+                    <span className="text-[10px] text-slate-400 font-mono">{registerStudentId.length}/20</span>
+                  </div>
+                  <div className="relative">
+                    <GraduationCap className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      name="registerStudentId"
+                      type="text"
+                      inputMode="numeric"
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      required
+                      maxLength={20}
+                      placeholder="e.g. 2022100010045"
+                      value={registerStudentId}
+                      onChange={(e) => setRegisterStudentId(e.target.value.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 20))}
+                      className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-mono transition-all"
+                    />
+                  </div>
+                </div>
+
+                {/* Mobile Number */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      {language === "bn" ? "মোবাইল নম্বর" : "Mobile Number"} <span className="text-red-500">*</span>
+                    </label>
+                    <span className="text-[10px] text-slate-400 font-mono">01XXXXXXXXX</span>
+                  </div>
+                  <div className="relative">
+                    <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      name="registerPhone"
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      required
+                      maxLength={15}
+                      placeholder="e.g. 01712345678"
+                      value={registerPhone}
+                      onChange={(e) => setRegisterPhone(e.target.value.replace(/[^0-9+-\s]/g, "").slice(0, 15))}
+                      className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-mono transition-all"
+                    />
+                  </div>
+                </div>
+
+                {/* Register Password */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      {language === "bn" ? "পাসওয়ার্ড" : "Password"} <span className="text-red-500">*</span>
+                    </label>
+                    <span className="text-[10px] text-slate-400">
+                      {language === "bn" ? "কমপক্ষে ৬ অক্ষর" : "Min 6 characters"}
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      name="registerPassword"
+                      type={showRegisterPassword ? "text" : "password"}
+                      autoComplete="new-password"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      required
+                      minLength={6}
+                      maxLength={64}
+                      placeholder="••••••••••••"
+                      value={registerPassword}
+                      onChange={(e) => setRegisterPassword(e.target.value.slice(0, 64))}
+                      className="w-full text-xs pl-10 pr-10 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-medium transition-all"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowRegisterPassword((prev) => !prev)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                      title={showRegisterPassword ? "Hide password" : "Show password"}
+                      aria-label={showRegisterPassword ? "Hide password" : "Show password"}
+                    >
+                      {showRegisterPassword ? (
+                        <EyeOff className="w-4 h-4 text-slate-500 dark:text-slate-300" />
+                      ) : (
+                        <Eye className="w-4 h-4 text-slate-400 dark:text-slate-400" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                {/* Sign In Email */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      {language === "bn" ? "ইমেইল ঠিকানা" : "Email Address"} <span className="text-red-500">*</span>
+                    </label>
+                    <span className="text-[10px] text-blue-600 dark:text-blue-400 font-medium">
+                      {language === "bn" ? ALLOWED_EMAIL_HINT_BN : ALLOWED_EMAIL_HINT}
+                    </span>
+                  </div>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      name="loginEmail"
+                      type="email"
+                      inputMode="email"
+                      autoComplete="username"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      required
+                      maxLength={100}
+                      placeholder="e.g. 2024100000122@seu.edu.bd or name@gmail.com"
+                      value={loginEmail}
+                      onChange={(e) => {
+                        const val = e.target.value.slice(0, 100);
+                        setLoginEmail(val);
+                        if (val.length === 1) {
+                          void warmupBackend();
+                        }
+                      }}
+                      className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-medium transition-all"
+                    />
+                  </div>
+                </div>
+
+                {/* Sign In Password */}
+                <div>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                      {language === "bn" ? "পাসওয়ার্ড" : "Password"} <span className="text-red-500">*</span>
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        resetForgotFlow();
+                        setShowLoginPassword(false);
+                        setForgotEmail(loginEmail.trim());
+                        setAuthMode("forgot");
+                      }}
+                      className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 hover:underline transition-all cursor-pointer"
+                    >
+                      {language === "bn" ? "পাসওয়ার্ড ভুলে গেছেন?" : "Forgot Password?"}
+                    </button>
+                  </div>
+                  <div className="relative">
+                    <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <input
+                      name="loginPassword"
+                      type={showLoginPassword ? "text" : "password"}
+                      autoComplete="current-password"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      required
+                      minLength={6}
+                      maxLength={64}
+                      placeholder="••••••••••••"
+                      value={loginPassword}
+                      onChange={(e) => setLoginPassword(e.target.value.slice(0, 64))}
+                      className="w-full text-xs pl-10 pr-10 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-medium transition-all"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowLoginPassword((prev) => !prev)}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                      title={showLoginPassword ? "Hide password" : "Show password"}
+                      aria-label={showLoginPassword ? "Hide password" : "Show password"}
+                    >
+                      {showLoginPassword ? (
+                        <EyeOff className="w-4 h-4 text-slate-500 dark:text-slate-300" />
+                      ) : (
+                        <Eye className="w-4 h-4 text-slate-400 dark:text-slate-400" />
+                      )}
+                    </button>
+                  </div>
+                </div>
+              </>
             )}
-
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  {language === "bn" ? "ইমেইল ঠিকানা" : "Email Address"} <span className="text-red-500">*</span>
-                </label>
-                <span className="text-[10px] text-blue-600 dark:text-blue-400 font-medium">
-                  {language === "bn" ? ALLOWED_EMAIL_HINT_BN : ALLOWED_EMAIL_HINT}
-                </span>
-              </div>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  name="email"
-                  type="email"
-                  inputMode="email"
-                  autoComplete="username"
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  required
-                  maxLength={100}
-                  placeholder="e.g. 2024100000122@seu.edu.bd or name@gmail.com"
-                  value={email}
-                  onChange={(e) => {
-                    const val = e.target.value.slice(0, 100);
-                    setEmail(val);
-                    if (val.length === 1) {
-                      void warmupBackend();
-                    }
-                    if (isRegister && !studentId) {
-                      const extracted = val.split("@")[0]?.trim();
-                      if (extracted && /^[A-Za-z0-9-]{5,20}$/.test(extracted) && val.toLowerCase().includes("@seu.edu.bd")) {
-                        setStudentId(extracted);
-                      }
-                    }
-                  }}
-                  className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-medium transition-all"
-                />
-              </div>
-            </div>
-
-            {/* Required Student ID & Phone Fields for Registration */}
-            {isRegister && (
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {language === "bn" ? "স্টুডেন্ট আইডি" : "Student ID"} <span className="text-red-500">*</span>
-                  </label>
-                  <span className="text-[10px] text-slate-400 font-mono">{studentId.length}/20</span>
-                </div>
-                <div className="relative">
-                  <GraduationCap className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    name="studentId"
-                    type="text"
-                    inputMode="numeric"
-                    autoComplete="off"
-                    autoCapitalize="none"
-                    spellCheck={false}
-                    required
-                    maxLength={20}
-                    placeholder="e.g. 2022100010045"
-                    value={studentId}
-                    onChange={(e) => setStudentId(e.target.value.replace(/[^a-zA-Z0-9-]/g, "").slice(0, 20))}
-                    className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-mono transition-all"
-                  />
-                </div>
-              </div>
-            )}
-
-            {isRegister && (
-              <div>
-                <div className="flex items-center justify-between mb-1">
-                  <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    {language === "bn" ? "মোবাইল নম্বর" : "Mobile Number"} <span className="text-red-500">*</span>
-                  </label>
-                  <span className="text-[10px] text-slate-400 font-mono">01XXXXXXXXX</span>
-                </div>
-                <div className="relative">
-                  <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  <input
-                    name="phone"
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="tel"
-                    required
-                    maxLength={15}
-                    placeholder="e.g. 01712345678"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value.replace(/[^0-9+-\s]/g, "").slice(0, 15))}
-                    className="w-full text-xs pl-10 pr-4 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-mono transition-all"
-                  />
-                </div>
-              </div>
-            )}
-
-            <div>
-              <div className="flex items-center justify-between mb-1">
-                <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                  {language === "bn" ? "পাসওয়ার্ড" : "Password"} <span className="text-red-500">*</span>
-                </label>
-                {authMode === "signin" ? (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      resetForgotFlow();
-                      setPassword("");
-                      setShowPassword(false);
-                      setForgotEmail(email);
-                      setAuthMode("forgot");
-                    }}
-                    className="text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 hover:underline transition-all cursor-pointer"
-                  >
-                    {language === "bn" ? "পাসওয়ার্ড ভুলে গেছেন?" : "Forgot Password?"}
-                  </button>
-                ) : (
-                  <span className="text-[10px] text-slate-400">
-                    {language === "bn" ? "কমপক্ষে ৬ অক্ষর" : "Min 6 characters"}
-                  </span>
-                )}
-              </div>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  name={isRegister ? "new-password" : "current-password"}
-                  type={showPassword ? "text" : "password"}
-                  autoComplete={isRegister ? "new-password" : "current-password"}
-                  autoCapitalize="none"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  required
-                  minLength={6}
-                  maxLength={64}
-                  placeholder="••••••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value.slice(0, 64))}
-                  className="w-full text-xs pl-10 pr-10 py-2.5 rounded-xl border border-slate-300 dark:border-white/15 bg-slate-50/90 dark:bg-slate-950/80 focus:bg-white dark:focus:bg-slate-950 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 focus:outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-500/20 font-medium transition-all"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword((prev) => !prev)}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-                  title={showPassword ? "Hide password" : "Show password"}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                >
-                  {showPassword ? (
-                    <EyeOff className="w-4 h-4 text-slate-500 dark:text-slate-300" />
-                  ) : (
-                    <Eye className="w-4 h-4 text-slate-400 dark:text-slate-400" />
-                  )}
-                </button>
-              </div>
-            </div>
 
             <button
               type="submit"
@@ -1214,9 +1327,7 @@ function AuthModalContent() {
               {isRegister ? (
                 <button
                   type="button"
-                  onClick={() => {
-                    setAuthMode("signin");
-                  }}
+                  onClick={switchToSignIn}
                   className="text-xs text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
                 >
                   {language === "bn" ? "ইতোমধ্যে অ্যাকাউন্ট আছে? " : "Already have an account? "}
@@ -1227,9 +1338,7 @@ function AuthModalContent() {
               ) : (
                 <button
                   type="button"
-                  onClick={() => {
-                    setAuthMode("register");
-                  }}
+                  onClick={switchToRegister}
                   className="text-xs text-slate-500 dark:text-slate-400 hover:text-blue-600 dark:hover:text-blue-400 transition-colors"
                 >
                   {language === "bn" ? "নতুন শিক্ষার্থী? " : "New student? "}
