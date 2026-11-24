@@ -9840,16 +9840,6 @@ export default function AdminDashboardPage() {
                                     ID: {s.studentId}
                                   </span>
                                 )}
-                                {isStudent && (
-                                  <button
-                                    onClick={() => handleOpenStudentWallet(s)}
-                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md font-mono text-[10px] font-bold bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25 hover:bg-amber-500/20 transition-colors cursor-pointer"
-                                    title={`Active Credits: ${(s.creditBalance || 0).toLocaleString()} (Click to view ledger)`}
-                                  >
-                                    <Coins className="w-2.5 h-2.5 text-amber-500" />
-                                    <span>{formatCompactCredits(s.creditBalance)}</span>
-                                  </button>
-                                )}
                                 {s.phone && (
                                   <span className="inline-flex items-center gap-1 text-[10px] font-mono text-slate-500 dark:text-slate-400">
                                     <Phone className="w-2.5 h-2.5 text-slate-400" />
@@ -10091,18 +10081,6 @@ export default function AdminDashboardPage() {
                               <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono font-bold text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
                                 ID: {s.studentId}
                               </span>
-                            )}
-
-                            {/* Wallet Credit Badge */}
-                            {isStudent && (
-                              <button
-                                onClick={() => handleOpenStudentWallet(s)}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-mono font-bold text-[10px] bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25 hover:bg-amber-500/20 transition-colors cursor-pointer"
-                                title={`Active Credits: ${(s.creditBalance || 0).toLocaleString()} (Click to view ledger)`}
-                              >
-                                <Coins className="w-2.5 h-2.5 text-amber-500" />
-                                <span>{formatCompactCredits(s.creditBalance)}</span>
-                              </button>
                             )}
 
                             {/* Phone */}
