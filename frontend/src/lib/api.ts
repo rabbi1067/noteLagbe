@@ -1120,6 +1120,7 @@ export const api = {
     giftCourseToStudent: (userId: number, data: { courseCode: string; teacherId?: number | null; validityMonths?: number | null; note?: string }) =>
       request<any>(`/admin/users/${userId}/gift-course`, { method: "POST", body: JSON.stringify(data) }),
     getStudentUnlockedCourses: (userId: number) => request<any[]>(`/admin/users/${userId}/unlocked-courses`),
+    getStudentWallet: (userId: number) => request<any>(`/admin/users/${userId}/wallet`),
     revokeStudentUnlockedCourse: (userId: number, courseId: number, unlockId?: number, teacherId?: number) => {
       const params = new URLSearchParams();
       if (unlockId !== undefined && unlockId !== null) params.set("unlockId", String(unlockId));

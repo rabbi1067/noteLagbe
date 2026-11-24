@@ -58,6 +58,12 @@ public class AdminService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.notelagbe.repository.CreditTransactionRepository creditTransactionRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CreditWalletService creditWalletService;
+
     private static final List<ResourceType> NOTE_RESOURCE_TYPES = List.of(
             ResourceType.NOTE,
             ResourceType.LAB_HAND_NOTE,
@@ -146,7 +152,27 @@ public class AdminService {
         List<User> visibleUsers = isSuperAdmin
                 ? userRepository.findAll(Sort.by(Sort.Direction.DESC, "id"))
                 : userRepository.findByRoleOrderByIdDesc(Role.ROLE_STUDENT);
-        return visibleUsers.stream().map(u -> new StaffResponseDto(
+
+        Map<Long, Integer> balanceMap = new HashMap<>();
+        if (creditTransactionRepository != null) {
+            try {
+                List<Object[]> rows = creditTransactionRepository.calculateAllActiveBalances(LocalDateTime.now());
+                if (rows != null) {
+                    for (Object[] row : rows) {
+                        if (row != null && row.length >= 2 && row[0] != null) {
+                            Long uId = ((Number) row[0]).longValue();
+                            int bal = row[1] != null ? ((Number) row[1]).intValue() : 0;
+                            balanceMap.put(uId, bal);
+                        }
+                    }
+                }
+            } catch (Exception ex) {
+                log.warn("[AdminService] Failed loading batch credit balances: {}", ex.getMessage());
+            }
+        }
+
+        return visibleUsers.stream().map(u -> {
+            StaffResponseDto dto = new StaffResponseDto(
                 u.getId(),
                 u.getName(),
                 u.getEmail(),
@@ -156,7 +182,20 @@ public class AdminService {
                 u.isEnabled(),
                 u.getPhone(),
                 u.getAddress()
-        )).toList();
+            );
+            dto.setCreditBalance(balanceMap.getOrDefault(u.getId(), 0));
+            return dto;
+        }).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getStudentWalletOverview(Long userId) {
+        User student = userRepository.findById(userId)
+                .orElseThrow(() -> new ApiException("User not found with ID: " + userId, org.springframework.http.HttpStatus.NOT_FOUND));
+        if (creditWalletService != null) {
+            return creditWalletService.getWalletOverview(student);
+        }
+        return Map.of("balance", 0, "history", List.of());
     }
 
     @Transactional

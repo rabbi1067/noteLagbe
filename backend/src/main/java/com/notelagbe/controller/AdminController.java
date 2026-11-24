@@ -628,6 +628,14 @@ public class AdminController {
         return ResponseEntity.ok(adminService.getStudentUnlockedCourses(userId, resolveActor(userDetails)));
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN', 'MANAGER')")
+    @GetMapping("/users/{userId}/wallet")
+    public ResponseEntity<Map<String, Object>> getStudentWalletForAdmin(
+            @PathVariable Long userId,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        return ResponseEntity.ok(adminService.getStudentWalletOverview(userId));
+    }
+
     @PreAuthorize("hasRole('SUPER_ADMIN')")
     @DeleteMapping("/users/{userId}/unlocked-courses/{courseId}")
     public ResponseEntity<Map<String, Object>> revokeStudentUnlockedCourse(

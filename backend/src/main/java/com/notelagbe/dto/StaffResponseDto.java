@@ -12,6 +12,7 @@ public class StaffResponseDto {
     private boolean enabled = true;
     private String phone;
     private String address;
+    private int creditBalance = 0;
 
     public StaffResponseDto() {}
 
@@ -81,4 +82,7 @@ public class StaffResponseDto {
 
     public String getAddress() { return address; }
     public void setAddress(String address) { this.address = address; }
+
+    public int getCreditBalance() { return creditBalance; }
+    public void setCreditBalance(int creditBalance) { this.creditBalance = creditBalance; }
 }
