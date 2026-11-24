@@ -220,7 +220,28 @@ export default function AdminAnalyticsView({
     );
   }
 
-  if (!data) return null;
+  if (!data) {
+    return (
+      <div className="p-12 text-center rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+        <AlertCircle className="w-10 h-10 text-amber-500 mx-auto" />
+        <h3 className="text-base font-bold text-slate-800 dark:text-slate-200">
+          {language === "bn" ? "অ্যানালিটিক্স ডেটা লোড করা যায়নি" : "Unable to load analytics telemetry"}
+        </h3>
+        <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+          {language === "bn"
+            ? "সার্ভার সাময়িক রিস্টার্ট বা নেটওয়ার্ক সংযোগের কারণে অ্যানালিটিক্স রিপোর্ট লোড হতে পারেনি। অনুগ্রহ করে পুনরায় চেষ্টা করুন।"
+            : "The analytics service is momentarily reconnecting. Please click retry to reload platform metrics."}
+        </p>
+        <button
+          onClick={() => fetchAnalytics(true)}
+          className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white font-bold text-xs inline-flex items-center gap-2 cursor-pointer transition-all shadow-sm"
+        >
+          <RefreshCw className="w-3.5 h-3.5" />
+          <span>{language === "bn" ? "আবার চেষ্টা করুন" : "Retry Loading"}</span>
+        </button>
+      </div>
+    );
+  }
 
   // Donut chart angles & slices for Payment Methods
   const methodKeys = ["BKASH", "NAGAD", "ROCKET"];

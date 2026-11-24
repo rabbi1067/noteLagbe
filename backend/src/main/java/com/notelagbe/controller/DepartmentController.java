@@ -22,22 +22,22 @@ public class DepartmentController {
     public ResponseEntity<Map<String, Object>> getDepartments(
             @RequestParam(required = false, defaultValue = "false") boolean refresh) {
         List<DepartmentResponseDto> depts = departmentService.getDepartments(refresh);
-        return ResponseEntity.ok(Map.of(
-                "success", true,
-                "source", departmentService.getLastSource(),
-                "totalDepartments", depts.size(),
-                "departments", depts
-        ));
+        Map<String, Object> resp = new java.util.LinkedHashMap<>();
+        resp.put("success", true);
+        resp.put("source", departmentService.getLastSource() != null ? departmentService.getLastSource() : "verified_official_fallback");
+        resp.put("totalDepartments", depts != null ? depts.size() : 0);
+        resp.put("departments", depts != null ? depts : java.util.Collections.emptyList());
+        return ResponseEntity.ok(resp);
     }
 
     @PostMapping("/sync")
     public ResponseEntity<Map<String, Object>> forceSync() {
         List<DepartmentResponseDto> depts = departmentService.getDepartments(true);
-        return ResponseEntity.ok(Map.of(
-                "success", true,
-                "message", "Successfully synced departments directly from Southeast University (seu.edu.bd/programs)",
-                "totalDepartments", depts.size(),
-                "departments", depts
-        ));
+        Map<String, Object> resp = new java.util.LinkedHashMap<>();
+        resp.put("success", true);
+        resp.put("message", "Successfully synced departments directly from Southeast University (seu.edu.bd/programs)");
+        resp.put("totalDepartments", depts != null ? depts.size() : 0);
+        resp.put("departments", depts != null ? depts : java.util.Collections.emptyList());
+        return ResponseEntity.ok(resp);
     }
 }
