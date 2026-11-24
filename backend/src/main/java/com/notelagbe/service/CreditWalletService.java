@@ -109,86 +109,94 @@ public class CreditWalletService {
             throw new ApiException("Target course is required", HttpStatus.BAD_REQUEST);
         }
 
-        LocalDateTime now = LocalDateTime.now();
-        int activeBalance = getActiveBalance(user.getId());
-        if (activeBalance < COURSE_UNLOCK_CREDIT_COST) {
-            throw new ApiException(
-                    String.format(Locale.US, "Insufficient credits. You have %d credits, but %d credits are required to unlock a course.",
-                            activeBalance, COURSE_UNLOCK_CREDIT_COST),
-                    HttpStatus.BAD_REQUEST
+        // Thread-safe isolation per user to prevent concurrent double-spend race conditions
+        synchronized (("user-wallet-lock:" + user.getId()).intern()) {
+            LocalDateTime now = LocalDateTime.now();
+            int activeBalance = getActiveBalance(user.getId());
+            if (activeBalance < COURSE_UNLOCK_CREDIT_COST) {
+                throw new ApiException(
+                        String.format(Locale.US, "Insufficient credits. You have %d credits, but %d credits are required to unlock a course.",
+                                activeBalance, COURSE_UNLOCK_CREDIT_COST),
+                        HttpStatus.BAD_REQUEST
+                );
+            }
+
+            // 1. Deduct 10 credits using FIFO (First-In, First-Out on batches expiring soonest)
+            List<CreditTransaction> activeBatches = creditRepo.findActiveEarningBatches(user.getId(), now);
+            int needed = COURSE_UNLOCK_CREDIT_COST;
+
+            for (CreditTransaction batch : activeBatches) {
+                if (needed <= 0) break;
+                int availableInBatch = batch.getRemainingAmount();
+                if (availableInBatch <= 0) continue;
+                if (availableInBatch <= needed) {
+                    needed -= availableInBatch;
+                    batch.setRemainingAmount(0);
+                } else {
+                    batch.setRemainingAmount(availableInBatch - needed);
+                    needed = 0;
+                }
+                creditRepo.save(batch);
+            }
+
+            if (needed > 0) {
+                throw new ApiException("Insufficient active unspent credits available in your wallet.", HttpStatus.BAD_REQUEST);
+            }
+
+            // 2. Record the debit transaction
+            String desc = String.format(Locale.US, "Unlocked %s (%s) for 6 Months",
+                    course.getCode(),
+                    teacher != null ? teacher.getName() : "All Faculty");
+
+            CreditTransaction debitTx = new CreditTransaction(
+                    user,
+                    -COURSE_UNLOCK_CREDIT_COST,
+                    0,
+                    CreditTransactionType.COURSE_UNLOCK,
+                    desc,
+                    course.getId(),
+                    null
             );
-        }
+            creditRepo.save(debitTx);
 
-        // 1. Deduct 10 credits using FIFO (First-In, First-Out on batches expiring soonest)
-        List<CreditTransaction> activeBatches = creditRepo.findActiveEarningBatches(user.getId(), now);
-        int needed = COURSE_UNLOCK_CREDIT_COST;
+            // 3. Unlock the course for 6 months (180 days / Full Semester)
+            LocalDateTime rewardExpiresAt = LocalDateTime.now().plusMonths(DEFAULT_CREDIT_VALIDITY_MONTHS);
 
-        for (CreditTransaction batch : activeBatches) {
-            if (needed <= 0) break;
-            int availableInBatch = batch.getRemainingAmount();
-            if (availableInBatch <= needed) {
-                needed -= availableInBatch;
-                batch.setRemainingAmount(0);
+            if (teacher != null) {
+                Optional<UnlockedCourse> existing = unlockedCourseRepo.findByUserIdAndCourseIdAndTeacherId(user.getId(), course.getId(), teacher.getId());
+                if (existing.isPresent()) {
+                    UnlockedCourse uc = existing.get();
+                    LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(now)) ? uc.getExpiresAt() : now;
+                    uc.setExpiresAt(base.plusMonths(DEFAULT_CREDIT_VALIDITY_MONTHS));
+                    uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
+                    unlockedCourseRepo.save(uc);
+                } else {
+                    unlockedCourseRepo.save(new UnlockedCourse(user, course, teacher, UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
+                }
             } else {
-                batch.setRemainingAmount(availableInBatch - needed);
-                needed = 0;
+                Optional<UnlockedCourse> existing = unlockedCourseRepo.findByUserIdAndCourseIdAndTeacherIsNull(user.getId(), course.getId());
+                if (existing.isPresent()) {
+                    UnlockedCourse uc = existing.get();
+                    LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(now)) ? uc.getExpiresAt() : now;
+                    uc.setExpiresAt(base.plusMonths(DEFAULT_CREDIT_VALIDITY_MONTHS));
+                    uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
+                    unlockedCourseRepo.save(uc);
+                } else {
+                    unlockedCourseRepo.save(new UnlockedCourse(user, course, UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
+                }
             }
-            creditRepo.save(batch);
+
+            int remainingBalance = getActiveBalance(user.getId());
+            log.info("User {} unlocked course {} with credits. Remaining balance: {}", user.getEmail(), course.getCode(), remainingBalance);
+
+            Map<String, Object> result = new HashMap<>();
+            result.put("success", true);
+            result.put("courseCode", course.getCode());
+            result.put("expiresAt", rewardExpiresAt);
+            result.put("remainingBalance", remainingBalance);
+            result.put("message", "Course successfully unlocked for 6 months!");
+            return result;
         }
-
-        // 2. Record the debit transaction
-        String desc = String.format(Locale.US, "Unlocked %s (%s) for 6 Months",
-                course.getCode(),
-                teacher != null ? teacher.getName() : "All Faculty");
-
-        CreditTransaction debitTx = new CreditTransaction(
-                user,
-                -COURSE_UNLOCK_CREDIT_COST,
-                0,
-                CreditTransactionType.COURSE_UNLOCK,
-                desc,
-                course.getId(),
-                null
-        );
-        creditRepo.save(debitTx);
-
-        // 3. Unlock the course for 6 months (180 days / Full Semester)
-        LocalDateTime rewardExpiresAt = LocalDateTime.now().plusMonths(DEFAULT_CREDIT_VALIDITY_MONTHS);
-
-        if (teacher != null) {
-            Optional<UnlockedCourse> existing = unlockedCourseRepo.findByUserIdAndCourseIdAndTeacherId(user.getId(), course.getId(), teacher.getId());
-            if (existing.isPresent()) {
-                UnlockedCourse uc = existing.get();
-                LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(now)) ? uc.getExpiresAt() : now;
-                uc.setExpiresAt(base.plusMonths(DEFAULT_CREDIT_VALIDITY_MONTHS));
-                uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
-                unlockedCourseRepo.save(uc);
-            } else {
-                unlockedCourseRepo.save(new UnlockedCourse(user, course, teacher, UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
-            }
-        } else {
-            Optional<UnlockedCourse> existing = unlockedCourseRepo.findByUserIdAndCourseIdAndTeacherIsNull(user.getId(), course.getId());
-            if (existing.isPresent()) {
-                UnlockedCourse uc = existing.get();
-                LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(now)) ? uc.getExpiresAt() : now;
-                uc.setExpiresAt(base.plusMonths(DEFAULT_CREDIT_VALIDITY_MONTHS));
-                uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
-                unlockedCourseRepo.save(uc);
-            } else {
-                unlockedCourseRepo.save(new UnlockedCourse(user, course, UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
-            }
-        }
-
-        int remainingBalance = getActiveBalance(user.getId());
-        log.info("User {} unlocked course {} with credits. Remaining balance: {}", user.getEmail(), course.getCode(), remainingBalance);
-
-        Map<String, Object> result = new HashMap<>();
-        result.put("success", true);
-        result.put("courseCode", course.getCode());
-        result.put("expiresAt", rewardExpiresAt);
-        result.put("remainingBalance", remainingBalance);
-        result.put("message", "Course successfully unlocked for 6 months!");
-        return result;
     }
 
     /**

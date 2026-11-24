@@ -1,5 +1,6 @@
 package com.notelagbe.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
@@ -7,7 +8,8 @@ import java.time.LocalDateTime;
 @Table(name = "unlocked_courses", uniqueConstraints = {
     @UniqueConstraint(columnNames = {"user_id", "course_id", "teacher_id"})
 }, indexes = {
-    @Index(name = "idx_unlocked_user_id", columnList = "user_id")
+    @Index(name = "idx_unlocked_user_id", columnList = "user_id"),
+    @Index(name = "idx_unlocked_user_course", columnList = "user_id, course_id")
 })
 public class UnlockedCourse {
 
@@ -15,7 +17,8 @@ public class UnlockedCourse {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.EAGER)
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 

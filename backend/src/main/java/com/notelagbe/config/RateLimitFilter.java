@@ -145,6 +145,7 @@ public class RateLimitFilter implements Filter {
         }
 
         String clientIp = getClientIP(request);
+        String clientIdentifier = getClientIdentifier(request, clientIp);
 
         // 1. Rapid Mutation Burst Guard (< 350ms anti-rapid-click shield)
         // Protects against user spam-clicking submit buttons or double-clicking forms
@@ -152,7 +153,7 @@ public class RateLimitFilter implements Filter {
                              "DELETE".equalsIgnoreCase(method) || "PATCH".equalsIgnoreCase(method);
 
         if (isMutation) {
-            String burstKey = clientIp + ":" + method + ":" + path;
+            String burstKey = clientIdentifier + ":" + method + ":" + path;
             long now = System.currentTimeMillis();
             Long lastTime = lastMutationTimes.put(burstKey, now);
             if (lastTime != null && (now - lastTime) < 350) {
@@ -163,7 +164,7 @@ public class RateLimitFilter implements Filter {
                 response.getWriter().write(
                         "{\"status\": 429, \"error\": \"Too Many Requests\", \"message\": \"You are clicking too fast! Please slow down and wait a moment before trying again.\", \"bengaliMessage\": \"আপনি খুব দ্রুত ক্লিক করছেন! দয়া করে কিছুক্ষণ অপেক্ষা করে আবার চেষ্টা করুন।\", \"retryAfterSeconds\": 1}"
                 );
-                log.warn("[RateLimit-Burst] Blocked rapid burst clicks: ip={}, method={}, path={}, deltaMs={}", clientIp, method, path, (now - lastTime));
+                log.warn("[RateLimit-Burst] Blocked rapid burst clicks: id={}, method={}, path={}, deltaMs={}", clientIdentifier, method, path, (now - lastTime));
                 return;
             }
         }
@@ -184,7 +185,7 @@ public class RateLimitFilter implements Filter {
             cleanupIdleBuckets();
         }
         String tierKey = getTierKey(path, method);
-        String bucketKey = clientIp + ":" + tierKey;
+        String bucketKey = clientIdentifier + ":" + tierKey;
 
         BucketEntry entry = buckets.compute(bucketKey, (k, old) -> {
             if (old == null) {
@@ -254,6 +255,22 @@ public class RateLimitFilter implements Filter {
         return false;
     }
 
+    private String getClientIdentifier(HttpServletRequest request, String clientIp) {
+        String authHeader = request.getHeader("Authorization");
+        if (authHeader != null && authHeader.startsWith("Bearer ") && tokenProvider != null) {
+            String token = authHeader.substring(7).trim();
+            if (!token.isEmpty() && tokenProvider.validateToken(token)) {
+                try {
+                    String username = tokenProvider.getUsernameFromToken(token);
+                    if (username != null && !username.isBlank()) {
+                        return "u:" + username.trim().toLowerCase();
+                    }
+                } catch (Exception ignored) {}
+            }
+        }
+        return "ip:" + clientIp;
+    }
+
     private String getClientIP(HttpServletRequest request) {
         // Priority 1: Cloudflare tunnel (only trust if verified via CF-Ray)
         String cfRay = request.getHeader("CF-Ray");
@@ -264,20 +281,24 @@ public class RateLimitFilter implements Filter {
             }
         }
 
-        // Priority 2: Reverse proxy (Render / Vercel proxy)
-        // Reverse proxies append client IP to the end of X-Forwarded-For. To prevent
-        // an attacker from prepending fake IPs on the left, we parse from right to left.
+        // Priority 2: X-Real-IP (Vercel / Nginx reverse proxy forwards true client IP)
+        String realIp = sanitizeIpCandidate(request.getHeader("X-Real-IP"));
+        if (realIp != null && !isLoopbackLiteral(realIp) && !isInternalSubnet(realIp)) {
+            return realIp;
+        }
+
+        // Priority 3: X-Forwarded-For (Leftmost public IP is the originating client)
         String xfHeader = request.getHeader("X-Forwarded-For");
         if (xfHeader != null && !xfHeader.isEmpty()) {
             String[] parts = xfHeader.split(",");
-            for (int i = parts.length - 1; i >= 0; i--) {
-                String candidate = sanitizeIpCandidate(parts[i]);
+            for (String part : parts) {
+                String candidate = sanitizeIpCandidate(part);
                 if (candidate != null && !isLoopbackLiteral(candidate) && !isInternalSubnet(candidate)) {
                     return candidate;
                 }
             }
-            for (int i = parts.length - 1; i >= 0; i--) {
-                String candidate = sanitizeIpCandidate(parts[i]);
+            for (String part : parts) {
+                String candidate = sanitizeIpCandidate(part);
                 if (candidate != null && !isLoopbackLiteral(candidate)) {
                     return candidate;
                 }

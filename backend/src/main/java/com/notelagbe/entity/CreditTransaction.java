@@ -1,12 +1,14 @@
 package com.notelagbe.entity;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
 
 @Entity
 @Table(name = "credit_transactions", indexes = {
     @Index(name = "idx_credit_user_id", columnList = "user_id"),
-    @Index(name = "idx_credit_expires_at", columnList = "expires_at")
+    @Index(name = "idx_credit_expires_at", columnList = "expires_at"),
+    @Index(name = "idx_credit_user_exp_rem", columnList = "user_id, expires_at, remainingAmount")
 })
 public class CreditTransaction {
 
@@ -14,7 +16,8 @@ public class CreditTransaction {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @ManyToOne(fetch = FetchType.EAGER)
+    @JsonIgnore
+    @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "user_id", nullable = false)
     private User user;
 

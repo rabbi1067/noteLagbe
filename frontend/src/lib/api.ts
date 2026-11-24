@@ -70,6 +70,9 @@ const SAFE_COLD_START_RETRY_ENDPOINTS = new Set([
   "/auth/forgot-password",
   "/auth/verify-reset-code",
   "/auth/reset-password",
+  "/wallet",
+  "/wallet/unlock",
+  "/contributions",
 ]);
 
 const WARMUP_COOLDOWN_MS = 45_000;
@@ -498,7 +501,7 @@ async function executeFetch<T>(endpoint: string, options: RequestInit = {}): Pro
   try {
     response = await fetchWithTimeout(`${requestPrimaryBase}${endpoint}`, requestInit, firstTimeoutMs);
     if (
-      canRetryOnColdStart &&
+      (canRetryOnColdStart || (!isFormData && (response.status === 502 || response.status === 503 || response.status === 504))) &&
       (response.status === 502 || response.status === 503 || response.status === 504)
     ) {
       emitWakingNotice(2);
