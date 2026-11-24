@@ -1389,7 +1389,7 @@ export default function AdminDashboardPage() {
   const [savingTeacher, setSavingTeacher] = useState(false);
   const [uploadingTeacherImage, setUploadingTeacherImage] = useState(false);
 
-  // Activity & Audit Logs State (365-Day Rolling Retention)
+  // Activity & Audit Logs State (Dynamic Rolling Retention)
   const [activityLogsData, setActivityLogsData] = useState<{
     items: any[];
     currentPage: number;
@@ -1399,6 +1399,7 @@ export default function AdminDashboardPage() {
     retentionPolicy: string;
     todayCount: number;
     uniqueIpCount: number;
+    retentionDays?: number;
   }>({
     items: [],
     currentPage: 1,
@@ -1408,16 +1409,42 @@ export default function AdminDashboardPage() {
     retentionPolicy: "Rolling 365-Day Retention Window",
     todayCount: 0,
     uniqueIpCount: 0,
+    retentionDays: 365,
   });
   const [activityLogPage, setActivityLogPage] = useState(1);
   const [activityLogSearch, setActivityLogSearch] = useState("");
   const [activityLogCategory, setActivityLogCategory] = useState("ALL");
   const [loadingActivityLogs, setLoadingActivityLogs] = useState(false);
+  const [updatingActivityLogRetention, setUpdatingActivityLogRetention] = useState(false);
   const [showClearLogsModal, setShowClearLogsModal] = useState(false);
   const [clearLogsPassword, setClearLogsPassword] = useState("");
   const [showClearLogsPassword, setShowClearLogsPassword] = useState(false);
   const [clearingLogs, setClearingLogs] = useState(false);
   const [clearLogsError, setClearLogsError] = useState("");
+
+  const handleUpdateActivityLogRetention = async (days: number) => {
+    if (!isSuperAdmin || user?.role !== "ROLE_SUPER_ADMIN") {
+      toast.error("Only Super Administrators can change the rolling audit retention window.");
+      return;
+    }
+    setUpdatingActivityLogRetention(true);
+    try {
+      const res = await api.admin.updateActivityLogRetention(days);
+      const label = res?.windowLabel || `${days} Days`;
+      setActivityLogsData((prev) => ({
+        ...prev,
+        retentionDays: res?.retentionDays || days,
+        retentionPolicy: `Rolling ${label} (Auto-Purges Daily @ 2:00 AM)`,
+      }));
+      toast.success(`Activity log rolling retention window updated to ${label}`);
+      loadActivityLogs(1, activityLogSearch, activityLogCategory);
+      notifyDataChanged("activity_log", "retention_updated", days);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to update retention policy.");
+    } finally {
+      setUpdatingActivityLogRetention(false);
+    }
+  };
 
   const loadActivityLogs = useCallback(
     async (page = 1, search = "", category = "ALL") => {
@@ -12156,13 +12183,31 @@ export default function AdminDashboardPage() {
 
                 <div className="flex items-center gap-2.5 shrink-0 flex-wrap">
                   <div className="px-3.5 py-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 text-right">
-                    <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider flex items-center gap-1">
+                    <div className="text-[10px] text-slate-400 font-bold uppercase tracking-wider flex items-center gap-1 mb-0.5">
                       <Clock className="w-3 h-3 text-blue-500" />
                       Rolling Retention Window
                     </div>
-                    <div className="text-xs font-black text-blue-600 dark:text-blue-400">
-                      365 Days Active (Auto-Purges Daily)
-                    </div>
+                    {isSuperAdmin && user?.role === "ROLE_SUPER_ADMIN" ? (
+                      <div className="relative flex items-center justify-end">
+                        <select
+                          value={activityLogsData.retentionDays || 365}
+                          onChange={(e) => handleUpdateActivityLogRetention(Number(e.target.value))}
+                          disabled={updatingActivityLogRetention}
+                          aria-label="Select Activity Log Rolling Retention Window"
+                          className="bg-transparent text-xs font-black text-blue-600 dark:text-blue-400 focus:outline-none cursor-pointer pr-4 appearance-none hover:underline"
+                        >
+                          <option value={30} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">1 Month (30 Days)</option>
+                          <option value={90} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">3 Months (90 Days - 1 Semester)</option>
+                          <option value={180} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">6 Months (180 Days)</option>
+                          <option value={365} className="bg-white dark:bg-slate-900 text-slate-900 dark:text-white">12 Months (365 Days - 1 Year)</option>
+                        </select>
+                        <ChevronDown className="w-3 h-3 text-blue-500 absolute right-0 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      </div>
+                    ) : (
+                      <div className="text-xs font-black text-blue-600 dark:text-blue-400">
+                        {activityLogsData.retentionDays ? `${activityLogsData.retentionDays} Days Active (Auto-Purges Daily)` : "365 Days Active (Auto-Purges Daily)"}
+                      </div>
+                    )}
                   </div>
 
                   <div className="flex items-center gap-2">
@@ -12197,7 +12242,7 @@ export default function AdminDashboardPage() {
                   <div>
                     <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Total Recorded Events</span>
                     <span className="text-2xl font-black text-slate-900 dark:text-white mt-0.5 block">{activityLogsData.totalItems}</span>
-                    <span className="text-[10px] text-slate-500 dark:text-slate-400">Within 365-day retention window</span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">Within {activityLogsData.retentionDays || 365}-day retention window</span>
                   </div>
                   <div className="w-10 h-10 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
                     <FileText className="w-5 h-5" />
@@ -12233,7 +12278,9 @@ export default function AdminDashboardPage() {
                   <div>
                     <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider block">Auto-Purge Engine</span>
                     <span className="text-sm font-black text-amber-600 dark:text-amber-400 mt-1 block">Every Night @ 2:00 AM</span>
-                    <span className="text-[10px] text-slate-500 dark:text-slate-400">Prunes records older than 1 year</span>
+                    <span className="text-[10px] text-slate-500 dark:text-slate-400">
+                      Prunes records older than {(activityLogsData.retentionDays || 365) <= 30 ? "1 month (30 days)" : (activityLogsData.retentionDays || 365) <= 90 ? "3 months (1 semester)" : (activityLogsData.retentionDays || 365) <= 180 ? "6 months (180 days)" : "1 year (365 days)"}
+                    </span>
                   </div>
                   <div className="w-10 h-10 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
                     <ShieldCheck className="w-5 h-5" />
@@ -12393,10 +12440,16 @@ export default function AdminDashboardPage() {
                             <span className={`px-2 py-0.5 rounded text-[10px] font-mono font-black border ${
                               log.action === "LOGS_CLEAR_DENIED" || log.action?.includes("FAILED") || log.action?.includes("BLOCKED") || (log.status || "").toUpperCase() === "FAILED" || (log.status || "").toUpperCase() === "DENIED"
                                 ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25"
+                                : log.action === "COURSE_UNLOCK_CREDIT" || log.action === "WALLET_CREDIT_SPENT"
+                                ? "bg-purple-500/15 text-purple-600 dark:text-purple-300 border-purple-500/30"
+                                : log.action === "WALLET_CREDIT_EARNED"
+                                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30"
+                                : log.action === "COURSE_UNLOCK_QUOTA" || log.action === "COURSE_UNLOCK" || log.action === "COURSE_LOCK"
+                                ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border-cyan-500/25"
+                                : log.action === "ACTIVITY_RETENTION_UPDATE" || log.action === "ACTIVITY_LOG_RETENTION_UPDATE"
+                                ? "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30"
                                 : log.action?.includes("LOGIN") || log.action === "USER_REGISTER" || log.action?.includes("RESET")
                                 ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
-                                : log.action === "COURSE_UNLOCK" || log.action === "COURSE_LOCK"
-                                ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border-cyan-500/25"
                                 : log.actionType === "BILLING" || log.action?.startsWith("PAYMENT_") || log.action?.startsWith("WAIVER_")
                                 ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25"
                                 : log.actionType === "CONTENT" || log.action?.startsWith("RESOURCE_")
@@ -12503,10 +12556,16 @@ export default function AdminDashboardPage() {
                                 <span className={`px-2.5 py-1 rounded-md text-[10px] font-black font-mono border ${
                                   log.action === "LOGS_CLEAR_DENIED" || log.action?.includes("FAILED") || log.action?.includes("BLOCKED") || (log.status || "").toUpperCase() === "FAILED" || (log.status || "").toUpperCase() === "DENIED"
                                     ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/25"
+                                    : log.action === "COURSE_UNLOCK_CREDIT" || log.action === "WALLET_CREDIT_SPENT"
+                                    ? "bg-purple-500/15 text-purple-600 dark:text-purple-300 border-purple-500/30"
+                                    : log.action === "WALLET_CREDIT_EARNED"
+                                    ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30"
+                                    : log.action === "COURSE_UNLOCK_QUOTA" || log.action === "COURSE_UNLOCK" || log.action === "COURSE_LOCK"
+                                    ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border-cyan-500/25"
+                                    : log.action === "ACTIVITY_RETENTION_UPDATE" || log.action === "ACTIVITY_LOG_RETENTION_UPDATE"
+                                    ? "bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/30"
                                     : log.action?.includes("LOGIN") || log.action === "USER_REGISTER" || log.action?.includes("RESET")
                                     ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/25"
-                                    : log.action === "COURSE_UNLOCK" || log.action === "COURSE_LOCK"
-                                    ? "bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border-cyan-500/25"
                                     : log.actionType === "BILLING" || log.action?.startsWith("PAYMENT_") || log.action?.startsWith("WAIVER_")
                                     ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/25"
                                     : log.actionType === "CONTENT" || log.action?.startsWith("RESOURCE_")
@@ -12634,7 +12693,7 @@ export default function AdminDashboardPage() {
                     setActivityLogPage(newPage);
                     loadActivityLogs(newPage, activityLogSearch, activityLogCategory);
                   }}
-                  itemName="activity logs (365-day retention)"
+                  itemName={`activity logs (${activityLogsData.retentionDays || 365}-day retention)`}
                 />
               </div>
             </div>

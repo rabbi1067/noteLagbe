@@ -11,6 +11,7 @@ public class ActivityLogPageResponse {
     private String retentionPolicy;
     private long todayCount;
     private long uniqueIpCount;
+    private int retentionDays;
 
     public ActivityLogPageResponse() {}
 
@@ -23,6 +24,12 @@ public class ActivityLogPageResponse {
         this.retentionPolicy = retentionPolicy;
         this.todayCount = todayCount;
         this.uniqueIpCount = uniqueIpCount;
+        this.retentionDays = 365;
+    }
+
+    public ActivityLogPageResponse(List<ActivityLogResponseDto> items, int currentPage, int totalPages, long totalItems, int itemsPerPage, String retentionPolicy, long todayCount, long uniqueIpCount, int retentionDays) {
+        this(items, currentPage, totalPages, totalItems, itemsPerPage, retentionPolicy, todayCount, uniqueIpCount);
+        this.retentionDays = retentionDays;
     }
 
     public List<ActivityLogResponseDto> getItems() { return items; }
@@ -48,4 +55,7 @@ public class ActivityLogPageResponse {
 
     public long getUniqueIpCount() { return uniqueIpCount; }
     public void setUniqueIpCount(long uniqueIpCount) { this.uniqueIpCount = uniqueIpCount; }
+
+    public int getRetentionDays() { return retentionDays; }
+    public void setRetentionDays(int retentionDays) { this.retentionDays = retentionDays; }
 }

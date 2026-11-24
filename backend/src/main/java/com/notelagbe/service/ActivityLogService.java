@@ -3,8 +3,11 @@ package com.notelagbe.service;
 import com.notelagbe.dto.ActivityLogPageResponse;
 import com.notelagbe.dto.ActivityLogResponseDto;
 import com.notelagbe.entity.ActivityLog;
+import com.notelagbe.entity.SystemSetting;
 import com.notelagbe.entity.User;
+import com.notelagbe.exception.ApiException;
 import com.notelagbe.repository.ActivityLogRepository;
+import com.notelagbe.repository.SystemSettingRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -20,18 +23,30 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
 
 @Service
 public class ActivityLogService {
 
     private static final Logger log = LoggerFactory.getLogger(ActivityLogService.class);
 
+    public static final String SETTING_KEY_ACTIVITY_LOG_RETENTION_DAYS = "activity_log_retention_days";
+    public static final int DEFAULT_RETENTION_DAYS = 365;
+    public static final int MIN_RETENTION_DAYS = 30; // 1 Month
+    public static final int MAX_RETENTION_DAYS = 365; // 12 Months
+
     private final ActivityLogRepository activityLogRepository;
     private final LiveSyncService liveSyncService;
+    private final SystemSettingRepository systemSettingRepository;
 
-    public ActivityLogService(ActivityLogRepository activityLogRepository, LiveSyncService liveSyncService) {
+    public ActivityLogService(ActivityLogRepository activityLogRepository, LiveSyncService liveSyncService, SystemSettingRepository systemSettingRepository) {
         this.activityLogRepository = activityLogRepository;
         this.liveSyncService = liveSyncService;
+        this.systemSettingRepository = systemSettingRepository;
+    }
+
+    public ActivityLogService(ActivityLogRepository activityLogRepository, LiveSyncService liveSyncService) {
+        this(activityLogRepository, liveSyncService, null);
     }
 
     private static String clip(String val, int maxLen) {
@@ -189,8 +204,59 @@ public class ActivityLogService {
         return browser + " on " + os;
     }
 
+    public int getRetentionDays() {
+        if (systemSettingRepository == null) return DEFAULT_RETENTION_DAYS;
+        return systemSettingRepository.findBySettingKey(SETTING_KEY_ACTIVITY_LOG_RETENTION_DAYS)
+                .map(SystemSetting::getSettingValue)
+                .map(val -> {
+                    try {
+                        int parsed = Integer.parseInt(val.trim());
+                        if (parsed >= MIN_RETENTION_DAYS && parsed <= MAX_RETENTION_DAYS) {
+                            return parsed;
+                        }
+                    } catch (NumberFormatException ignored) {}
+                    return DEFAULT_RETENTION_DAYS;
+                })
+                .orElse(DEFAULT_RETENTION_DAYS);
+    }
+
+    @Transactional
+    public Map<String, Object> updateRetentionDays(int days) {
+        if (days < MIN_RETENTION_DAYS || days > MAX_RETENTION_DAYS) {
+            throw new ApiException("Activity log retention window must be between " + MIN_RETENTION_DAYS + " and " + MAX_RETENTION_DAYS + " days.");
+        }
+        if (systemSettingRepository != null) {
+            SystemSetting setting = systemSettingRepository.findBySettingKey(SETTING_KEY_ACTIVITY_LOG_RETENTION_DAYS)
+                    .orElse(new SystemSetting(SETTING_KEY_ACTIVITY_LOG_RETENTION_DAYS, String.valueOf(days)));
+            setting.setSettingValue(String.valueOf(days));
+            systemSettingRepository.save(setting);
+        }
+        liveSyncService.broadcast("activity_log", "retention_updated", days);
+        log.info("[ActivityLog Retention] Super Admin updated rolling activity log retention policy to {} days.", days);
+        return getRetentionStatus();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Object> getRetentionStatus() {
+        int retentionDays = getRetentionDays();
+        LocalDateTime cutoff = LocalDateTime.now().minusDays(retentionDays);
+        return Map.of(
+                "retentionDays", retentionDays,
+                "windowLabel", formatRetentionLabel(retentionDays),
+                "cutoffDate", cutoff.toString(),
+                "autoPurgeSchedule", "Every Night @ 2:00 AM"
+        );
+    }
+
+    public static String formatRetentionLabel(int days) {
+        if (days <= 30) return "30 Days (1 Month)";
+        if (days <= 90) return "90 Days (3 Months / 1 Semester)";
+        if (days <= 180) return "180 Days (6 Months)";
+        return "365 Days (12 Months / 1 Year)";
+    }
+
     /**
-     * Query activity logs with 365-day rolling retention and server-side pagination.
+     * Query activity logs with dynamic rolling retention and server-side pagination.
      */
     @Transactional(readOnly = true)
     public ActivityLogPageResponse getActivityLogs(int page, int size, String search, String actionType) {
@@ -198,8 +264,9 @@ public class ActivityLogService {
         int safeSize = Math.min(100, Math.max(1, size));
         Pageable pageable = PageRequest.of(safePage, safeSize);
 
-        // 365-day rolling retention cutoff
-        LocalDateTime cutoff = LocalDateTime.now().minusDays(365);
+        // Dynamic rolling retention cutoff
+        int retentionDays = getRetentionDays();
+        LocalDateTime cutoff = LocalDateTime.now().minusDays(retentionDays);
         String safeSearch = search != null ? search.trim() : "";
         String safeActionType = (actionType != null && !actionType.isBlank() && !"ALL".equalsIgnoreCase(actionType))
                 ? actionType.trim().toUpperCase()
@@ -222,23 +289,25 @@ public class ActivityLogService {
                 Math.max(1, paged.getTotalPages()),
                 paged.getTotalElements(),
                 safeSize,
-                "Rolling 365-Day Retention Window (Records older than 1 year are automatically purged daily)",
+                "Rolling " + formatRetentionLabel(retentionDays) + " (Auto-Purges Daily @ 2:00 AM)",
                 todayCount,
-                uniqueIpCount
+                uniqueIpCount,
+                retentionDays
         );
     }
 
     /**
      * Automatic Rolling Purge: Runs every day at 2:00 AM.
-     * Deletes any activity log records older than 365 days (1 year).
+     * Deletes any activity log records older than the selected retention days.
      */
     @Scheduled(cron = "0 0 2 * * ?")
     @Transactional
     public void purgeExpiredLogs() {
-        LocalDateTime cutoff = LocalDateTime.now().minusDays(365);
+        int retentionDays = getRetentionDays();
+        LocalDateTime cutoff = LocalDateTime.now().minusDays(retentionDays);
         int deleted = activityLogRepository.deleteOlderThan(cutoff);
         if (deleted > 0) {
-            log.info("ActivityLog Retention Purge: Cleaned up {} records older than 365 days (before {})", deleted, cutoff);
+            log.info("ActivityLog Retention Purge: Cleaned up {} records older than {} days (before {})", deleted, retentionDays, cutoff);
         }
     }
 

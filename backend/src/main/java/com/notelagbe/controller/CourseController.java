@@ -68,7 +68,17 @@ public class CourseController {
         }
         boolean success = courseService.unlockCourse(code, userDetails.getUser());
         try {
-            activityLogService.logActivity("COURSE_UNLOCK", "CONTENT", "Student unlocked course: " + code.toUpperCase(), userDetails.getUser(), httpRequest);
+            String studentName = userDetails.getUser().getName() != null ? userDetails.getUser().getName() : userDetails.getUsername();
+            activityLogService.logActivity(
+                    "COURSE_UNLOCK_QUOTA",
+                    "CONTENT",
+                    String.format("Student %s (%s) unlocked course %s using Semester Plan Quota",
+                            studentName,
+                            userDetails.getUser().getEmail(),
+                            code.toUpperCase()),
+                    userDetails.getUser(),
+                    httpRequest
+            );
         } catch (Exception ignored) {}
         return ResponseEntity.ok(Map.of("success", success, "message", "Course materials successfully unlocked!"));
     }

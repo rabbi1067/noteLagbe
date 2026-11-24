@@ -182,6 +182,35 @@ public class AdminController {
         return ResponseEntity.ok(activityLogService.getActivityLogs(page - 1, size, search, actionType));
     }
 
+    @GetMapping("/activity-logs/retention")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<Map<String, Object>> getActivityLogRetention() {
+        return ResponseEntity.ok(activityLogService.getRetentionStatus());
+    }
+
+    @PutMapping("/activity-logs/retention")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    public ResponseEntity<Map<String, Object>> updateActivityLogRetention(
+            @RequestBody Map<String, Object> body,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        Object rawDays = body != null ? body.get("retentionDays") : null;
+        if (rawDays == null) {
+            throw new ApiException("retentionDays is required.");
+        }
+        int days;
+        try {
+            days = Integer.parseInt(rawDays.toString().trim());
+        } catch (NumberFormatException ex) {
+            throw new ApiException("retentionDays must be a valid integer.");
+        }
+
+        User actor = resolveActor(userDetails);
+        Map<String, Object> updated = activityLogService.updateRetentionDays(days);
+        logAdminAction(actor, "ACTIVITY_RETENTION_UPDATE", "SYSTEM",
+                formatActorPrefix(actor) + " updated rolling activity log retention window to " + days + " days (" + updated.get("windowLabel") + ")");
+        return ResponseEntity.ok(updated);
+    }
+
 
     @PostMapping("/cache/clear")
     @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
@@ -780,10 +809,30 @@ public class AdminController {
         String finalTeacher = (res != null && res.getTeacher() != null) ? res.getTeacher().getName() : "Central/General";
         String reward1 = c.getRequestedCourse1() != null ? c.getRequestedCourse1().getCode() : "N/A";
         String reward2 = c.getRequestedCourse2() != null ? c.getRequestedCourse2().getCode() : "N/A";
+        boolean isCreditReward = c.getRewardType() == ContributionRewardType.WALLET_10_CREDITS;
+        String rewardDesc = isCreditReward
+                ? "10 NoteLagbe Credits (Wallet)"
+                : (reward1 + ", " + reward2 + " (3 Months Quota)");
         logAdminAction(actor, "CONTRIBUTION_APPROVE", "CONTENT",
                 formatActorPrefix(actor) + " approved Student Submission #" + id + " (\"" + finalTitle + "\" • " + finalCourse
                         + " • Faculty: " + finalTeacher + ") from " + formatStudentLabel(c.getUser())
-                        + " — Rewards: " + reward1 + ", " + reward2);
+                        + " — Reward: " + rewardDesc);
+        if (isCreditReward && c.getUser() != null) {
+            try {
+                activityLogService.logActivity(
+                        "WALLET_CREDIT_EARNED",
+                        "BILLING",
+                        String.format("Student %s (%s) awarded +10 NoteLagbe Credits for approved academic contribution #%d (%s • %s)",
+                                c.getUser().getName() != null ? c.getUser().getName() : "Student",
+                                c.getUser().getEmail(),
+                                id,
+                                finalCourse,
+                                finalTitle),
+                        c.getUser(),
+                        httpRequest
+                );
+            } catch (Exception ignored) {}
+        }
         evictAnalyticsCache();
         return ResponseEntity.ok(c);
     }

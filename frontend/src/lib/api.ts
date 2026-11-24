@@ -1185,6 +1185,13 @@ export const api = {
       if (params?.actionType && params.actionType !== "ALL") q.set("actionType", params.actionType);
       return request<any>(`/admin/activity-logs?${q.toString()}`);
     },
+    getActivityLogRetention: () =>
+      request<{ retentionDays: number; windowLabel: string; cutoffDate: string; autoPurgeSchedule: string }>("/admin/activity-logs/retention"),
+    updateActivityLogRetention: (retentionDays: number) =>
+      request<{ retentionDays: number; windowLabel: string; cutoffDate: string; autoPurgeSchedule: string }>("/admin/activity-logs/retention", {
+        method: "PUT",
+        body: JSON.stringify({ retentionDays }),
+      }),
     clearActivityLogs: (password: string) =>
       request<any>("/admin/activity-logs/clear", {
         method: "POST",

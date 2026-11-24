@@ -8,6 +8,8 @@ import com.notelagbe.repository.CourseRepository;
 import com.notelagbe.repository.TeacherRepository;
 import com.notelagbe.repository.UserRepository;
 import com.notelagbe.service.CreditWalletService;
+import com.notelagbe.service.ActivityLogService;
+import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -24,12 +26,21 @@ public class WalletController {
     private final UserRepository userRepository;
     private final CourseRepository courseRepo;
     private final TeacherRepository teacherRepo;
+    private final ActivityLogService activityLogService;
+    private final HttpServletRequest httpRequest;
 
-    public WalletController(CreditWalletService walletService, UserRepository userRepository, CourseRepository courseRepo, TeacherRepository teacherRepo) {
+    public WalletController(CreditWalletService walletService,
+                            UserRepository userRepository,
+                            CourseRepository courseRepo,
+                            TeacherRepository teacherRepo,
+                            ActivityLogService activityLogService,
+                            HttpServletRequest httpRequest) {
         this.walletService = walletService;
         this.userRepository = userRepository;
         this.courseRepo = courseRepo;
         this.teacherRepo = teacherRepo;
+        this.activityLogService = activityLogService;
+        this.httpRequest = httpRequest;
     }
 
     private User getAuthenticatedUser(UserDetails userDetails) {
@@ -72,6 +83,25 @@ public class WalletController {
         }
 
         Map<String, Object> result = walletService.unlockCourseWithCredits(user, course, teacher);
+
+        try {
+            String teacherName = teacher != null ? teacher.getName() : "All Faculty";
+            Object remaining = result.get("remainingBalance");
+            String detailMsg = String.format("Student %s (%s) spent 10 Credits to unlock course %s (%s) for 6 Months. Remaining balance: %s credits",
+                    user.getName() != null ? user.getName() : "Student",
+                    user.getEmail(),
+                    course.getCode(),
+                    teacherName,
+                    remaining != null ? remaining.toString() : "0");
+            activityLogService.logActivity(
+                    "COURSE_UNLOCK_CREDIT",
+                    "CONTENT",
+                    detailMsg,
+                    user,
+                    httpRequest
+            );
+        } catch (Exception ignored) {}
+
         return ResponseEntity.ok(result);
     }
 }
