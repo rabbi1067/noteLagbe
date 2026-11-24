@@ -11,6 +11,7 @@ import com.notelagbe.repository.SystemSettingRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -39,6 +40,7 @@ public class ActivityLogService {
     private final LiveSyncService liveSyncService;
     private final SystemSettingRepository systemSettingRepository;
 
+    @Autowired
     public ActivityLogService(ActivityLogRepository activityLogRepository, LiveSyncService liveSyncService, SystemSettingRepository systemSettingRepository) {
         this.activityLogRepository = activityLogRepository;
         this.liveSyncService = liveSyncService;
