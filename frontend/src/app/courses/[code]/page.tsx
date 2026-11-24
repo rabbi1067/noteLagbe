@@ -154,26 +154,26 @@ export default function CourseDetailPage() {
     }
     try {
       const fetchOpts = forceFresh ? ({ cache: "no-store" } as RequestInit) : undefined;
-      const [cData, rData, revData] = await Promise.all([
+      const [cRes, rRes, revRes] = await Promise.allSettled([
         api.courses.getByCode(code),
         api.resources.getByCourse(code, fetchOpts),
         api.reviews.getByCourse(code),
       ]);
 
-      if (cData) {
-        setCourse(cData);
+      if (cRes.status === "fulfilled" && cRes.value) {
+        setCourse(cRes.value);
       }
-      if (Array.isArray(rData)) {
-        setResources(rData);
+      if (rRes.status === "fulfilled" && Array.isArray(rRes.value)) {
+        setResources(rRes.value);
         try {
           const userKey = user?.id ? String(user.id) : "anon";
-          localStorage.setItem(`notelagbe_res_u${userKey}_${code.toUpperCase()}`, JSON.stringify(rData));
+          localStorage.setItem(`notelagbe_res_u${userKey}_${code.toUpperCase()}`, JSON.stringify(rRes.value));
         } catch {}
       }
-      if (Array.isArray(revData)) {
-        setReviews(revData);
+      if (revRes.status === "fulfilled" && Array.isArray(revRes.value)) {
+        setReviews(revRes.value);
         try {
-          localStorage.setItem(`notelagbe_rev_${code.toUpperCase()}`, JSON.stringify(revData));
+          localStorage.setItem(`notelagbe_rev_${code.toUpperCase()}`, JSON.stringify(revRes.value));
         } catch {}
       }
 

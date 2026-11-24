@@ -203,37 +203,31 @@ export default function TeacherDetailPage() {
       api.reviews.getByTeacher(id).catch(() => []),
     ])
       .then(([tData, cData, rData, revData]) => {
-        if (tData) setTeacher(tData);
+        if (tData) {
+          setTeacher(tData);
+        } else {
+          const fromDir = (teachersDirectoryData as any[]).find((t: any) => String(t.id) === String(id));
+          if (fromDir) setTeacher((prev: any) => prev || fromDir);
+        }
 
-        // Smart faculty courses filter: include courses with uploaded materials, assigned course videos, or admin assigned
-        const realCourses = (cData || []).filter((c: any) => {
-          const courseCode = (c.course?.code || c.code || "").toLowerCase();
-          const hasResource = (rData || []).some((r: any) => (r.course?.code || "").toLowerCase() === courseCode);
-          // Senior Architecture: Only consider videos specifically assigned to THIS faculty!
-          const hasVideo = Boolean(c.videoUrl);
-          const isAdminAssigned = c.scheduleInfo === "ADMIN_ASSIGNED";
-          return hasResource || hasVideo || isAdminAssigned;
-        });
-
-        // Also dynamically include courses with approved materials if not already in realCourses
+        // Faculty courses: Keep all officially assigned courses from the catalog/UMS, plus any courses with uploaded materials
         const courseMap = new Map<string, any>();
-        realCourses.forEach((c: any) => {
+        (cData || []).forEach((c: any) => {
           const code = (c.course?.code || c.code || "").toUpperCase();
           if (code) courseMap.set(code, c);
         });
+
         (rData || []).forEach((r: any) => {
           const code = (r.course?.code || "").toUpperCase();
-          if (code) {
-            if (!courseMap.has(code) && r.course) {
-              courseMap.set(code, {
-                id: `mat-${r.id}`,
-                course: r.course,
-                teacher: tData || teacher,
-                section: "General",
-                scheduleInfo: null,
-                videoUrl: null, // Strictly null unless explicitly assigned to this faculty!
-              });
-            }
+          if (code && !courseMap.has(code) && r.course) {
+            courseMap.set(code, {
+              id: `mat-${r.id}`,
+              course: r.course,
+              teacher: tData || teacher,
+              section: "General",
+              scheduleInfo: "Course Material Archive",
+              videoUrl: null,
+            });
           }
         });
 

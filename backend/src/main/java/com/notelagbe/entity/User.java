@@ -148,4 +148,14 @@ public class User {
 
     public LocalDateTime getLockoutUntil() { return lockoutUntil; }
     public void setLockoutUntil(LocalDateTime lockoutUntil) { this.lockoutUntil = lockoutUntil; }
+
+    @PostLoad
+    public void postLoad() {
+        if (this.role == null) {
+            this.role = Role.ROLE_STUDENT;
+        }
+        if (this.authProvider == null) {
+            this.authProvider = AuthProvider.LOCAL;
+        }
+    }
 }

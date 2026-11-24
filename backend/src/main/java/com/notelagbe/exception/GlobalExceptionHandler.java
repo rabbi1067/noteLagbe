@@ -246,6 +246,7 @@ public class GlobalExceptionHandler {
                 "An unexpected server error occurred. Please contact support.",
                 uri
         );
+        error.setCode(ex.getClass().getSimpleName() + ": " + (ex.getMessage() != null ? ex.getMessage() : "internal_error"));
         return new ResponseEntity<>(error, HttpStatus.INTERNAL_SERVER_ERROR);
     }
 }

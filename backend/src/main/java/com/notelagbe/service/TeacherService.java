@@ -80,15 +80,8 @@ public class TeacherService {
 
     public List<TeacherCourse> getCoursesTaughtByTeacher(Long teacherId) {
         List<TeacherCourse> list = new java.util.ArrayList<>(teacherCourseRepository.findByTeacherId(teacherId));
-        // Strict filter: purge/remove any demo mappings if no real resource exists and not admin assigned / no video assigned
-        list.removeIf(tc -> {
-            if (tc.getCourse() == null) return true;
-            if (tc.getVideoUrl() != null && !tc.getVideoUrl().trim().isEmpty()) return false;
-            if ("ADMIN_ASSIGNED".equals(tc.getScheduleInfo())) return false;
-            boolean hasResource = resourceRepository.existsByCourseCodeIgnoreCaseAndTeacherIdAndStatus(
-                    tc.getCourse().getCode(), teacherId, com.notelagbe.entity.ResourceStatus.APPROVED);
-            return !hasResource;
-        });
+        // Keep all legitimate course mappings
+        list.removeIf(tc -> tc.getCourse() == null);
 
         java.util.Set<Long> existingCourseIds = list.stream().filter(tc -> tc.getCourse() != null).map(tc -> tc.getCourse().getId()).collect(java.util.stream.Collectors.toSet());
         List<Resource> approvedResources = resourceRepository.findByTeacherIdAndStatus(teacherId, com.notelagbe.entity.ResourceStatus.APPROVED);

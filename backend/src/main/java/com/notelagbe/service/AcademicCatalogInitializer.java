@@ -407,18 +407,13 @@ public class AcademicCatalogInitializer implements CommandLineRunner {
                 toPurge.add(tc);
                 continue;
             }
-            String approvedKey = tc.getCourse().getCode().toUpperCase(Locale.ROOT) + ":" + tc.getTeacher().getId();
-            if (!approvedCourseTeacherKeys.contains(approvedKey)) {
-                toPurge.add(tc);
-            } else {
-                String idKey = tc.getCourse().getId() + ":" + tc.getTeacher().getId();
-                activeMappingsByIds.putIfAbsent(idKey, tc);
-            }
+            String idKey = tc.getCourse().getId() + ":" + tc.getTeacher().getId();
+            activeMappingsByIds.putIfAbsent(idKey, tc);
         }
 
         if (!toPurge.isEmpty()) {
             teacherCourseRepository.deleteAll(toPurge);
-            log.info(">>> Successfully purged {} demo teacher course mappings from database.", toPurge.size());
+            log.info(">>> Successfully purged {} orphaned teacher course mappings from database.", toPurge.size());
         }
 
         List<TeacherCourse> toSave = new ArrayList<>();

@@ -80,4 +80,14 @@ public class Teacher {
 
     public boolean isOnLeave() { return onLeave; }
     public void setOnLeave(boolean onLeave) { this.onLeave = onLeave; }
+
+    @PostLoad
+    public void postLoad() {
+        if (this.category == null) {
+            this.category = FacultyCategory.FULL_TIME_FACULTY;
+        }
+        if (this.department == null || this.department.isBlank()) {
+            this.department = "CSE";
+        }
+    }
 }

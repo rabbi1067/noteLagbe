@@ -41,11 +41,119 @@ public class SchemaMigrationRunner implements ApplicationRunner {
             } else if (product.contains("h2")) {
                 migrateH2UnlockedCoursesConstraints();
             }
+            migrateEntityColumnsAndDefaults();
             linkMissingContributionUploaders();
             migrateFeedbackAndNotesColumns();
         } catch (Exception e) {
             log.debug("Schema migration check skipped/completed: {}", e.getMessage());
         }
+    }
+
+    private void executeSafeDDL(String sql) {
+        try {
+            jdbcTemplate.execute(sql);
+        } catch (Exception e) {
+            log.debug("Safe DDL note: {} ({})", sql, e.getMessage());
+        }
+    }
+
+    private void migrateEntityColumnsAndDefaults() {
+        // 1. Teachers columns and default data
+        executeSafeDDL("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS youtube_url VARCHAR(1000) NULL");
+        executeSafeDDL("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS on_leave BOOLEAN NOT NULL DEFAULT FALSE");
+        executeSafeDDL("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS category VARCHAR(32) NOT NULL DEFAULT 'FULL_TIME_FACULTY'");
+        executeSafeDDL("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS department VARCHAR(64) NOT NULL DEFAULT 'CSE'");
+        executeSafeDDL("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS image VARCHAR(500) NULL");
+        executeSafeDDL("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS initial VARCHAR(50) NULL");
+        executeSafeDDL("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS designation VARCHAR(255) NULL");
+        executeSafeDDL("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS room VARCHAR(100) NULL");
+        executeSafeDDL("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS phone VARCHAR(100) NULL");
+        executeSafeDDL("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS ext VARCHAR(50) NULL");
+        executeSafeDDL("ALTER TABLE teachers ADD COLUMN IF NOT EXISTS email VARCHAR(255) NULL");
+
+        // Fallbacks for standard MySQL / TiDB variants that don't support IF NOT EXISTS on ADD COLUMN
+        executeSafeDDL("ALTER TABLE teachers ADD COLUMN youtube_url VARCHAR(1000) NULL");
+        executeSafeDDL("ALTER TABLE teachers ADD COLUMN on_leave BOOLEAN NOT NULL DEFAULT FALSE");
+        executeSafeDDL("ALTER TABLE teachers ADD COLUMN category VARCHAR(32) NOT NULL DEFAULT 'FULL_TIME_FACULTY'");
+        executeSafeDDL("ALTER TABLE teachers ADD COLUMN department VARCHAR(64) NOT NULL DEFAULT 'CSE'");
+
+        executeSafeDDL("UPDATE teachers SET on_leave = FALSE WHERE on_leave IS NULL");
+        executeSafeDDL("UPDATE teachers SET category = 'FULL_TIME_FACULTY' WHERE category IS NULL OR category = ''");
+        executeSafeDDL("UPDATE teachers SET department = 'CSE' WHERE department IS NULL OR department = ''");
+
+        // 2. Users columns and default data
+        executeSafeDDL("ALTER TABLE users ADD COLUMN IF NOT EXISTS failed_login_attempts INT NOT NULL DEFAULT 0");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN IF NOT EXISTS lockout_until DATETIME NULL");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_otp_hash VARCHAR(255) NULL");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_otp_expiry DATETIME NULL");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_otp_attempts INT DEFAULT 0");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_otp_last_sent_at DATETIME NULL");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN IF NOT EXISTS chat_blocked BOOLEAN NOT NULL DEFAULT FALSE");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN IF NOT EXISTS phone VARCHAR(50) NULL");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN IF NOT EXISTS address TEXT NULL");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN IF NOT EXISTS avatar_url TEXT NULL");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN IF NOT EXISTS enabled BOOLEAN NOT NULL DEFAULT TRUE");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN IF NOT EXISTS student_id VARCHAR(50) NULL");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token VARCHAR(255) NULL");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN IF NOT EXISTS reset_token_expiry DATETIME NULL");
+
+        // Fallbacks for standard MySQL / TiDB variants
+        executeSafeDDL("ALTER TABLE users ADD COLUMN failed_login_attempts INT NOT NULL DEFAULT 0");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN lockout_until DATETIME NULL");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN reset_otp_hash VARCHAR(255) NULL");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN reset_otp_expiry DATETIME NULL");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN reset_otp_attempts INT DEFAULT 0");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN reset_otp_last_sent_at DATETIME NULL");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN chat_blocked BOOLEAN NOT NULL DEFAULT FALSE");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN phone VARCHAR(50) NULL");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN address TEXT NULL");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN avatar_url TEXT NULL");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN enabled BOOLEAN NOT NULL DEFAULT TRUE");
+        executeSafeDDL("ALTER TABLE users ADD COLUMN student_id VARCHAR(50) NULL");
+
+        executeSafeDDL("UPDATE users SET failed_login_attempts = 0 WHERE failed_login_attempts IS NULL");
+        executeSafeDDL("UPDATE users SET enabled = TRUE WHERE enabled IS NULL");
+        executeSafeDDL("UPDATE users SET chat_blocked = FALSE WHERE chat_blocked IS NULL");
+        executeSafeDDL("UPDATE users SET role = 'ROLE_STUDENT' WHERE role IS NULL OR role = ''");
+
+        // 3. Courses columns and default data
+        executeSafeDDL("ALTER TABLE courses ADD COLUMN IF NOT EXISTS video_url VARCHAR(1000) NULL");
+        executeSafeDDL("ALTER TABLE courses ADD COLUMN IF NOT EXISTS department VARCHAR(50) DEFAULT 'CSE'");
+        executeSafeDDL("ALTER TABLE courses ADD COLUMN IF NOT EXISTS elective_group VARCHAR(10) NULL");
+        executeSafeDDL("ALTER TABLE courses ADD COLUMN IF NOT EXISTS prerequisite VARCHAR(255) NULL");
+        executeSafeDDL("ALTER TABLE courses ADD COLUMN IF NOT EXISTS is_lab BOOLEAN DEFAULT FALSE");
+
+        executeSafeDDL("ALTER TABLE courses ADD COLUMN video_url VARCHAR(1000) NULL");
+        executeSafeDDL("ALTER TABLE courses ADD COLUMN department VARCHAR(50) DEFAULT 'CSE'");
+
+        executeSafeDDL("UPDATE courses SET department = 'CSE' WHERE department IS NULL OR department = ''");
+
+        // 4. Resources columns and default data
+        executeSafeDDL("ALTER TABLE resources ADD COLUMN IF NOT EXISTS video_url VARCHAR(1000) NULL");
+        executeSafeDDL("ALTER TABLE resources ADD COLUMN IF NOT EXISTS preview_url VARCHAR(1000) NULL");
+        executeSafeDDL("ALTER TABLE resources ADD COLUMN IF NOT EXISTS file_url VARCHAR(1000) NULL");
+        executeSafeDDL("ALTER TABLE resources ADD COLUMN IF NOT EXISTS semester_name VARCHAR(100) NULL");
+        executeSafeDDL("ALTER TABLE resources ADD COLUMN IF NOT EXISTS academic_year INT DEFAULT 2025");
+        executeSafeDDL("ALTER TABLE resources ADD COLUMN IF NOT EXISTS department VARCHAR(50) DEFAULT 'CSE'");
+        executeSafeDDL("ALTER TABLE resources ADD COLUMN IF NOT EXISTS status VARCHAR(32) DEFAULT 'APPROVED'");
+        executeSafeDDL("ALTER TABLE resources ADD COLUMN IF NOT EXISTS type VARCHAR(32) DEFAULT 'NOTE'");
+
+        executeSafeDDL("ALTER TABLE resources ADD COLUMN video_url VARCHAR(1000) NULL");
+        executeSafeDDL("ALTER TABLE resources ADD COLUMN preview_url VARCHAR(1000) NULL");
+        executeSafeDDL("ALTER TABLE resources ADD COLUMN semester_name VARCHAR(100) NULL");
+        executeSafeDDL("ALTER TABLE resources ADD COLUMN department VARCHAR(50) DEFAULT 'CSE'");
+
+        executeSafeDDL("UPDATE resources SET status = 'APPROVED' WHERE status IS NULL OR status = ''");
+        executeSafeDDL("UPDATE resources SET type = 'NOTE' WHERE type IS NULL OR type = ''");
+        executeSafeDDL("UPDATE resources SET department = 'CSE' WHERE department IS NULL OR department = ''");
+
+        // 5. Teacher Courses columns
+        executeSafeDDL("ALTER TABLE teacher_courses ADD COLUMN IF NOT EXISTS video_url VARCHAR(1000) NULL");
+        executeSafeDDL("ALTER TABLE teacher_courses ADD COLUMN IF NOT EXISTS section VARCHAR(50) NULL");
+        executeSafeDDL("ALTER TABLE teacher_courses ADD COLUMN IF NOT EXISTS schedule_info VARCHAR(255) NULL");
+        executeSafeDDL("ALTER TABLE teacher_courses ADD COLUMN video_url VARCHAR(1000) NULL");
+        executeSafeDDL("ALTER TABLE teacher_courses ADD COLUMN section VARCHAR(50) NULL");
+        executeSafeDDL("ALTER TABLE teacher_courses ADD COLUMN schedule_info VARCHAR(255) NULL");
     }
 
     private void linkMissingContributionUploaders() {
