@@ -30,6 +30,7 @@ COPY --from=build /workspace/target/notelagbe-backend-1.0.0.jar app.jar
 ENV PORT=10000
 EXPOSE 10000
 
-# Run with strict memory bounds and Serial GC tailored for Render's 512MB free tier limit:
-# Max Heap: 240m, Max Metaspace: 110m, CodeCache: 40m, Thread stack: 256k -> Total max RSS ~430m
-ENTRYPOINT ["java", "-XX:+UseContainerSupport", "-XX:+UseSerialGC", "-Xmx240m", "-Xms96m", "-XX:MaxMetaspaceSize=110m", "-XX:ReservedCodeCacheSize=40m", "-Xss256k", "-XX:+ExitOnOutOfMemoryError", "-Djava.security.egd=file:/dev/./urandom", "-jar", "app.jar"]
+# Safe startup for Render free tier (512MB limit):
+# 1. Unset any conflicting host/dashboard JAVA_TOOL_OPTIONS (e.g. -XX:+UseG1GC) to avoid "Multiple garbage collectors selected" JVM crashes.
+# 2. Enforce Serial GC and explicit memory boundaries (Max Heap: 240m, Metaspace: 110m, CodeCache: 40m) -> Total max RSS ~420m (safe from 512MB OOM killer).
+ENTRYPOINT ["/bin/sh", "-c", "unset JAVA_TOOL_OPTIONS && exec java -XX:+UseContainerSupport -XX:+UseSerialGC -Xmx240m -Xms96m -XX:MaxMetaspaceSize=110m -XX:ReservedCodeCacheSize=40m -Xss256k -XX:+ExitOnOutOfMemoryError -Djava.security.egd=file:/dev/./urandom -jar app.jar"]
