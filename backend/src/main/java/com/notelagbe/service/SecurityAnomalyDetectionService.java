@@ -168,11 +168,16 @@ public class SecurityAnomalyDetectionService {
 
         // 1. Log to ActivityLog
         try {
+            String email = user != null ? user.getEmail() : (attemptedEmail != null ? attemptedEmail : "unknown@seu.edu.bd");
+            String name = user != null ? user.getName() : "Student";
+            String role = user != null && user.getRole() != null ? user.getRole().name() : "STUDENT";
             activityLogService.logActivity(
                     "SECURITY_BRUTE_FORCE",
                     "AUTH",
                     description,
-                    user,
+                    email,
+                    name,
+                    role,
                     clientIp,
                     deviceInfo,
                     "WARNING"
@@ -231,11 +236,14 @@ public class SecurityAnomalyDetectionService {
         // 1. Log to ActivityLog for immediate Admin Console display
         ActivityLog logEntry = null;
         try {
+            String email = window.clientIdentifier.startsWith("u:") ? window.clientIdentifier.substring(2) : "guest@notelagbe";
             logEntry = activityLogService.logActivity(
                     "SECURITY_SPIKE_DETECTED",
                     "SYSTEM",
                     details,
-                    null,
+                    email,
+                    actorLabel,
+                    "CLIENT",
                     window.clientIp,
                     window.deviceInfo,
                     "WARNING"
