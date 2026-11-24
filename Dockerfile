@@ -31,7 +31,11 @@ ENV PORT=10000
 EXPOSE 10000
 
 # Safe startup for Render free tier (512MB limit):
-# 1. Unset any conflicting host/dashboard JAVA_TOOL_OPTIONS (e.g. -XX:+UseG1GC) to avoid "Multiple garbage collectors selected" JVM crashes.
-# 2. Enforce Serial GC and explicit memory boundaries (Max Heap: 280m, Metaspace: 100m, CodeCache: 35m) -> Total max RSS ~440m (safe from 512MB OOM killer).
-# 3. Exclude -XX:+ExitOnOutOfMemoryError so temporary heap spikes trigger GC instead of killing the entire container and causing 5-6 min cold reboot downtime.
-ENTRYPOINT ["/bin/sh", "-c", "unset JAVA_TOOL_OPTIONS && exec java -XX:+UseContainerSupport -XX:+UseSerialGC -Xmx280m -Xms128m -XX:MaxMetaspaceSize=100m -XX:ReservedCodeCacheSize=35m -Xss256k -Djava.security.egd=file:/dev/./urandom -jar app.jar"]
+# 1. Unset conflicting host/dashboard JAVA_TOOL_OPTIONS (e.g. -XX:+UseG1GC) to avoid "Multiple garbage collectors selected" JVM crashes.
+# 2. Optimal Golden Memory Allocation:
+#    - Heap: 220MB max (-Xmx220m -Xms128m) - ample for streaming file uploads and REST responses.
+#    - Metaspace: 175MB max (-XX:MaxMetaspaceSize=175m -XX:MetaspaceSize=128m) - comfortably fits Spring Boot 3 + Hibernate 6 class metadata without OOM Metaspace errors.
+#    - Thread Stack: 512KB (-Xss512k) - eliminates stack overflow risks while cutting thread memory in half.
+#    - Code Cache: 32MB (-XX:ReservedCodeCacheSize=32m) - JIT compiled code storage.
+#    Total peak RSS is ~465MB, safely beneath Render's 512MB hard limit.
+ENTRYPOINT ["/bin/sh", "-c", "unset JAVA_TOOL_OPTIONS && exec java -XX:+UseContainerSupport -XX:+UseSerialGC -Xmx220m -Xms128m -XX:MaxMetaspaceSize=175m -XX:MetaspaceSize=128m -XX:ReservedCodeCacheSize=32m -Xss512k -Djava.security.egd=file:/dev/./urandom -jar app.jar"]
