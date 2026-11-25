@@ -1,10 +1,16 @@
 "use client";
 
 import React, { useState, useEffect, useMemo } from "react";
-import { SectionGroupItem, RetentionPolicy, detectPlatform } from "@/app/api/section-groups/route";
+import {
+  SectionGroupItem,
+  RetentionPolicy,
+  RetentionConfig,
+  detectPlatform,
+} from "@/types/sectionGroup";
 import { useSeuDepartments } from "@/lib/seuDepartments";
-import { getCurrentAcademicSemester, getRollingAcademicSemesters } from "@/lib/academicSemester";
+import { getRollingAcademicSemesters } from "@/lib/academicSemester";
 import FacultyAvatar from "@/components/FacultyAvatar";
+import { useLanguage } from "@/context/LanguageContext";
 import { toast } from "sonner";
 import {
   Users,
@@ -28,13 +34,20 @@ import {
   GraduationCap,
   Mail,
   ShieldCheck,
+  ChevronLeft,
+  ChevronRight,
+  SlidersHorizontal,
+  CalendarDays,
 } from "lucide-react";
 
 export default function AdminSectionGroupsManager() {
+  const { language } = useLanguage();
+  const isBn = language === "bn";
+
   const { departments: liveDepartments } = useSeuDepartments();
   const [groups, setGroups] = useState<SectionGroupItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const [retentionPolicy, setRetentionPolicy] = useState<RetentionPolicy>("1_YEAR");
+  const [retentionConfig, setRetentionConfig] = useState<RetentionConfig>({ policy: "1_YEAR" });
   const [isUpdatingPolicy, setIsUpdatingPolicy] = useState(false);
 
   // Filters
@@ -42,6 +55,15 @@ export default function AdminSectionGroupsManager() {
   const [selectedDept, setSelectedDept] = useState("ALL");
   const [selectedSemester, setSelectedSemester] = useState("ALL");
   const [selectedPlatform, setSelectedPlatform] = useState("ALL");
+
+  // Pagination State
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
+
+  // Manual Expiry Modal State
+  const [isManualModalOpen, setIsManualModalOpen] = useState(false);
+  const [manualMonthsInput, setManualMonthsInput] = useState<number>(6);
+  const [manualDateInput, setManualDateInput] = useState<string>("");
 
   // Edit Modal State
   const [editingGroup, setEditingGroup] = useState<SectionGroupItem | null>(null);
@@ -55,11 +77,13 @@ export default function AdminSectionGroupsManager() {
   const [editSemester, setEditSemester] = useState("");
   const [editDepartment, setEditDepartment] = useState("CSE");
   const [editDescription, setEditDescription] = useState("");
+  const [editExpiresAt, setEditExpiresAt] = useState("");
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [isGeneratingAi, setIsGeneratingAi] = useState(false);
+  const [adminAiCycle, setAdminAiCycle] = useState(0);
 
   // Delete Confirmation State
-  const [deletingGroupId, setDeletingGroupId] = useState<string | null>(null);
+  const [deletingGroup, setDeletingGroup] = useState<SectionGroupItem | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
   const availableSemesters = useMemo(() => getRollingAcademicSemesters(new Date(), 2), []);
@@ -74,8 +98,10 @@ export default function AdminSectionGroupsManager() {
         if (json.groups && Array.isArray(json.groups)) {
           setGroups(json.groups);
         }
-        if (json.retentionPolicy) {
-          setRetentionPolicy(json.retentionPolicy);
+        if (json.retentionConfig) {
+          setRetentionConfig(json.retentionConfig);
+        } else if (json.retentionPolicy) {
+          setRetentionConfig({ policy: json.retentionPolicy });
         }
       }
     } catch (err) {
@@ -89,8 +115,18 @@ export default function AdminSectionGroupsManager() {
     fetchGroups();
   }, []);
 
+  // Reset to page 1 whenever search or filters change
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [searchQuery, selectedDept, selectedSemester, selectedPlatform]);
+
   // Update Retention Policy
   const handleRetentionChange = async (newPolicy: RetentionPolicy) => {
+    if (newPolicy === "MANUAL") {
+      setIsManualModalOpen(true);
+      return;
+    }
+
     setIsUpdatingPolicy(true);
     try {
       const res = await fetch("/api/section-groups?action=retention", {
@@ -100,13 +136,51 @@ export default function AdminSectionGroupsManager() {
       });
       const json = await res.json();
       if (res.ok && json.success) {
-        setRetentionPolicy(newPolicy);
-        toast.success(`অটো-ডিলিট পলিসি সফলভাবে '${newPolicy.replace("_", " ")}' এ আপডেট হয়েছে!`);
+        setRetentionConfig(json.retentionConfig || { policy: newPolicy });
+        toast.success(
+          isBn
+            ? `অটো-ডিলিট পলিসি সফলভাবে '${getPolicyLabel(newPolicy)}' এ আপডেট হয়েছে!`
+            : `Retention policy successfully updated to '${getPolicyLabel(newPolicy)}'!`
+        );
+        fetchGroups();
       } else {
-        toast.error("পলিসি আপডেট করতে ব্যর্থ হয়েছে।");
+        toast.error(isBn ? "পলিসি আপডেট করতে ব্যর্থ হয়েছে।" : "Failed to update retention policy.");
       }
     } catch {
-      toast.error("সার্ভার ত্রুটি।");
+      toast.error(isBn ? "সার্ভার সংযোগ সমস্যা হয়েছে।" : "Server error updating policy.");
+    } finally {
+      setIsUpdatingPolicy(false);
+    }
+  };
+
+  // Save Custom / Manual Retention Policy
+  const handleSaveManualPolicy = async () => {
+    setIsUpdatingPolicy(true);
+    try {
+      const res = await fetch("/api/section-groups?action=retention", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          policy: "MANUAL",
+          manualMonths: manualMonthsInput > 0 ? manualMonthsInput : undefined,
+          manualExpiryDate: manualDateInput || undefined,
+        }),
+      });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        setRetentionConfig(json.retentionConfig || { policy: "MANUAL" });
+        setIsManualModalOpen(false);
+        toast.success(
+          isBn
+            ? "কাস্টম ম্যানুয়াল রিটেনশন পলিসি সফলভাবে সেভ হয়েছে!"
+            : "Custom manual retention policy saved successfully!"
+        );
+        fetchGroups();
+      } else {
+        toast.error(isBn ? "পলিসি আপডেট করতে ব্যর্থ হয়েছে।" : "Failed to save manual policy.");
+      }
+    } catch {
+      toast.error(isBn ? "সার্ভার সংযোগ সমস্যা হয়েছে।" : "Server error saving manual policy.");
     } finally {
       setIsUpdatingPolicy(false);
     }
@@ -118,13 +192,17 @@ export default function AdminSectionGroupsManager() {
       const res = await fetch("/api/section-groups?action=clean_expired", { method: "DELETE" });
       const json = await res.json();
       if (res.ok && json.success) {
-        toast.success(`সফলভাবে ${json.deletedCount} টি মেয়াদোত্তীর্ণ সেকশন গ্রুপ ডিলিট করা হয়েছে!`);
+        toast.success(
+          isBn
+            ? `সফলভাবে ${json.deletedCount} টি মেয়াদোত্তীর্ণ সেকশন গ্রুপ মোছা হয়েছে!`
+            : `Successfully cleaned ${json.deletedCount} expired section groups!`
+        );
         fetchGroups();
       } else {
-        toast.error("মেয়াদোত্তীর্ণ সেকশন মুছতে সমস্যা হয়েছে।");
+        toast.error(isBn ? "মেয়াদোত্তীর্ণ সেকশন মুছতে সমস্যা হয়েছে।" : "Failed to clean expired groups.");
       }
     } catch {
-      toast.error("সার্ভার ত্রুটি।");
+      toast.error(isBn ? "সার্ভার সংযোগ সমস্যা হয়েছে।" : "Server error cleaning expired groups.");
     }
   };
 
@@ -141,61 +219,11 @@ export default function AdminSectionGroupsManager() {
     setEditSemester(group.semester);
     setEditDepartment(group.department);
     setEditDescription(group.description || "");
+    setEditExpiresAt(group.expiresAt ? group.expiresAt.substring(0, 10) : "");
   };
 
-  // Save Edit
-  const handleSaveEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!editingGroup) return;
-
-    if (!editCourseCode || !editSectionNumber || !editCourseTitle || !editFacultyInitial || !editFacultyName || !editGroupLink) {
-      toast.error("সব প্রয়োজনীয় তথ্য পূরণ করুন।");
-      return;
-    }
-
-    if (!/^https?:\/\//i.test(editGroupLink.trim())) {
-      toast.error("সঠিক গ্রুপ লিঙ্ক দিন (http:// বা https:// সহ)");
-      return;
-    }
-
-    setIsSavingEdit(true);
-    try {
-      const res = await fetch(`/api/section-groups?id=${editingGroup.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          id: editingGroup.id,
-          courseCode: editCourseCode.toUpperCase().trim(),
-          sectionNumber: editSectionNumber.trim(),
-          courseTitle: editCourseTitle.trim(),
-          department: editDepartment,
-          semester: editSemester,
-          facultyInitial: editFacultyInitial.toUpperCase().trim(),
-          facultyName: editFacultyName.trim(),
-          facultyEmail: editFacultyEmail.trim() || undefined,
-          groupLink: editGroupLink.trim(),
-          description: editDescription.trim() || undefined,
-        }),
-      });
-
-      const json = await res.json();
-      if (res.ok && json.success) {
-        toast.success(`সেকশন গ্রুপ ${editCourseCode}.${editSectionNumber} সফলভাবে আপডেট হয়েছে!`);
-        setEditingGroup(null);
-        fetchGroups();
-      } else {
-        toast.error(json.message || "আপডেট ব্যর্থ হয়েছে।");
-      }
-    } catch {
-      toast.error("সার্ভার ত্রুটি।");
-    } finally {
-      setIsSavingEdit(false);
-    }
-  };
-
-  // Admin Gemini AI Description Generator (Cycles Fresh Descriptions)
-  const [adminAiCycle, setAdminAiCycle] = useState(0);
-  const handleAdminGeminiGenerate = async () => {
+  // Admin AI Description Generator (Cycles Fresh Descriptions)
+  const handleAdminAiGenerate = async () => {
     setIsGeneratingAi(true);
     try {
       const nextCycle = adminAiCycle + 1;
@@ -212,7 +240,7 @@ export default function AdminSectionGroupsManager() {
           semester: editSemester,
           department: editDepartment,
           platform: editGroupLink ? detectPlatform(editGroupLink) : "whatsapp",
-          language: "bn",
+          language,
           cycleIndex: nextCycle,
           currentDescription: editDescription || "",
         }),
@@ -220,162 +248,281 @@ export default function AdminSectionGroupsManager() {
       const data = await res.json();
       if (res.ok && data.suggestion) {
         setEditDescription(data.suggestion);
-        toast.success("✨ নতুন AI বিবরণ তৈরি হয়েছে!");
+        toast.success(
+          isBn ? "✨ নতুন AI বিবরণ তৈরি হয়েছে!" : "✨ Generated fresh AI description!"
+        );
       }
     } catch {
-      toast.error("AI জেনারেশনে সমস্যা হয়েছে।");
+      toast.error(isBn ? "AI বিবরণ তৈরিতে সমস্যা হয়েছে।" : "Failed to generate AI description.");
     } finally {
       setIsGeneratingAi(false);
     }
   };
 
-  // Delete Group
-  const confirmDeleteGroup = async () => {
-    if (!deletingGroupId) return;
-    setIsDeleting(true);
+  // Save Edit
+  const handleSaveEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingGroup) return;
+
+    setIsSavingEdit(true);
     try {
-      const res = await fetch(`/api/section-groups?id=${deletingGroupId}`, { method: "DELETE" });
+      const res = await fetch(`/api/section-groups?id=${editingGroup.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          courseCode: editCourseCode,
+          sectionNumber: editSectionNumber,
+          courseTitle: editCourseTitle,
+          facultyInitial: editFacultyInitial,
+          facultyName: editFacultyName,
+          facultyEmail: editFacultyEmail,
+          groupLink: editGroupLink,
+          semester: editSemester,
+          department: editDepartment,
+          description: editDescription,
+          expiresAt: editExpiresAt ? new Date(editExpiresAt).toISOString() : undefined,
+        }),
+      });
+
       const json = await res.json();
       if (res.ok && json.success) {
-        toast.success("সেকশন গ্রুপটি সফলভাবে ডিলিট করা হয়েছে!");
-        setGroups((prev) => prev.filter((g) => g.id !== deletingGroupId));
-        setDeletingGroupId(null);
+        toast.success(
+          isBn
+            ? `সেকশন গ্রুপ ${json.group.fullSectionCode} সফলভাবে আপডেট হয়েছে!`
+            : `Section group ${json.group.fullSectionCode} updated successfully!`
+        );
+        setEditingGroup(null);
+        fetchGroups();
       } else {
-        toast.error(json.message || "ডিলিট ব্যর্থ হয়েছে।");
+        toast.error(json.message || (isBn ? "আপডেট করতে সমস্যা হয়েছে।" : "Failed to update group."));
       }
     } catch {
-      toast.error("সার্ভার ত্রুটি।");
+      toast.error(isBn ? "সার্ভার সংযোগ সমস্যা হয়েছে।" : "Server error updating group.");
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
+  // Confirm Delete Group
+  const confirmDeleteGroup = async () => {
+    if (!deletingGroup) return;
+    setIsDeleting(true);
+    try {
+      const res = await fetch(`/api/section-groups?id=${deletingGroup.id}`, { method: "DELETE" });
+      const json = await res.json();
+      if (res.ok && json.success) {
+        toast.success(
+          isBn
+            ? `${deletingGroup.fullSectionCode} সেকশন গ্রুপ সফলভাবে ডিলিট হয়েছে!`
+            : `Section group ${deletingGroup.fullSectionCode} deleted successfully!`
+        );
+        setDeletingGroup(null);
+        fetchGroups();
+      } else {
+        toast.error(isBn ? "ডিলিট করতে সমস্যা হয়েছে।" : "Failed to delete section group.");
+      }
+    } catch {
+      toast.error(isBn ? "সার্ভার সংযোগ সমস্যা হয়েছে।" : "Server error deleting group.");
     } finally {
       setIsDeleting(false);
+    }
+  };
+
+  // Policy Labels
+  const getPolicyLabel = (policy: RetentionPolicy) => {
+    switch (policy) {
+      case "1_SEMESTER":
+        return isBn ? "১ সেমিস্টার" : "1 Semester";
+      case "6_MONTHS":
+        return isBn ? "৬ মাস" : "6 Months";
+      case "1_YEAR":
+        return isBn ? "১ বছর" : "1 Year";
+      case "MANUAL":
+        return isBn ? "ম্যানুয়াল" : "Manual";
+      case "NEVER":
+        return isBn ? "স্থায়ী (Never)" : "Never";
+      default:
+        return policy;
     }
   };
 
   // Filtered Groups
   const filteredGroups = useMemo(() => {
     return groups.filter((g) => {
-      const matchDept = selectedDept === "ALL" || g.department?.toUpperCase() === selectedDept.toUpperCase();
-      const matchSem = selectedSemester === "ALL" || g.semester?.toLowerCase() === selectedSemester.toLowerCase();
-      const matchPlat = selectedPlatform === "ALL" || g.groupPlatform === selectedPlatform;
-
-      if (!matchDept || !matchSem || !matchPlat) return false;
-
-      if (!searchQuery.trim()) return true;
-      const q = searchQuery.toLowerCase().trim();
-      const strippedQ = q.replace(/^\.+/, "");
-      return (
-        g.fullSectionCode.toLowerCase().includes(q) ||
-        g.courseCode.toLowerCase().includes(q) ||
-        g.sectionNumber.toLowerCase() === strippedQ ||
-        g.courseTitle.toLowerCase().includes(q) ||
-        g.facultyInitial.toLowerCase().includes(q) ||
-        g.facultyName.toLowerCase().includes(q) ||
-        (g.facultyEmail && g.facultyEmail.toLowerCase().includes(q))
-      );
+      // Dept filter
+      if (selectedDept !== "ALL" && g.department?.toUpperCase() !== selectedDept.toUpperCase()) {
+        return false;
+      }
+      // Semester filter
+      if (selectedSemester !== "ALL" && g.semester?.toLowerCase() !== selectedSemester.toLowerCase()) {
+        return false;
+      }
+      // Platform filter
+      if (selectedPlatform !== "ALL" && g.groupPlatform !== selectedPlatform) {
+        return false;
+      }
+      // Query filter
+      if (searchQuery.trim()) {
+        const q = searchQuery.toLowerCase().trim().replace(/^\.+/, "");
+        const matchCode = g.fullSectionCode?.toLowerCase().includes(q) || g.courseCode?.toLowerCase().includes(q);
+        const matchSec = g.sectionNumber === q;
+        const matchTitle = g.courseTitle?.toLowerCase().includes(q);
+        const matchFac = g.facultyInitial?.toLowerCase().includes(q) || g.facultyName?.toLowerCase().includes(q);
+        const matchEmail = g.facultyEmail?.toLowerCase().includes(q);
+        return matchCode || matchSec || matchTitle || matchFac || matchEmail;
+      }
+      return true;
     });
   }, [groups, selectedDept, selectedSemester, selectedPlatform, searchQuery]);
 
-  // Aggregate Stats
+  // Pagination Calculations
+  const totalItems = filteredGroups.length;
+  const totalPages = Math.ceil(totalItems / pageSize) || 1;
+  const paginatedGroups = useMemo(() => {
+    const start = (currentPage - 1) * pageSize;
+    return filteredGroups.slice(start, start + pageSize);
+  }, [filteredGroups, currentPage, pageSize]);
+
+  // Overall Statistics
   const totalClicks = useMemo(() => {
-    return groups.reduce((acc, g) => acc + (g.memberCount || 0), 0);
+    return groups.reduce((acc, curr) => acc + (curr.memberCount || 0), 0);
   }, [groups]);
 
-  const totalDepts = useMemo(() => {
+  const uniqueDepartmentsCount = useMemo(() => {
     return new Set(groups.map((g) => g.department)).size;
   }, [groups]);
 
   return (
     <div className="space-y-6">
       {/* ========================================================================= */}
-      {/* 1. TOP STATS CARDS */}
+      {/* 1. HEADER & OVERVIEW STATS */}
       {/* ========================================================================= */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
-          <div className="space-y-1">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">সক্রিয় সেকশন গ্রুপ</span>
-            <h3 className="text-2xl font-black text-slate-900 dark:text-white">{groups.length}</h3>
-          </div>
-          <div className="w-12 h-12 rounded-2xl bg-blue-50 dark:bg-blue-950 text-blue-600 dark:text-blue-400 flex items-center justify-center">
-            <Users className="w-6 h-6" />
-          </div>
+      <div className="space-y-4">
+        <div>
+          <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
+            {isBn
+              ? "ওপেন ক্রেডিট সেকশন গ্রুপ ম্যানেজমেন্ট ও মডারেশন"
+              : "Open Credit Section Groups Management & Moderation"}
+          </h2>
+          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium pt-1">
+            {isBn
+              ? "শিক্ষার্থীদের হোয়াটসঅ্যাপ ও মেসেঞ্জার সেকশন গ্রুপ মডারেশন, ক্লিক ট্র্যাকিং, রিটেনশন অটো-ডিলিট এবং তথ্য আপডেট।"
+              : "Moderate student classroom & WhatsApp/Messenger section groups, track join clicks, configure retention auto-expiry, and manage updates."}
+          </p>
         </div>
 
-        <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
-          <div className="space-y-1">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">মোট স্টুডেন্ট জয়েন ক্লিক</span>
-            <h3 className="text-2xl font-black text-emerald-600 dark:text-emerald-400">{totalClicks}</h3>
+        {/* 4 KPI Cards */}
+        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
+          {/* Card 1: Active Groups */}
+          <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                {isBn ? "সক্রিয় সেকশন গ্রুপ" : "Active Section Groups"}
+              </p>
+              <h3 className="text-2xl font-black text-slate-900 dark:text-white pt-1">{groups.length}</h3>
+            </div>
+            <div className="w-11 h-11 rounded-2xl bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+              <Users className="w-5 h-5" />
+            </div>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-emerald-50 dark:bg-emerald-950 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-            <CheckCircle2 className="w-6 h-6" />
-          </div>
-        </div>
 
-        <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
-          <div className="space-y-1">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">ডিপার্টমেন্ট কভারেজ</span>
-            <h3 className="text-2xl font-black text-indigo-600 dark:text-indigo-400">{totalDepts}</h3>
+          {/* Card 2: Total Clicks */}
+          <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                {isBn ? "মোট স্টুডেন্ট জয়েন ক্লিক" : "Total Join Clicks"}
+              </p>
+              <h3 className="text-2xl font-black text-emerald-600 dark:text-emerald-400 pt-1">{totalClicks}</h3>
+            </div>
+            <div className="w-11 h-11 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
+              <CheckCircle2 className="w-5 h-5" />
+            </div>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-indigo-50 dark:bg-indigo-950 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
-            <Building2 className="w-6 h-6" />
-          </div>
-        </div>
 
-        <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
-          <div className="space-y-1">
-            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider">অটো-ডিলিট পলিসি</span>
-            <h3 className="text-sm font-black text-purple-600 dark:text-purple-400 capitalize">
-              {retentionPolicy.replace("_", " ")}
-            </h3>
+          {/* Card 3: Dept Coverage */}
+          <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                {isBn ? "ডিপার্টমেন্ট কভারেজ" : "Department Coverage"}
+              </p>
+              <h3 className="text-2xl font-black text-indigo-600 dark:text-indigo-400 pt-1">
+                {uniqueDepartmentsCount}
+              </h3>
+            </div>
+            <div className="w-11 h-11 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-400 flex items-center justify-center">
+              <Building2 className="w-5 h-5" />
+            </div>
           </div>
-          <div className="w-12 h-12 rounded-2xl bg-purple-50 dark:bg-purple-950 text-purple-600 dark:text-purple-400 flex items-center justify-center">
-            <Clock className="w-6 h-6" />
+
+          {/* Card 4: Active Policy */}
+          <div className="p-4 sm:p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm flex items-center justify-between">
+            <div>
+              <p className="text-[11px] font-bold text-slate-500 uppercase tracking-wider">
+                {isBn ? "অটো-ডিলিট পলিসি" : "Auto-Delete Policy"}
+              </p>
+              <h3 className="text-sm sm:text-base font-black text-purple-600 dark:text-purple-400 pt-1 uppercase">
+                {getPolicyLabel(retentionConfig.policy)}
+              </h3>
+            </div>
+            <div className="w-11 h-11 rounded-2xl bg-purple-50 dark:bg-purple-950/60 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+              <Clock className="w-5 h-5" />
+            </div>
           </div>
         </div>
       </div>
 
       {/* ========================================================================= */}
-      {/* 2. AUTO-EXPIRY & RETENTION SETTINGS BAR */}
+      {/* 2. RETENTION POLICY CONTROL BAR */}
       {/* ========================================================================= */}
-      <div className="p-5 rounded-3xl bg-gradient-to-r from-slate-900 via-indigo-950 to-slate-900 text-white border border-indigo-500/20 shadow-lg flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-blue-900/20 via-indigo-900/15 to-purple-900/20 border border-blue-500/20 shadow-sm flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="flex items-center gap-2">
-            <Clock className="w-4 h-4 text-cyan-400" />
-            <h4 className="text-sm font-extrabold text-white">সেকশন অটো-ডিলিট ও রিটেনশন পলিসি</h4>
+            <Clock className="w-4 h-4 text-blue-500" />
+            <h4 className="text-sm font-black text-slate-900 dark:text-white">
+              {isBn ? "সেকশন অটো-ডিলিট ও রিটেনশন পলিসি" : "Section Auto-Delete & Retention Policy"}
+            </h4>
           </div>
-          <p className="text-xs text-slate-300">
-            নির্ধারিত টাইম-পিরিয়ডের পর পুরাতন সেকশন গ্রুপ স্বয়ংক্রিয়ভাবে ক্লিন হয়ে যাবে।
+          <p className="text-xs text-slate-500 dark:text-slate-400">
+            {isBn
+              ? "নির্ধারিত টাইম-পিরিয়ডের পর পুরাতন সেকশন গ্রুপ স্বয়ংক্রিয়ভাবে ক্লিন হয়ে যাবে।"
+              : "Automatically cleans old section groups after the configured retention time period."}
+            {retentionConfig.policy === "MANUAL" && (
+              <span className="ml-1 text-purple-600 dark:text-purple-400 font-bold">
+                {retentionConfig.manualExpiryDate
+                  ? `(${isBn ? "নির্দিষ্ট তারিখ:" : "Expiry Date:"} ${retentionConfig.manualExpiryDate})`
+                  : `(${isBn ? "মেয়াদ:" : "Duration:"} ${retentionConfig.manualMonths || 6} ${isBn ? "মাস" : "Months"})`}
+              </span>
+            )}
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <div className="flex items-center gap-1.5 p-1 rounded-2xl bg-slate-800/80 border border-slate-700 text-xs">
-            {(["1_SEMESTER", "1_YEAR", "2_YEARS", "NEVER"] as RetentionPolicy[]).map((policy) => (
+        <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+          {/* Policy Option Buttons */}
+          <div className="inline-flex items-center p-1 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xs">
+            {(["1_SEMESTER", "6_MONTHS", "1_YEAR", "MANUAL"] as RetentionPolicy[]).map((policy) => (
               <button
                 key={policy}
                 disabled={isUpdatingPolicy}
                 onClick={() => handleRetentionChange(policy)}
-                className={`px-3 py-1.5 rounded-xl font-bold transition-all cursor-pointer ${
-                  retentionPolicy === policy
+                className={`px-3 py-1.5 rounded-xl text-xs font-black transition-all cursor-pointer ${
+                  retentionConfig.policy === policy
                     ? "bg-blue-600 text-white shadow-md shadow-blue-600/30"
-                    : "text-slate-300 hover:text-white hover:bg-slate-700/60"
+                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                 }`}
               >
-                {policy === "1_SEMESTER"
-                  ? "১ সেমিস্টার"
-                  : policy === "1_YEAR"
-                  ? "১ বছর"
-                  : policy === "2_YEARS"
-                  ? "২ বছর"
-                  : "ম্যানুয়াল"}
+                {getPolicyLabel(policy)}
               </button>
             ))}
           </div>
 
+          {/* Clean Expired Button */}
           <button
             onClick={handleCleanExpired}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs shadow-md transition-all cursor-pointer"
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-extrabold text-xs shadow-md transition-all cursor-pointer hover:scale-[1.02] active:scale-[0.98]"
+            title={isBn ? "মেয়াদোত্তীর্ণ গ্রুপগুলো এখনই ক্লিন করুন" : "Clean all expired groups right now"}
           >
             <Trash2 className="w-3.5 h-3.5" />
-            <span>মেয়াদোত্তীর্ণ মুছুন</span>
+            <span>{isBn ? "মেয়াদোত্তীর্ণ মুছুন" : "Clean Expired"}</span>
           </button>
         </div>
       </div>
@@ -391,18 +538,23 @@ export default function AdminSectionGroupsManager() {
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="কোর্স কোড (CSE382), সেকশন (.8), ফ্যাকাল্টি (NAAO)..."
+              placeholder={
+                isBn
+                  ? "কোর্স কোড (CSE382), সেকশন (.8), ফ্যাকাল্টি (NAAO)..."
+                  : "Search by course (CSE382), section (.8), faculty (NAAO)..."
+              }
               className="w-full pl-10 pr-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/50"
             />
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {/* Department Filter */}
             <select
               value={selectedDept}
               onChange={(e) => setSelectedDept(e.target.value)}
               className="px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-bold"
             >
-              <option value="ALL">সকল ডিপার্টমেন্ট</option>
+              <option value="ALL">{isBn ? "সকল ডিপার্টমেন্ট" : "All Departments"}</option>
               {liveDepartments.map((d) => (
                 <option key={d.code} value={d.code}>
                   {d.code}
@@ -410,12 +562,13 @@ export default function AdminSectionGroupsManager() {
               ))}
             </select>
 
+            {/* Semester Filter */}
             <select
               value={selectedSemester}
               onChange={(e) => setSelectedSemester(e.target.value)}
               className="px-3.5 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-bold"
             >
-              <option value="ALL">সকল সেমিস্টার</option>
+              <option value="ALL">{isBn ? "সকল সেমিস্টার" : "All Semesters"}</option>
               {availableSemesters.map((s) => (
                 <option key={s} value={s}>
                   {s}
@@ -423,12 +576,13 @@ export default function AdminSectionGroupsManager() {
               ))}
             </select>
 
+            {/* Refresh Button */}
             <button
               onClick={fetchGroups}
-              className="p-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors"
-              title="Refresh"
+              className="p-2.5 rounded-2xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+              title={isBn ? "রিফ্রেশ" : "Refresh"}
             >
-              <RefreshCw className="w-4 h-4" />
+              <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
             </button>
           </div>
         </div>
@@ -442,28 +596,30 @@ export default function AdminSectionGroupsManager() {
           <table className="w-full text-left border-collapse text-xs">
             <thead>
               <tr className="bg-slate-50 dark:bg-slate-950/80 border-b border-slate-200 dark:border-slate-800 text-slate-500 dark:text-slate-400 font-extrabold uppercase tracking-wider">
-                <th className="py-3.5 px-4">সেকশন কোড</th>
-                <th className="py-3.5 px-4">কোর্স টাইটেল & ডিপার্টমেন্ট</th>
-                <th className="py-3.5 px-4">ফ্যাকাল্টি</th>
-                <th className="py-3.5 px-4">সেমিস্টার</th>
-                <th className="py-3.5 px-4">গ্রুপ প্ল্যাটফর্ম</th>
-                <th className="py-3.5 px-4 text-center">জয়েন ক্লিক</th>
-                <th className="py-3.5 px-4 text-right">অ্যাকশন</th>
+                <th className="py-3.5 px-4">{isBn ? "সেকশন কোড" : "Section Code"}</th>
+                <th className="py-3.5 px-4">{isBn ? "কোর্স টাইটেল & ডিপার্টমেন্ট" : "Course Title & Dept"}</th>
+                <th className="py-3.5 px-4">{isBn ? "ফ্যাকাল্টি" : "Faculty"}</th>
+                <th className="py-3.5 px-4">{isBn ? "সেমিস্টার" : "Semester"}</th>
+                <th className="py-3.5 px-4">{isBn ? "গ্রুপ প্ল্যাটফর্ম" : "Platform"}</th>
+                <th className="py-3.5 px-4 text-center">{isBn ? "জয়েন ক্লিক" : "Join Clicks"}</th>
+                <th className="py-3.5 px-4 text-right">{isBn ? "অ্যাকশন" : "Actions"}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-sans">
-              {filteredGroups.length === 0 ? (
+              {paginatedGroups.length === 0 ? (
                 <tr>
-                  <td colSpan={7} className="py-12 text-center text-slate-400">
-                    কোনো সেকশন গ্রুপ পাওয়া যায়নি।
+                  <td colSpan={7} className="py-14 text-center text-slate-400 font-medium">
+                    {loading
+                      ? (isBn ? "লোড হচ্ছে..." : "Loading section groups...")
+                      : (isBn ? "কোনো সেকশন গ্রুপ পাওয়া যায়নি।" : "No section groups found.")}
                   </td>
                 </tr>
               ) : (
-                filteredGroups.map((g) => (
+                paginatedGroups.map((g) => (
                   <tr key={g.id} className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors">
                     {/* Section Code */}
                     <td className="py-3.5 px-4 whitespace-nowrap">
-                      <div className="inline-flex items-center px-2.5 py-1 rounded-xl bg-slate-900 text-white font-mono text-sm font-black border border-slate-700">
+                      <div className="inline-flex items-center px-2.5 py-1 rounded-xl bg-slate-900 text-white font-mono text-sm font-black border border-slate-700 shadow-xs">
                         <span>{g.courseCode}</span>
                         <span className="text-cyan-400">.{g.sectionNumber}</span>
                       </div>
@@ -472,7 +628,7 @@ export default function AdminSectionGroupsManager() {
                     {/* Course Title, Dept & Description */}
                     <td className="py-3.5 px-4 min-w-[220px]">
                       <div className="font-bold text-slate-900 dark:text-white leading-snug">{g.courseTitle}</div>
-                      <div className="flex items-center gap-1.5 mt-1">
+                      <div className="flex items-center gap-1.5 mt-1 flex-wrap">
                         <span className="text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
                           {g.department}
                         </span>
@@ -538,15 +694,15 @@ export default function AdminSectionGroupsManager() {
                         <button
                           onClick={() => openEditModal(g)}
                           className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-blue-50 dark:hover:bg-blue-950 text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
-                          title="Edit Group"
+                          title={isBn ? "এডিট করুন" : "Edit Group"}
                         >
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
 
                         <button
-                          onClick={() => setDeletingGroupId(g.id)}
+                          onClick={() => setDeletingGroup(g)}
                           className="p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-rose-50 dark:hover:bg-rose-950 text-slate-600 dark:text-slate-300 hover:text-rose-600 dark:hover:text-rose-400 transition-colors cursor-pointer"
-                          title="Delete Group"
+                          title={isBn ? "ডিলিট করুন" : "Delete Group"}
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
@@ -558,98 +714,327 @@ export default function AdminSectionGroupsManager() {
             </tbody>
           </table>
         </div>
+
+        {/* ========================================================================= */}
+        {/* PAGINATION BAR */}
+        {/* ========================================================================= */}
+        {totalItems > 0 && (
+          <div className="p-4 border-t border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+            {/* Left: Range Info */}
+            <div className="text-slate-500 dark:text-slate-400 font-medium">
+              {isBn
+                ? `${(currentPage - 1) * pageSize + 1}-${Math.min(currentPage * pageSize, totalItems)} দেখাচ্ছে (মোট ${totalItems} টি সেকশন গ্রুপ)`
+                : `Showing ${(currentPage - 1) * pageSize + 1}-${Math.min(currentPage * pageSize, totalItems)} of ${totalItems} section groups`}
+            </div>
+
+            {/* Right: Controls & Page Chips */}
+            <div className="flex items-center gap-3">
+              {/* Page Size Dropdown */}
+              <div className="flex items-center gap-1.5">
+                <span className="text-slate-400 font-medium">{isBn ? "প্রতি পেজে:" : "Per page:"}</span>
+                <select
+                  value={pageSize}
+                  onChange={(e) => {
+                    setPageSize(Number(e.target.value));
+                    setCurrentPage(1);
+                  }}
+                  className="px-2 py-1 rounded-lg bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 font-bold text-slate-700 dark:text-slate-300"
+                >
+                  <option value={10}>10</option>
+                  <option value={25}>25</option>
+                  <option value={50}>50</option>
+                </select>
+              </div>
+
+              {/* Prev / Next & Page Buttons */}
+              <div className="flex items-center gap-1">
+                <button
+                  disabled={currentPage <= 1}
+                  onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer"
+                  title={isBn ? "পূর্ববর্তী পেজ" : "Previous page"}
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+
+                {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
+                  <button
+                    key={page}
+                    onClick={() => setCurrentPage(page)}
+                    className={`min-w-[28px] h-7 px-2 rounded-lg font-bold text-xs transition-colors cursor-pointer ${
+                      currentPage === page
+                        ? "bg-blue-600 text-white shadow-xs"
+                        : "text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800"
+                    }`}
+                  >
+                    {page}
+                  </button>
+                ))}
+
+                <button
+                  disabled={currentPage >= totalPages}
+                  onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                  className="p-1.5 rounded-lg border border-slate-200 dark:border-slate-800 disabled:opacity-40 disabled:cursor-not-allowed hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-300 cursor-pointer"
+                  title={isBn ? "পরবর্তী পেজ" : "Next page"}
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* ========================================================================= */}
-      {/* 5. EDIT MODAL */}
+      {/* 5. MANUAL RETENTION MODAL POPUP */}
       {/* ========================================================================= */}
-      {editingGroup && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md overflow-y-auto">
-          <div className="relative w-full max-w-lg my-8 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 sm:p-8 space-y-5 text-slate-900 dark:text-white shadow-2xl">
-            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
-              <h3 className="text-lg font-black">সেকশন গ্রুপ আপডেট করুন</h3>
+      {isManualModalOpen && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md">
+          <div className="w-full max-w-md rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-5 shadow-2xl">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <SlidersHorizontal className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+                <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                  {isBn ? "ম্যানুয়াল রিটেনশন ও এক্সপায়ারি কনফিগার" : "Configure Manual Retention & Expiry"}
+                </h3>
+              </div>
               <button
-                onClick={() => setEditingGroup(null)}
-                className="p-1 rounded-xl text-slate-400 hover:text-slate-700 dark:hover:text-white"
+                type="button"
+                onClick={() => setIsManualModalOpen(false)}
+                className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
               >
-                <X className="w-5 h-5" />
+                <X className="w-4 h-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveEdit} className="space-y-4">
+            <div className="space-y-4 text-xs">
+              <p className="text-slate-500 dark:text-slate-400">
+                {isBn
+                  ? "সেকশন গ্রুপের মেয়াদ কত মাস থাকবে অথবা নির্দিষ্ট কোন তারিখে স্বয়ংক্রিয়ভাবে মুছে যাবে তা সেট করুন:"
+                  : "Set how many months section groups stay active, or specify an exact calendar date for auto-deletion:"}
+              </p>
+
+              {/* Option A: Custom Duration in Months */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+                <label className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <Clock className="w-4 h-4 text-purple-500" />
+                  <span>{isBn ? "অপশন ১: নির্দিষ্ট মাস নির্ধারণ (মাস ভিত্তিক)" : "Option A: Duration in Months"}</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    min={1}
+                    max={60}
+                    value={manualMonthsInput}
+                    onChange={(e) => setManualMonthsInput(parseInt(e.target.value, 10) || 1)}
+                    className="w-24 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-bold text-slate-900 dark:text-white text-sm"
+                  />
+                  <span className="font-medium text-slate-500">{isBn ? "মাস পর অটো-ডিলিট হবে" : "months active"}</span>
+                </div>
+              </div>
+
+              {/* Option B: Specific Calendar Expiry Date */}
+              <div className="p-3.5 rounded-2xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 space-y-2">
+                <label className="font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <CalendarDays className="w-4 h-4 text-blue-500" />
+                  <span>{isBn ? "অপশন ২: সুনির্দিষ্ট এক্সপায়ারি তারিখ (ক্যালেন্ডার)" : "Option B: Specific Expiry Date"}</span>
+                </label>
+                <input
+                  type="date"
+                  value={manualDateInput}
+                  onChange={(e) => setManualDateInput(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 font-bold text-slate-900 dark:text-white text-xs sm:text-sm"
+                />
+                <span className="text-[11px] text-slate-400 block">
+                  {isBn
+                    ? "এই তারিখ বা তার পরবর্তী সময়ে পুরাতন গ্রুপগুলো মেয়াদোত্তীর্ণ হিসেবে গণ্য হবে।"
+                    : "Groups will expire on or after this exact calendar date."}
+                </span>
+              </div>
+            </div>
+
+            {/* Modal Actions */}
+            <div className="pt-3 flex items-center justify-end gap-3 border-t border-slate-100 dark:border-slate-800">
+              <button
+                type="button"
+                onClick={() => setIsManualModalOpen(false)}
+                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 text-xs font-bold cursor-pointer"
+              >
+                {isBn ? "বাতিল" : "Cancel"}
+              </button>
+              <button
+                type="button"
+                disabled={isUpdatingPolicy}
+                onClick={handleSaveManualPolicy}
+                className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-extrabold shadow-md cursor-pointer"
+              >
+                {isUpdatingPolicy
+                  ? (isBn ? "সংরক্ষণ হচ্ছে..." : "Saving...")
+                  : (isBn ? "পলিসি সেভ করুন" : "Save Policy")}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ========================================================================= */}
+      {/* 6. FULL-FEATURED EDIT MODAL POPUP */}
+      {/* ========================================================================= */}
+      {editingGroup && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md">
+          <div className="w-full max-w-lg rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4 max-h-[92vh] overflow-y-auto shadow-2xl">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-2">
+                <Edit3 className="w-5 h-5 text-blue-600 dark:text-blue-400" />
+                <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                  {isBn ? "সেকশন গ্রুপ এডিট করুন" : "Edit Section Group"}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingGroup(null)}
+                className="p-1.5 rounded-xl hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSaveEdit} className="space-y-3.5">
+              {/* Department & Course Code */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">কোর্স কোড *</label>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    {isBn ? "টার্গেট ডিপার্টমেন্ট *" : "Target Department *"}
+                  </label>
+                  <select
+                    value={editDepartment}
+                    onChange={(e) => setEditDepartment(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold"
+                  >
+                    {liveDepartments.map((d) => (
+                      <option key={d.code} value={d.code}>
+                        {d.code}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    {isBn ? "কোর্স কোড *" : "Course Code *"}
+                  </label>
                   <input
                     type="text"
-                    maxLength={15}
                     value={editCourseCode}
                     onChange={(e) => setEditCourseCode(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold uppercase"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">সেকশন নম্বর (সর্বোচ্চ ৩) *</label>
-                  <input
-                    type="text"
-                    maxLength={3}
-                    value={editSectionNumber}
-                    onChange={(e) => setEditSectionNumber(e.target.value.replace(/[^0-9]/g, "").slice(0, 3))}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold font-mono"
-                  />
-                </div>
               </div>
 
+              {/* Course Title */}
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">কোর্সের পূর্ণ নাম *</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  {isBn ? "কোর্স টাইটেল *" : "Course Title *"}
+                </label>
                 <input
                   type="text"
-                  maxLength={120}
                   value={editCourseTitle}
                   onChange={(e) => setEditCourseTitle(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold"
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold"
                 />
               </div>
 
+              {/* Section Number & Semester */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">ফ্যাকাল্টি ইনিশিয়াল *</label>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    {isBn ? "সেকশন নম্বর *" : "Section Number *"}
+                  </label>
                   <input
                     type="text"
-                    maxLength={10}
-                    value={editFacultyInitial}
-                    onChange={(e) => setEditFacultyInitial(e.target.value.toUpperCase())}
+                    value={editSectionNumber}
+                    onChange={(e) => setEditSectionNumber(e.target.value)}
                     className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold"
                   />
                 </div>
+
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">ফ্যাকাল্টির পুরো নাম *</label>
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    {isBn ? "সেমিস্টার *" : "Semester *"}
+                  </label>
+                  <select
+                    value={editSemester}
+                    onChange={(e) => setEditSemester(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold"
+                  >
+                    {availableSemesters.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
+              {/* Faculty Initial & Name */}
+              <div className="grid grid-cols-3 gap-3">
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    {isBn ? "ফ্যাকাল্টি ইনিশিয়াল *" : "Faculty Initial *"}
+                  </label>
                   <input
                     type="text"
-                    maxLength={80}
+                    value={editFacultyInitial}
+                    onChange={(e) => setEditFacultyInitial(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold uppercase"
+                  />
+                </div>
+                <div className="col-span-2 space-y-1">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    {isBn ? "ফ্যাকাল্টির নাম *" : "Faculty Name *"}
+                  </label>
+                  <input
+                    type="text"
                     value={editFacultyName}
                     onChange={(e) => setEditFacultyName(e.target.value)}
-                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-semibold"
+                    className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold"
                   />
                 </div>
               </div>
 
+              {/* Faculty Email */}
               <div className="space-y-1">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">গ্রুপ ইনভাইট লিংক *</label>
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  {isBn ? "ফ্যাকাল্টি ইমেইল (ঐচ্ছিক)" : "Faculty Email (Optional)"}
+                </label>
+                <input
+                  type="email"
+                  value={editFacultyEmail}
+                  onChange={(e) => setEditFacultyEmail(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-mono"
+                />
+              </div>
+
+              {/* Group Invite Link */}
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  {isBn ? "গ্রুপ ইনভাইট লিংক *" : "Group Invite Link *"}
+                </label>
                 <input
                   type="url"
-                  maxLength={300}
                   value={editGroupLink}
                   onChange={(e) => setEditGroupLink(e.target.value)}
                   className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-mono"
                 />
               </div>
 
+              {/* Short Description with AI Suggest */}
               <div className="space-y-1.5 p-3 rounded-2xl bg-slate-50 dark:bg-slate-950/60 border border-slate-200 dark:border-slate-800">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
                     <Sparkles className="w-3.5 h-3.5 text-blue-500" />
-                    <span>শর্ট ডেসক্রিপশন</span>
+                    <span>{isBn ? "শর্ট ডেসক্রিপশন" : "Short Description"}</span>
                     <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase tracking-wider bg-gradient-to-r from-blue-600 to-indigo-600 text-white">
                       AI Suggest
                     </span>
@@ -668,12 +1053,18 @@ export default function AdminSectionGroupsManager() {
                 <div className="flex items-center justify-between pt-1">
                   <button
                     type="button"
-                    onClick={handleAdminGeminiGenerate}
+                    onClick={handleAdminAiGenerate}
                     disabled={isGeneratingAi}
                     className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-white font-extrabold text-xs bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 shadow-md cursor-pointer disabled:opacity-60"
                   >
                     {isGeneratingAi ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5 text-cyan-300" />}
-                    <span>{isGeneratingAi ? "লিখছে..." : "✨ AI Suggest"}</span>
+                    <span>
+                      {isGeneratingAi
+                        ? (isBn ? "লিখছে..." : "Writing...")
+                        : editDescription
+                        ? (isBn ? "🔄 ভিন্ন AI Suggestion" : "🔄 Try Another Suggestion")
+                        : (isBn ? "✨ AI Suggest" : "✨ AI Suggest")}
+                    </span>
                   </button>
                   {editDescription && (
                     <button
@@ -681,26 +1072,42 @@ export default function AdminSectionGroupsManager() {
                       onClick={() => setEditDescription("")}
                       className="text-[11px] text-slate-400 hover:text-rose-500 cursor-pointer"
                     >
-                      ক্লিয়ার
+                      {isBn ? "মুছুন" : "Clear"}
                     </button>
                   )}
                 </div>
               </div>
 
+              {/* Expiry Date (Optional Override) */}
+              <div className="space-y-1">
+                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                  {isBn ? "কাস্টম এক্সপায়ারি তারিখ (ঐচ্ছিক)" : "Custom Expiry Date (Optional)"}
+                </label>
+                <input
+                  type="date"
+                  value={editExpiresAt}
+                  onChange={(e) => setEditExpiresAt(e.target.value)}
+                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs font-bold"
+                />
+              </div>
+
+              {/* Modal Actions */}
               <div className="pt-3 flex items-center justify-end gap-2 border-t border-slate-100 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={() => setEditingGroup(null)}
-                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300"
+                  className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-600 dark:text-slate-300 cursor-pointer"
                 >
-                  বাতিল
+                  {isBn ? "বাতিল" : "Cancel"}
                 </button>
                 <button
                   type="submit"
                   disabled={isSavingEdit}
-                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-md"
+                  className="px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-md cursor-pointer disabled:opacity-60"
                 >
-                  {isSavingEdit ? "সংরক্ষণ হচ্ছে..." : "আপডেট করুন"}
+                  {isSavingEdit
+                    ? (isBn ? "সংরক্ষণ হচ্ছে..." : "Saving...")
+                    : (isBn ? "আপডেট করুন" : "Save Changes")}
                 </button>
               </div>
             </form>
@@ -709,34 +1116,40 @@ export default function AdminSectionGroupsManager() {
       )}
 
       {/* ========================================================================= */}
-      {/* 6. DELETE CONFIRMATION MODAL */}
+      {/* 7. DEDICATED DELETE CONFIRMATION MODAL POPUP */}
       {/* ========================================================================= */}
-      {deletingGroupId && (
+      {deletingGroup && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/70 backdrop-blur-md">
           <div className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-6 space-y-4 text-center shadow-2xl">
             <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
               <AlertTriangle className="w-6 h-6" />
             </div>
-            <div className="space-y-1">
-              <h4 className="text-base font-extrabold text-slate-900 dark:text-white">সেকশন গ্রুপ ডিলিট করবেন?</h4>
-              <p className="text-xs text-slate-500">
-                এই সেকশন গ্রুপটি স্থায়ীভাবে মুছে ফেলা হবে।
+            <div className="space-y-1.5">
+              <h4 className="text-base font-extrabold text-slate-900 dark:text-white">
+                {isBn ? "সেকশন গ্রুপ ডিলিট করবেন?" : "Confirm Delete Section Group?"}
+              </h4>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {isBn
+                  ? `আপনি কি নিশ্চিত যে আপনি ${deletingGroup.fullSectionCode} (${deletingGroup.courseTitle}) গ্রুপটি স্থায়ীভাবে মুছে ফেলতে চান?`
+                  : `Are you sure you want to permanently delete ${deletingGroup.fullSectionCode} (${deletingGroup.courseTitle})?`}
               </p>
             </div>
             <div className="pt-2 flex items-center justify-center gap-3">
               <button
                 disabled={isDeleting}
-                onClick={() => setDeletingGroupId(null)}
-                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300"
+                onClick={() => setDeletingGroup(null)}
+                className="px-4 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold text-slate-700 dark:text-slate-300 cursor-pointer"
               >
-                বাতিল
+                {isBn ? "বাতিল" : "Cancel"}
               </button>
               <button
                 disabled={isDeleting}
                 onClick={confirmDeleteGroup}
-                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold shadow-md"
+                className="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-extrabold shadow-md cursor-pointer disabled:opacity-60"
               >
-                {isDeleting ? "ডিলিট হচ্ছে..." : "হ্যাঁ, ডিলিট করুন"}
+                {isDeleting
+                  ? (isBn ? "ডিলিট হচ্ছে..." : "Deleting...")
+                  : (isBn ? "হ্যাঁ, ডিলিট করুন" : "Yes, Delete")}
               </button>
             </div>
           </div>

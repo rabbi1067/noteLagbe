@@ -9,7 +9,7 @@ import {
 import { SEU_OFFICIAL_COURSE_TITLES } from "@/data/seuCourseTitles";
 import teachersDirectoryData from "@/data/teachers_directory.json";
 import defaultGroups from "@/data/defaultSectionGroups.json";
-import { SectionGroupItem, detectPlatform } from "@/app/api/section-groups/route";
+import { SectionGroupItem, detectPlatform } from "@/types/sectionGroup";
 import FacultyAvatar from "@/components/FacultyAvatar";
 import { toast } from "sonner";
 import {
@@ -87,49 +87,21 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
     return getRollingAcademicSemesters(new Date(), 2);
   }, []);
 
-  // Sync with API and LocalStorage on mount (Cleans all demo data)
+  // Sync with API on mount (Single Source of Truth, zero demo data discrepancy)
   useEffect(() => {
     async function loadSectionGroups() {
       setLoading(true);
       try {
+        // Clear any old local storage demo data so frontend and backend are 100% in sync
+        try {
+          localStorage.removeItem(LOCAL_STORAGE_KEY);
+        } catch {}
+
         const res = await fetch("/api/section-groups");
         if (res.ok) {
           const json = await res.json();
           if (json.groups && Array.isArray(json.groups)) {
-            // Also merge any clean custom user groups from localStorage
-            let savedLocal: SectionGroupItem[] = [];
-            try {
-              const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-              if (raw) {
-                const parsed = JSON.parse(raw);
-                // Wipe any old seed/demo items
-                savedLocal = Array.isArray(parsed)
-                  ? parsed.filter((m: any) => !m.id?.startsWith("sec-seu-") && !m.groupLink?.includes("sample-"))
-                  : [];
-                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(savedLocal));
-              }
-            } catch {}
-
-            // Filter out any demo data from API response as well
-            const cleanApiGroups = json.groups.filter(
-              (m: any) => !m.id?.startsWith("sec-seu-") && !m.groupLink?.includes("sample-")
-            );
-
-            const merged = [...cleanApiGroups];
-            for (const item of savedLocal) {
-              if (
-                !merged.some(
-                  (m) =>
-                    m.id === item.id ||
-                    (m.courseCode === item.courseCode &&
-                      m.sectionNumber === item.sectionNumber &&
-                      m.semester === item.semester)
-                )
-              ) {
-                merged.unshift(item);
-              }
-            }
-            setGroups(merged);
+            setGroups(json.groups);
           }
         }
       } catch (err) {
@@ -413,16 +385,8 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
 
       const created = json.group as SectionGroupItem;
 
-      // Update state and local storage
+      // Update state directly from API response
       setGroups((prev) => [created, ...prev]);
-
-      try {
-        let savedLocal: SectionGroupItem[] = [];
-        const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-        if (raw) savedLocal = JSON.parse(raw);
-        savedLocal.unshift(created);
-        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(savedLocal));
-      } catch {}
 
       toast.success(
         language === "bn"
