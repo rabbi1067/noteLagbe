@@ -495,21 +495,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [getHighestKnownChatRead, refreshProfile]
   );
 
-  const shouldStayOnCurrentRoute = useCallback((role?: UserProfile["role"]) => {
-    if (typeof window === "undefined") return false;
-    const p = window.location.pathname || "/";
-    const isStaff = role === "ROLE_ADMIN" || role === "ROLE_SUPER_ADMIN" || role === "ROLE_MANAGER";
-    if (isStaff && (p === "/" || p === "")) return false;
-    return (
-      p.startsWith("/contribute") ||
-      p.startsWith("/courses") ||
-      p.startsWith("/teachers") ||
-      p.startsWith("/pricing") ||
-      p.startsWith("/tools") ||
-      p.startsWith("/curriculum")
-    );
-  }, []);
-
   const login = useCallback(async (email: string, pass: string) => {
     try {
       const res = await api.auth.login({ email, password: pass });
@@ -521,12 +506,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const isBn = getActiveLanguage() === "bn";
       toast.success(isBn ? `স্বাগতম, ${res.name}!` : `Welcome back, ${res.name}!`);
 
-      if (!shouldStayOnCurrentRoute(res.role)) {
-        // Blazing Fast Instant SPA Redirection (Zero Full-Page Reloads)
-        const isStaff = res.role === "ROLE_ADMIN" || res.role === "ROLE_SUPER_ADMIN" || res.role === "ROLE_MANAGER";
-        const targetPath = isStaff ? "/admin" : "/dashboard";
-        router.replace(targetPath);
-      }
+      // Mandatory Role-Based Direct Redirection:
+      // Admins/Staff MUST always land directly in Admin Console (/admin)
+      // Students MUST always land directly in Student Dashboard (/dashboard)
+      const isStaff = res.role === "ROLE_ADMIN" || res.role === "ROLE_SUPER_ADMIN" || res.role === "ROLE_MANAGER";
+      const targetPath = isStaff ? "/admin" : "/dashboard";
+      router.replace(targetPath);
     } catch (err: any) {
       if (err?.code === "ACCOUNT_BLOCKED" || err?.blocked) {
         setBlockedNotice({
@@ -537,7 +522,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       throw err;
     }
-  }, [applySessionFromAuthResponse, router, shouldStayOnCurrentRoute]);
+  }, [applySessionFromAuthResponse, router]);
 
   const loginWithGoogle = useCallback(async (idToken: string, email?: string, name?: string) => {
     try {
@@ -550,12 +535,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const isBn = getActiveLanguage() === "bn";
       toast.success(isBn ? `গুগল দিয়ে সফলভাবে সাইন ইন হয়েছে, ${res.name}!` : `Signed in with Google, welcome ${res.name}!`);
 
-      if (!shouldStayOnCurrentRoute(res.role)) {
-        // Blazing Fast Instant SPA Redirection (Zero Full-Page Reloads)
-        const isStaff = res.role === "ROLE_ADMIN" || res.role === "ROLE_SUPER_ADMIN" || res.role === "ROLE_MANAGER";
-        const targetPath = isStaff ? "/admin" : "/dashboard";
-        router.replace(targetPath);
-      }
+      // Mandatory Role-Based Direct Redirection:
+      // Admins/Staff MUST always land directly in Admin Console (/admin)
+      // Students MUST always land directly in Student Dashboard (/dashboard)
+      const isStaff = res.role === "ROLE_ADMIN" || res.role === "ROLE_SUPER_ADMIN" || res.role === "ROLE_MANAGER";
+      const targetPath = isStaff ? "/admin" : "/dashboard";
+      router.replace(targetPath);
     } catch (err: any) {
       if (err?.code === "ACCOUNT_BLOCKED" || err?.blocked) {
         setBlockedNotice({
@@ -566,7 +551,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       throw err;
     }
-  }, [applySessionFromAuthResponse, router, shouldStayOnCurrentRoute]);
+  }, [applySessionFromAuthResponse, router]);
 
   const register = useCallback(async (name: string, email: string, pass: string, studentId?: string, phone?: string) => {
     const res = await api.auth.register({ name, email, password: pass, studentId, phone });
@@ -576,11 +561,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setShowAuthModal(false);
     const isBn = getActiveLanguage() === "bn";
     toast.success(isBn ? "স্টুডেন্ট অ্যাকাউন্ট সফলভাবে তৈরি হয়েছে! NoteLagbe-তে স্বাগতম।" : "Student account created successfully! Welcome to NoteLagbe.");
-    if (!shouldStayOnCurrentRoute(res.role)) {
-      const targetPath = "/dashboard";
-      router.replace(targetPath);
-    }
-  }, [applySessionFromAuthResponse, router, shouldStayOnCurrentRoute]);
+    // Newly registered students go straight to their dashboard
+    router.replace("/dashboard");
+  }, [applySessionFromAuthResponse, router]);
 
   const logout = useCallback((showToast: boolean = true) => {
     api.auth.logout().catch(() => {});
