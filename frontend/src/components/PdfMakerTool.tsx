@@ -143,8 +143,8 @@ export default function PdfMakerTool({ language = "en" }: PdfMakerToolProps) {
     if (!isAuthenticated) {
       toast.error(
         language === "bn"
-          ? `${fileTypeLabel} ডাউনলোড করতে অনুগ্রহ করে প্রথমে আপনার স্টুডেন্ট অ্যাকাউন্টে লগইন করুন।`
-          : `Please log in to your account to download ${fileTypeLabel}.`
+          ? `${fileTypeLabel} ডাউনলোড করতে আপনার অ্যাকাউন্টে লগইন করুন — আপনার আপলোড করা পেজ ও সেটিংস এখানেই অক্ষুণ্ণ থাকবে।`
+          : `Please log in to download ${fileTypeLabel} — your uploaded pages and settings will stay intact.`
       );
       setShowAuthModal(true);
       return false;

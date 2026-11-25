@@ -18,13 +18,14 @@ import {
   ShieldCheck, 
   Coffee,
   BookOpen,
-  CalendarDays
+  CalendarDays,
+  RotateCcw,
+  CheckCircle2
 } from "lucide-react";
 import { toast } from "sonner";
 import { toPng } from "html-to-image";
 import jsPDF from "jspdf";
 import { useLanguage } from "@/context/LanguageContext";
-import { useAuth } from "@/context/AuthContext";
 import academicCalendarsData from "@/data/academic_calendars.json";
 
 interface CalendarItem {
@@ -323,20 +324,6 @@ const getInitialSemesters = (year: string): SemesterData[] => {
 
 export default function AcademicCalendarTool() {
   const { language } = useLanguage();
-  const { isAuthenticated, setShowAuthModal } = useAuth();
-
-  const requireAuthForDownload = (fileTypeLabel: string = "file"): boolean => {
-    if (!isAuthenticated) {
-      toast.error(
-        language === "bn"
-          ? `${fileTypeLabel} ডাউনলোড করতে অনুগ্রহ করে প্রথমে আপনার স্টুডেন্ট অ্যাকাউন্টে লগইন করুন।`
-          : `Please log in to your account to download ${fileTypeLabel}.`
-      );
-      setShowAuthModal(true);
-      return false;
-    }
-    return true;
-  };
 
   const [selectedYear, setSelectedYear] = useState<string>("2026");
   const [availableYears, setAvailableYears] = useState<string[]>(["2026", "2025", "2024", "2023"]);
@@ -557,9 +544,31 @@ export default function AcademicCalendarTool() {
     return true;
   };
 
-  // Download entire 3-semester calendar as PNG
+  // Wait until logos/images inside the export container finish loading before capture
+  const waitForImagesLoaded = async (container: HTMLElement) => {
+    const imgs = Array.from(container.querySelectorAll("img"));
+    await Promise.all(
+      imgs.map((img) => {
+        if (img.complete && img.naturalWidth > 0) return Promise.resolve();
+        return new Promise<void>((resolve) => {
+          const done = () => resolve();
+          img.addEventListener("load", done, { once: true });
+          img.addEventListener("error", done, { once: true });
+          setTimeout(done, 1200);
+        });
+      })
+    );
+  };
+
+  // Download entire 3-semester calendar (or active filtered sheet) as PNG — NO LOGIN REQUIRED
   const downloadAllAsPng = async () => {
-    if (!requireAuthForDownload(language === "bn" ? "ক্যালেন্ডার ইমেজ (PNG)" : "Academic Calendar image (PNG)")) return;
+    if (selectedSemesterTab !== "all") {
+      const targetSem = semesters.find((s) => s.semester === selectedSemesterTab);
+      if (targetSem) {
+        await downloadSingleSemesterPng(targetSem);
+        return;
+      }
+    }
     if (!fullCalendarRef.current) return;
     try {
       setIsDownloading(true);
@@ -570,8 +579,9 @@ export default function AcademicCalendarTool() {
           : "Generating high-resolution full calendar PNG..."
       );
 
-      // Brief tick for DOM to apply export classes
+      // Brief tick for DOM to apply export classes and ensure images are decoded
       await new Promise((r) => setTimeout(r, 100));
+      await waitForImagesLoaded(fullCalendarRef.current);
 
       const dataUrl = await toPng(fullCalendarRef.current, {
         quality: 1,
@@ -601,9 +611,15 @@ export default function AcademicCalendarTool() {
     }
   };
 
-  // Download entire 3-semester calendar as PDF
+  // Download entire 3-semester calendar (or selected semester) as PDF — NO LOGIN REQUIRED
   const downloadAllAsPdf = async () => {
-    if (!requireAuthForDownload(language === "bn" ? "ক্যালেন্ডার PDF" : "Academic Calendar PDF")) return;
+    if (selectedSemesterTab !== "all") {
+      const targetSem = semesters.find((s) => s.semester === selectedSemesterTab);
+      if (targetSem) {
+        await downloadSingleSemesterPdf(targetSem);
+        return;
+      }
+    }
     if (!fullCalendarRef.current) return;
     try {
       setIsDownloading(true);
@@ -615,6 +631,7 @@ export default function AcademicCalendarTool() {
       );
 
       await new Promise((r) => setTimeout(r, 100));
+      await waitForImagesLoaded(fullCalendarRef.current);
 
       const dataUrl = await toPng(fullCalendarRef.current, {
         quality: 1,
@@ -652,10 +669,21 @@ export default function AcademicCalendarTool() {
     }
   };
 
-  // Single Semester Download (PNG) with NoteLagbe & University Header
+  // Single Semester Download (PNG) with NoteLagbe & University Header — NO LOGIN REQUIRED
   const downloadSingleSemesterPng = async (sem: SemesterData) => {
-    if (!requireAuthForDownload(language === "bn" ? "সেমিস্টার ক্যালেন্ডার PNG" : "Semester Calendar PNG")) return;
-    setSingleExportSemester(sem);
+    const filteredForExport = getFilteredItems(sem.items);
+    const hasFilter = searchQuery.trim() !== "" || selectedCategory !== "all";
+    const itemsToExport = hasFilter ? filteredForExport : sem.items;
+    if (itemsToExport.length === 0) {
+      toast.error(
+        language === "bn"
+          ? "এই ফিল্টারে কোনো ইভেন্ট নেই — ফিল্টার রিসেট করে আবার চেষ্টা করুন।"
+          : "No events match your active filter — clear filters to export this semester."
+      );
+      return;
+    }
+
+    setSingleExportSemester({ ...sem, items: itemsToExport });
     try {
       setIsDownloading(true);
       setIsExporting(true);
@@ -665,10 +693,11 @@ export default function AcademicCalendarTool() {
           : `Generating ${sem.semester} PNG...`
       );
 
-      // Wait for hidden export container to render with data
+      // Wait for offscreen export container & university crest image to render
       await new Promise((r) => setTimeout(r, 150));
 
       if (!singleExportRef.current) return;
+      await waitForImagesLoaded(singleExportRef.current);
 
       const dataUrl = await toPng(singleExportRef.current, {
         quality: 1,
@@ -698,10 +727,21 @@ export default function AcademicCalendarTool() {
     }
   };
 
-  // Single Semester Download (PDF) with NoteLagbe & University Header
+  // Single Semester Download (PDF) with NoteLagbe & University Header — NO LOGIN REQUIRED
   const downloadSingleSemesterPdf = async (sem: SemesterData) => {
-    if (!requireAuthForDownload(language === "bn" ? "সেমিস্টার ক্যালেন্ডার PDF" : "Semester Calendar PDF")) return;
-    setSingleExportSemester(sem);
+    const filteredForExport = getFilteredItems(sem.items);
+    const hasFilter = searchQuery.trim() !== "" || selectedCategory !== "all";
+    const itemsToExport = hasFilter ? filteredForExport : sem.items;
+    if (itemsToExport.length === 0) {
+      toast.error(
+        language === "bn"
+          ? "এই ফিল্টারে কোনো ইভেন্ট নেই — ফিল্টার রিসেট করে আবার চেষ্টা করুন।"
+          : "No events match your active filter — clear filters to export this semester."
+      );
+      return;
+    }
+
+    setSingleExportSemester({ ...sem, items: itemsToExport });
     try {
       setIsDownloading(true);
       setIsExporting(true);
@@ -714,6 +754,7 @@ export default function AcademicCalendarTool() {
       await new Promise((r) => setTimeout(r, 150));
 
       if (!singleExportRef.current) return;
+      await waitForImagesLoaded(singleExportRef.current);
 
       const dataUrl = await toPng(singleExportRef.current, {
         quality: 1,
@@ -844,16 +885,17 @@ export default function AcademicCalendarTool() {
       </div>
 
       {/* Filter and Master Download Toolbar */}
-      <div className="bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-800 rounded-3xl p-4 sm:p-5 shadow-sm space-y-4">
-        <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-4">
-          {/* Semester Selector Tabs */}
+      <div className="bg-white/95 dark:bg-[#0d1526]/90 backdrop-blur-xl border border-slate-200/80 dark:border-blue-500/20 rounded-3xl p-4 sm:p-5 shadow-sm space-y-4">
+        <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3.5">
+          {/* Semester Selector Tabs with live matching counts */}
           <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
             <button
+              type="button"
               onClick={() => setSelectedSemesterTab("all")}
-              className={`px-4 py-2 rounded-2xl text-xs font-bold transition-all shrink-0 flex items-center gap-1.5 ${
+              className={`px-3.5 py-2 rounded-2xl text-xs font-bold transition-all duration-200 shrink-0 flex items-center gap-1.5 cursor-pointer active:scale-95 ${
                 selectedSemesterTab === "all"
                   ? "bg-blue-600 text-white shadow-md shadow-blue-600/25"
-                  : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+                  : "bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
               }`}
             >
               <Layers className="w-3.5 h-3.5" />
@@ -862,79 +904,150 @@ export default function AcademicCalendarTool() {
                   ? "সম্পূর্ণ বছর (৩ সেমিস্টার)"
                   : "Full Year (3 Semesters)"}
               </span>
-            </button>
-
-            {semesters.map((s) => (
-              <button
-                key={s.semester}
-                onClick={() => setSelectedSemesterTab(s.semester)}
-                className={`px-4 py-2 rounded-2xl text-xs font-bold transition-all shrink-0 ${
-                  selectedSemesterTab === s.semester
-                    ? "bg-blue-600 text-white shadow-md shadow-blue-600/25"
-                    : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded-md font-mono ${
+                  selectedSemesterTab === "all"
+                    ? "bg-white/20 text-white"
+                    : "bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
                 }`}
               >
-                {translateSemesterName(s.semester, language)}
-              </button>
-            ))}
+                {language === "bn"
+                  ? toBnDigits(semesters.reduce((acc, s) => acc + getFilteredItems(s.items).length, 0))
+                  : semesters.reduce((acc, s) => acc + getFilteredItems(s.items).length, 0)}
+              </span>
+            </button>
+
+            {semesters.map((s) => {
+              const count = getFilteredItems(s.items).length;
+              const isTabActive = selectedSemesterTab === s.semester;
+              return (
+                <button
+                  type="button"
+                  key={s.semester}
+                  onClick={() => setSelectedSemesterTab(s.semester)}
+                  className={`px-3.5 py-2 rounded-2xl text-xs font-bold transition-all duration-200 shrink-0 flex items-center gap-1.5 cursor-pointer active:scale-95 ${
+                    isTabActive
+                      ? "bg-blue-600 text-white shadow-md shadow-blue-600/25"
+                      : "bg-slate-100 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+                  }`}
+                >
+                  <span>{translateSemesterName(s.semester, language)}</span>
+                  <span
+                    className={`text-[10px] px-1.5 py-0.5 rounded-md font-mono ${
+                      isTabActive
+                        ? "bg-white/20 text-white"
+                        : "bg-slate-200/80 dark:bg-slate-700 text-slate-600 dark:text-slate-300"
+                    }`}
+                  >
+                    {language === "bn" ? toBnDigits(count) : count}
+                  </span>
+                </button>
+              );
+            })}
           </div>
 
-          {/* Master Downloads for Full 3 Semesters */}
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              onClick={downloadAllAsPng}
-              disabled={isDownloading}
-              className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 border border-blue-200 dark:border-blue-800/80 text-blue-700 dark:text-blue-300 text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-sm active:scale-95 cursor-pointer"
-              title={
-                language === "bn"
-                  ? "সম্পূর্ণ ৩টি সেমিস্টার এক সাথে PNG আকারে ডাউনলোড করুন"
-                  : "Download all 3 semesters as a complete high-res PNG sheet"
-              }
-            >
-              <ImageIcon className="w-3.5 h-3.5" />
-              <span>{language === "bn" ? "ফুল শিট (PNG)" : "Full Sheet (PNG)"}</span>
-            </button>
+          {/* Instant Free Downloads (Zero Login Required) */}
+          <div className="flex flex-col sm:flex-row sm:items-center gap-2 shrink-0">
+            <span className="inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-700 dark:text-emerald-300 text-[11px] font-bold shrink-0">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+              <span>{language === "bn" ? "লগইন ছাড়াই ফ্রি ডাউনলোড" : "Free • No Login Needed"}</span>
+            </span>
 
-            <button
-              onClick={downloadAllAsPdf}
-              disabled={isDownloading}
-              className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-indigo-50 dark:bg-indigo-950/50 hover:bg-indigo-100 dark:hover:bg-indigo-900/50 border border-indigo-200 dark:border-indigo-800/80 text-indigo-700 dark:text-indigo-300 text-xs font-bold transition-all flex items-center justify-center gap-1.5 shadow-sm active:scale-95 cursor-pointer"
-              title={
-                language === "bn"
-                  ? "সম্পূর্ণ ৩টি সেমিস্টার এক সাথে PDF আকারে ডাউনলোড করুন"
-                  : "Download all 3 semesters as a formal PDF document"
-              }
-            >
-              <FileText className="w-3.5 h-3.5" />
-              <span>{language === "bn" ? "ফুল শিট (PDF)" : "Full Sheet (PDF)"}</span>
-            </button>
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={downloadAllAsPng}
+                disabled={isDownloading}
+                className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/70 border border-blue-200 dark:border-blue-500/30 text-blue-700 dark:text-blue-300 text-xs font-bold transition-all duration-200 flex items-center justify-center gap-1.5 shadow-sm hover:-translate-y-0.5 active:scale-95 disabled:opacity-60 cursor-pointer"
+                title={
+                  selectedSemesterTab === "all"
+                    ? language === "bn"
+                      ? "লগইন ছাড়াই সম্পূর্ণ ৩টি সেমিস্টার PNG ডাউনলোড করুন"
+                      : "Download all 3 semesters as PNG without login"
+                    : language === "bn"
+                    ? `লগইন ছাড়াই ${translateSemesterName(selectedSemesterTab, language)} PNG ডাউনলোড করুন`
+                    : `Download ${selectedSemesterTab} as PNG without login`
+                }
+              >
+                <ImageIcon className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {selectedSemesterTab === "all"
+                    ? language === "bn"
+                      ? "ফুল শিট (PNG)"
+                      : "Full Sheet (PNG)"
+                    : `${translateSemesterName(selectedSemesterTab, language)} (PNG)`}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={downloadAllAsPdf}
+                disabled={isDownloading}
+                className="flex-1 sm:flex-initial px-3.5 py-2 rounded-xl bg-gradient-to-r from-indigo-600 to-blue-600 hover:from-indigo-500 hover:to-blue-500 text-white text-xs font-bold transition-all duration-200 flex items-center justify-center gap-1.5 shadow-md shadow-indigo-600/20 hover:-translate-y-0.5 active:scale-95 disabled:opacity-60 cursor-pointer"
+                title={
+                  selectedSemesterTab === "all"
+                    ? language === "bn"
+                      ? "লগইন ছাড়াই সম্পূর্ণ ৩টি সেমিস্টার PDF ডাউনলোড করুন"
+                      : "Download all 3 semesters as PDF without login"
+                    : language === "bn"
+                    ? `লগইন ছাড়াই ${translateSemesterName(selectedSemesterTab, language)} PDF ডাউনলোড করুন`
+                    : `Download ${selectedSemesterTab} as PDF without login`
+                }
+              >
+                <Download className="w-3.5 h-3.5 shrink-0" />
+                <span>
+                  {selectedSemesterTab === "all"
+                    ? language === "bn"
+                      ? "ফুল শিট (PDF)"
+                      : "Full Sheet (PDF)"
+                    : `${translateSemesterName(selectedSemesterTab, language)} (PDF)`}
+                </span>
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Search & Category Filter Pills - 2 Separate Rows */}
+        {/* Search & Category Filter Pills - User-friendly layout with live reset & color guide */}
         <div className="space-y-3 pt-3 border-t border-slate-100 dark:border-slate-800/60">
-          {/* Row 1: Full Search Bar on Top */}
-          <div className="relative w-full">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder={
-                language === "bn"
-                  ? "ইভেন্ট, তারিখ বা কিস্তির বিবরণ খুঁজুন (যেমন: 1st Installment, Midterm, Eid, Registration)..."
-                  : "Search event, date or installment details (e.g., 1st Installment, Midterm, Eid, Registration)..."
-              }
-              className="w-full pl-9 pr-9 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs transition-all"
-            />
-            {searchQuery && (
+          {/* Row 1: Search Bar + Quick Reset */}
+          <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder={
+                  language === "bn"
+                    ? "ইভেন্ট, তারিখ বা কিস্তির বিবরণ খুঁজুন (যেমন: 1st Installment, Midterm, Eid, Registration)..."
+                    : "Search event, date or installment details (e.g., 1st Installment, Midterm, Eid, Registration)..."
+                }
+                className="w-full pl-9 pr-9 py-2.5 rounded-xl text-xs bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700/80 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-blue-500 shadow-xs transition-all"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1 cursor-pointer"
+                  title={language === "bn" ? "সার্চ মুছুন" : "Clear search"}
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+
+            {(searchQuery.trim() !== "" || selectedCategory !== "all" || selectedSemesterTab !== "all") && (
               <button
                 type="button"
-                onClick={() => setSearchQuery("")}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 transition-colors p-1"
-                title={language === "bn" ? "সার্চ মুছুন" : "Clear search"}
+                onClick={() => {
+                  setSearchQuery("");
+                  setSelectedCategory("all");
+                  setSelectedSemesterTab("all");
+                }}
+                className="px-3.5 py-2.5 rounded-xl text-xs font-bold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-all flex items-center justify-center gap-1.5 shrink-0 cursor-pointer active:scale-95"
               >
-                <X className="w-3.5 h-3.5" />
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{language === "bn" ? "ফিল্টার রিসেট" : "Reset Filters"}</span>
               </button>
             )}
           </div>
@@ -943,9 +1056,10 @@ export default function AcademicCalendarTool() {
           <div className="flex items-center gap-1.5 overflow-x-auto w-full pb-1 scrollbar-none text-xs flex-wrap sm:flex-nowrap">
             {categoriesList.map((cat) => (
               <button
+                type="button"
                 key={cat.id}
                 onClick={() => setSelectedCategory(cat.id)}
-                className={`px-3 py-1.5 rounded-xl font-medium transition-all shrink-0 cursor-pointer ${
+                className={`px-3 py-1.5 rounded-xl font-medium transition-all duration-150 shrink-0 cursor-pointer active:scale-95 ${
                   selectedCategory === cat.id
                     ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900 font-bold shadow-xs"
                     : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:bg-slate-200 dark:hover:bg-slate-700"
@@ -954,6 +1068,37 @@ export default function AcademicCalendarTool() {
                 {language === "bn" ? cat.labelBn : cat.labelEn}
               </button>
             ))}
+          </div>
+
+          {/* Row 3: Quick Color Legend for instant visual scanning */}
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pt-1 text-[11px] text-slate-500 dark:text-slate-400">
+            <span className="font-semibold text-slate-600 dark:text-slate-300">
+              {language === "bn" ? "কালার গাইড:" : "Color Guide:"}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-500"></span>
+              {language === "bn" ? "পরীক্ষা" : "Exams"}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+              {language === "bn" ? "রেজাল্ট" : "Results"}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-cyan-500"></span>
+              {language === "bn" ? "কিস্তি / পেমেন্ট" : "Installment / Fee"}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-teal-500"></span>
+              {language === "bn" ? "অ্যাড / ড্রপ" : "Add / Drop"}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-rose-400"></span>
+              {language === "bn" ? "সরকারি ছুটি" : "Holidays"}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-purple-600"></span>
+              {language === "bn" ? "সেমিস্টার বিরতি" : "Semester Break"}
+            </span>
           </div>
         </div>
       </div>
@@ -1032,8 +1177,14 @@ export default function AcademicCalendarTool() {
               </div>
             </div>
 
-            {/* 3 Columns Grid for 3 Semesters */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 items-start relative z-10">
+            {/* Responsive Grid for 3 Semesters or centered Full-Width Single Semester */}
+            <div
+              className={`grid gap-6 items-start relative z-10 ${
+                selectedSemesterTab !== "all"
+                  ? "grid-cols-1 max-w-3xl mx-auto"
+                  : "grid-cols-1 md:grid-cols-2 lg:grid-cols-3"
+              }`}
+            >
               {semesters
                 .filter((s) => selectedSemesterTab === "all" || selectedSemesterTab === s.semester)
                 .map((sem) => {

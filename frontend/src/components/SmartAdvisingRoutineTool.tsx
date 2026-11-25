@@ -232,8 +232,8 @@ export default function SmartAdvisingRoutineTool() {
     if (!isAuthenticated) {
       toast.error(
         language === "bn"
-          ? `${fileTypeLabel} ডাউনলোড করতে অনুগ্রহ করে প্রথমে আপনার স্টুডেন্ট অ্যাকাউন্টে লগইন করুন।`
-          : `Please log in to your account to download ${fileTypeLabel}.`
+          ? `${fileTypeLabel} ডাউনলোড করতে আপনার অ্যাকাউন্টে লগইন করুন — আপনার সিলেক্ট করা কোর্স ও রুটিন এখানেই অক্ষুণ্ণ থাকবে।`
+          : `Please log in to download ${fileTypeLabel} — your selected courses and routines will stay intact.`
       );
       setShowAuthModal(true);
       return false;

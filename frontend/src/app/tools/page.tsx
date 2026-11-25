@@ -798,8 +798,8 @@ export default function StudentToolsPage() {
     if (!isAuthenticated) {
       toast.error(
         language === "bn"
-          ? `${fileTypeLabel} ডাউনলোড করতে অনুগ্রহ করে প্রথমে আপনার স্টুডেন্ট অ্যাকাউন্টে লগইন করুন।`
-          : `Please log in to your account to download ${fileTypeLabel}.`
+          ? `${fileTypeLabel} ডাউনলোড করতে আপনার অ্যাকাউন্টে লগইন করুন — আপনার পূরণ করা সব তথ্য এখানেই অক্ষুণ্ণ থাকবে।`
+          : `Please log in to download ${fileTypeLabel} — your entered details will stay intact here.`
       );
       setShowAuthModal(true);
       return false;
@@ -1127,7 +1127,7 @@ export default function StudentToolsPage() {
   const [coverInternPeriod, setCoverInternPeriod] = useState("");
   const [coverIndustrySupervisor, setCoverIndustrySupervisor] = useState("");
   const [coverTeamMembers, setCoverTeamMembers] = useState<Array<{ name: string; id: string }>>([
-    { name: user?.name || "Md Fazle Rabbi", id: user?.studentId || "2023200000686" },
+    { name: user?.name || "", id: user?.studentId || "" },
     { name: "", id: "" },
     { name: "", id: "" }
   ]);
@@ -1154,7 +1154,6 @@ export default function StudentToolsPage() {
   const [coverDepartment, setCoverDepartment] = useState("Department of Computer Science & Engineering");
   const [coverSubmissionDate, setCoverSubmissionDate] = useState("");
   const [showSignatureBlock, setShowSignatureBlock] = useState(false);
-  const [rememberDetails, setRememberDetails] = useState(true);
 
   // Quick Select Course & Faculty Manual / Autocomplete Inputs
   const [quickCourseInput, setQuickCourseInput] = useState("");
@@ -1251,37 +1250,17 @@ export default function StudentToolsPage() {
     }
   };
 
-  // Restore saved cover details from localStorage
+  // Always start fresh on page reload or route revisit; sweep legacy tool storage keys
   useEffect(() => {
     if (typeof window !== "undefined") {
-      const saved = localStorage.getItem("notelagbe_cover_details");
-      if (saved) {
-        try {
-          const d = JSON.parse(saved);
-          if (d.name) setCoverStudentName(d.name);
-          if (d.studentId) setCoverStudentID(d.studentId);
-          if (d.section) setCoverSection(d.section);
-          if (d.semester) setCoverSemester(d.semester);
-          if (d.department) setCoverDepartment(d.department);
-          if (typeof d.showSignatureBlock === "boolean") setShowSignatureBlock(d.showSignatureBlock);
-        } catch {}
-      }
+      try {
+        localStorage.removeItem("notelagbe_cover_details");
+        localStorage.removeItem("noteLagbe_routine_entries");
+        localStorage.removeItem("noteLagbe_routine_color_theme");
+        localStorage.removeItem("noteLagbe_routine_time_format");
+      } catch {}
     }
   }, []);
-
-  const saveCoverDetailsLocally = () => {
-    if (rememberDetails && typeof window !== "undefined") {
-      localStorage.setItem("notelagbe_cover_details", JSON.stringify({
-        name: coverStudentName,
-        studentId: coverStudentID,
-        section: coverSection,
-        semester: coverSemester,
-        department: coverDepartment,
-        showSignatureBlock,
-      }));
-      toast.success(language === "bn" ? "আপনার তথ্য এই ডিভাইসে সংরক্ষণ করা হয়েছে।" : "Your details remembered on this device.");
-    }
-  };
 
   // Helper to safely escape special characters for XML/OpenXML
   const escapeXml = (str: string) => {
@@ -1732,7 +1711,6 @@ export default function StudentToolsPage() {
   // DIRECT HIGH-QUALITY A4 PDF GENERATION & DOWNLOAD (Zero popups, 100% crash-proof, works on mobile & desktop)
   const handleDirectPdfDownload = async () => {
     if (!requireAuthForDownload(language === "bn" ? "PDF ফাইল" : "PDF files")) return;
-    saveCoverDetailsLocally();
 
     const previewEl = document.getElementById("seu-cover-preview");
     if (!previewEl) {
@@ -1819,7 +1797,6 @@ export default function StudentToolsPage() {
   // Safe Browser Print View using standard Blob URL (Strictly 1 page, zero CDN dependency, zero tab crashes)
   const handlePrintCoverPage = () => {
     if (!requireAuthForDownload(language === "bn" ? "PDF ফাইল" : "PDF files")) return;
-    saveCoverDetailsLocally();
 
     const previewEl = document.getElementById("seu-cover-preview");
     if (!previewEl) {
@@ -1869,7 +1846,6 @@ export default function StudentToolsPage() {
   // Customized Native Microsoft Word (.docx) Generation using JSZip
   const handleDownloadDocFile = async () => {
     if (!requireAuthForDownload(language === "bn" ? "Word (.docx) ফাইল" : "Word (.docx) documents")) return;
-    saveCoverDetailsLocally();
     const activeTpl = SEU_20_TEMPLATES.find(t => t.id === selectedTemplateId) || SEU_20_TEMPLATES[0];
 
     const cleanCourse = (coverCourseCode || "SEU").replace(/[^a-zA-Z0-9_-]/g, "_");
@@ -1998,7 +1974,6 @@ export default function StudentToolsPage() {
   // Word (.doc with Exact Theme): Exports an authentic Microsoft Word document preserving the selected theme and layout
   const handleDownloadWordDocExactTheme = () => {
     if (!requireAuthForDownload(language === "bn" ? "Word (.doc) ফাইল" : "Word (.doc) documents")) return;
-    saveCoverDetailsLocally();
     const activeTpl = SEU_20_TEMPLATES.find(t => t.id === selectedTemplateId) || SEU_20_TEMPLATES[0];
     const isColor = activeTpl.style === "Color";
     const primaryBorderColor = isColor ? "#1e3a8a" : "#000000";
@@ -2269,61 +2244,13 @@ export default function StudentToolsPage() {
   const routineContainerRef = useRef<HTMLDivElement>(null);
   const [isDownloadingPng, setIsDownloadingPng] = useState(false);
 
-  useEffect(() => {
-    try {
-      const savedTheme = localStorage.getItem("noteLagbe_routine_color_theme");
-      if (savedTheme && ["navy", "orange", "pink", "emerald", "purple", "daylight"].includes(savedTheme)) {
-        setRoutineColorTheme(savedTheme as any);
-      }
-    } catch (_) {}
-  }, []);
-
   const changeRoutineColorTheme = (tId: "navy" | "orange" | "pink" | "emerald" | "purple" | "daylight") => {
     setRoutineColorTheme(tId);
-    try {
-      localStorage.setItem("noteLagbe_routine_color_theme", tId);
-    } catch (_) {}
   };
-
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("noteLagbe_routine_time_format");
-      if (saved === "12h" || saved === "24h") {
-        setRoutineTimeFormat(saved);
-      }
-    } catch (_) {}
-  }, []);
 
   const changeRoutineTimeFormat = (fmt: "12h" | "24h") => {
     setRoutineTimeFormat(fmt);
-    try {
-      localStorage.setItem("noteLagbe_routine_time_format", fmt);
-    } catch (_) {}
   };
-
-  // Load routine entries from localStorage on mount
-  useEffect(() => {
-    try {
-      const saved = localStorage.getItem("noteLagbe_routine_entries");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setRoutineEntries(parsed);
-        }
-      }
-    } catch (_) {}
-  }, []);
-
-  // Save routine entries to localStorage whenever it changes
-  useEffect(() => {
-    try {
-      if (routineEntries.length > 0) {
-        localStorage.setItem("noteLagbe_routine_entries", JSON.stringify(routineEntries));
-      } else {
-        localStorage.removeItem("noteLagbe_routine_entries");
-      }
-    } catch (_) {}
-  }, [routineEntries]);
 
   // Helper to parse time string like "08:30-09:50" or "08:30 AM - 09:50 AM" into start/end minutes
   const parseTimeToMinutes = (timeStr: string) => {
@@ -2646,6 +2573,7 @@ export default function StudentToolsPage() {
   };
 
   const handleDownloadPdfRoutine = () => {
+    if (!requireAuthForDownload(language === "bn" ? "ক্লাস রুটিন PDF" : "Class Routine PDF")) return;
     toast.info(language === "bn" ? "প্রিন্ট ডায়ালগ থেকে 'Save as PDF' নির্বাচন করে সেভ করুন।" : "In the print dialog, set Destination to 'Save as PDF' to download.", { duration: 4000 });
     handlePrintRoutineOnly();
   };
@@ -2917,6 +2845,9 @@ export default function StudentToolsPage() {
                 <div className="w-12 h-12 rounded-full bg-blue-50 dark:bg-blue-950/50 border border-blue-100 dark:border-blue-900/40 flex items-center justify-center shrink-0">
                   <CalendarDays className="w-6 h-6 text-blue-600 dark:text-blue-400" />
                 </div>
+                <span className="text-[10px] font-bold tracking-tight px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 shrink-0">
+                  {language === "bn" ? "লগইন ছাড়াই" : "Free • No Login"}
+                </span>
               </div>
 
               <div className="pt-2">
@@ -6825,16 +6756,6 @@ export default function StudentToolsPage() {
                             ? "ঐচ্ছিক: নিচে স্বাক্ষর, মার্কস ও রিমার্কস বক্স দেখান"
                             : "Optional: Show Signature, Marks & Remarks block"}
                         </span>
-                      </label>
-
-                      <label className="flex items-center gap-2 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer">
-                        <input
-                          type="checkbox"
-                          checked={rememberDetails}
-                          onChange={(e) => setRememberDetails(e.target.checked)}
-                          className="rounded accent-blue-600"
-                        />
-                        <span>Remember my details on this device</span>
                       </label>
                     </div>
                   </div>

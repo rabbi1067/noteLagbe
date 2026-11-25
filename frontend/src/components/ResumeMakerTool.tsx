@@ -120,8 +120,8 @@ export default function ResumeMakerTool({ language = "en" }: ResumeMakerToolProp
     if (!isAuthenticated) {
       toast.error(
         bn
-          ? `${fileTypeLabel} ডাউনলোড করতে অনুগ্রহ করে প্রথমে আপনার স্টুডেন্ট অ্যাকাউন্টে লগইন করুন।`
-          : `Please log in to your account to download ${fileTypeLabel}.`
+          ? `${fileTypeLabel} ডাউনলোড করতে আপনার অ্যাকাউন্টে লগইন করুন — আপনার রেজুমের সব তথ্য এখানেই অক্ষুণ্ণ থাকবে।`
+          : `Please log in to download ${fileTypeLabel} — all your resume edits will stay intact.`
       );
       setShowAuthModal(true);
       return false;

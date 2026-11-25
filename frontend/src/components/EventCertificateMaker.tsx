@@ -203,8 +203,8 @@ export default function EventCertificateMaker({ language = "en" }: EventCertific
     if (!isAuthenticated) {
       toast.error(
         language === "bn"
-          ? `${fileTypeLabel} ডাউনলোড করতে অনুগ্রহ করে প্রথমে আপনার স্টুডেন্ট অ্যাকাউন্টে লগইন করুন।`
-          : `Please log in to your account to download ${fileTypeLabel}.`
+          ? `${fileTypeLabel} ডাউনলোড করতে আপনার অ্যাকাউন্টে লগইন করুন — আপনার পূরণ করা সব তথ্য এখানেই অক্ষুণ্ণ থাকবে।`
+          : `Please log in to download ${fileTypeLabel} — your entered certificate details will stay right here.`
       );
       setShowAuthModal(true);
       return false;
