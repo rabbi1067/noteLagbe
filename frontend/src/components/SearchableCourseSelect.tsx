@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useMemo } from "react";
 import { BookOpen, Check, ChevronDown, Search, X } from "lucide-react";
 
 export interface CourseOption {
@@ -77,11 +77,12 @@ export default function SearchableCourseSelect({
   const inputRef = useRef<HTMLInputElement>(null);
 
   // Sort courses naturally (CSE first, ordered by number: CSE141, CSE161, CSE181, CSE241...)
-  const sortedCourses = sortCoursesNaturally(courses);
+  const sortedCourses = useMemo(() => sortCoursesNaturally(courses), [courses]);
 
   // Find currently selected course object
-  const selectedCourse = sortedCourses.find(
-    (c) => c.code.toLowerCase() === (value || "").toLowerCase()
+  const selectedCourse = useMemo(
+    () => sortedCourses.find((c) => c.code.toLowerCase() === (value || "").toLowerCase()),
+    [sortedCourses, value]
   );
 
   // Sync display text with selected course when not actively searching
@@ -115,21 +116,25 @@ export default function SearchableCourseSelect({
 
   // Filter courses based on query
   // When focused or user types e.g. "n", matches any part of code or title
-  const filteredCourses = sortedCourses.filter((c) => {
-    if (!isOpen || !query.trim()) return true;
+  const filteredCourses = useMemo(
+    () =>
+      sortedCourses.filter((c) => {
+        if (!isOpen || !query.trim()) return true;
 
-    // If query matches the exact formatted string of selected course, show all
-    if (selectedCourse && query.trim() === `${selectedCourse.code} - ${selectedCourse.title}`) {
-      return true;
-    }
+        // If query matches the exact formatted string of selected course, show all
+        if (selectedCourse && query.trim() === `${selectedCourse.code} - ${selectedCourse.title}`) {
+          return true;
+        }
 
-    const q = query.trim().toLowerCase();
-    const codeMatch = c.code.toLowerCase().includes(q);
-    const titleMatch = c.title.toLowerCase().includes(q);
-    const deptMatch = c.department ? c.department.toLowerCase().includes(q) : false;
+        const q = query.trim().toLowerCase();
+        const codeMatch = c.code.toLowerCase().includes(q);
+        const titleMatch = c.title.toLowerCase().includes(q);
+        const deptMatch = c.department ? c.department.toLowerCase().includes(q) : false;
 
-    return codeMatch || titleMatch || deptMatch;
-  });
+        return codeMatch || titleMatch || deptMatch;
+      }),
+    [sortedCourses, isOpen, query, selectedCourse]
+  );
 
   const getDisabledReason = (code: string): string | null => {
     if (disabledCode && code.toLowerCase() === disabledCode.toLowerCase()) {

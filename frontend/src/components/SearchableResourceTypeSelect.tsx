@@ -124,6 +124,16 @@ export const RESOURCE_TYPE_OPTIONS: ResourceTypeOption[] = [
     icon: Award,
     keywords: ["lab final", "practical exam", "ল্যাব ফাইনাল", "প্র্যাকটিক্যাল"],
   },
+  {
+    value: "LAB_HAND_NOTE",
+    labelEn: "Lab Hand Note",
+    labelBn: "ল্যাব হ্যান্ড নোট",
+    category: "LAB",
+    categoryNameEn: "Lab & Practical",
+    categoryNameBn: "ল্যাব ও প্র্যাকটিক্যাল",
+    icon: BookOpen,
+    keywords: ["lab hand note", "lab note", "handnote", "ল্যাব হ্যান্ড নোট", "ল্যাব নোট"],
+  },
 
   // --- OTHERS ---
   {
@@ -146,6 +156,11 @@ interface SearchableResourceTypeSelectProps {
   error?: boolean;
   placeholder?: string;
   language?: "en" | "bn";
+  includeAll?: boolean;
+  allLabel?: string;
+  compact?: boolean;
+  allowClear?: boolean;
+  accentColor?: "emerald" | "blue";
 }
 
 export default function SearchableResourceTypeSelect({
@@ -156,6 +171,11 @@ export default function SearchableResourceTypeSelect({
   error = false,
   placeholder,
   language = "en",
+  includeAll = false,
+  allLabel,
+  compact = false,
+  allowClear = true,
+  accentColor = "emerald",
 }: SearchableResourceTypeSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -163,10 +183,14 @@ export default function SearchableResourceTypeSelect({
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   const isBn = language === "bn";
+  const isBlue = accentColor === "blue";
 
   const selectedOption = useMemo(() => {
+    if (includeAll && (value === "ALL" || value === "LABS" || value === "EXAMS")) {
+      return null;
+    }
     return RESOURCE_TYPE_OPTIONS.find((opt) => opt.value === value) || null;
-  }, [value]);
+  }, [value, includeAll]);
 
   // Click outside to close dropdown
   useEffect(() => {
@@ -247,6 +271,20 @@ export default function SearchableResourceTypeSelect({
     ? "ম্যাটেরিয়ালের ধরন নির্বাচন করুন..."
     : "Select resource type (e.g. Midterm, Final, CT)...";
 
+  const triggerFocusBorder = isBlue
+    ? "border-blue-500 ring-2 ring-blue-500/20 bg-white dark:bg-slate-900 shadow-sm"
+    : "border-emerald-500 ring-2 ring-emerald-500/20 bg-white dark:bg-slate-800 shadow-sm";
+  const triggerBaseSurface = compact
+    ? "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700"
+    : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs hover:border-slate-400 dark:hover:border-slate-600";
+
+  const specialAllLabel =
+    value === "LABS"
+      ? (isBn ? "সকল ল্যাব ম্যাটেরিয়াল" : "All Lab Assets")
+      : value === "EXAMS"
+      ? (isBn ? "সকল পরীক্ষার প্রশ্ন" : "All Exam Papers")
+      : allLabel || (isBn ? "সকল ধরন" : "All Material Types");
+
   return (
     <div className="relative w-full space-y-1" ref={containerRef}>
       {label && (
@@ -259,31 +297,37 @@ export default function SearchableResourceTypeSelect({
       <button
         type="button"
         onClick={() => setIsOpen((prev) => !prev)}
-        className={`w-full px-3.5 py-2.5 rounded-xl text-left transition-all flex items-center justify-between gap-2.5 cursor-pointer font-semibold ${
+        className={`w-full ${
+          compact ? "px-3 py-2 sm:py-2.5 rounded-2xl" : "px-3.5 py-2.5 rounded-xl"
+        } text-left transition-all flex items-center justify-between gap-2 cursor-pointer font-semibold ${
           isOpen
-            ? "border-emerald-500 ring-2 ring-emerald-500/20 bg-white dark:bg-slate-800 shadow-sm"
+            ? triggerFocusBorder
             : error
             ? "border-amber-500 dark:border-amber-500 ring-2 ring-amber-500/20 bg-amber-50/20 dark:bg-amber-950/20 text-slate-800 dark:text-slate-200"
-            : selectedOption
-            ? "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs hover:border-slate-400 dark:hover:border-slate-600"
-            : "border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 shadow-2xs hover:border-slate-400 dark:hover:border-slate-600"
+            : triggerBaseSurface
         } border`}
       >
-        <div className="flex items-center gap-2.5 min-w-0 flex-1">
+        <div className="flex items-center gap-2 min-w-0 flex-1">
           <div
-            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 ${
+            className={`${compact ? "w-6 h-6" : "w-7 h-7"} rounded-lg flex items-center justify-center shrink-0 ${
               selectedOption
-                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                : "bg-slate-100 dark:bg-slate-700/60 text-slate-400 dark:text-slate-500"
+                ? isBlue
+                  ? "bg-blue-500/15 text-blue-600 dark:text-blue-400"
+                  : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                : "bg-slate-200/70 dark:bg-slate-700/60 text-slate-400 dark:text-slate-500"
             }`}
           >
-            <SelectedIcon className="w-4 h-4" />
+            <SelectedIcon className={compact ? "w-3.5 h-3.5" : "w-4 h-4"} />
           </div>
 
           <div className="min-w-0 flex-1">
             {selectedOption ? (
-              <span className="text-xs sm:text-sm font-bold text-slate-900 dark:text-white truncate block">
+              <span className={`${compact ? "text-xs" : "text-xs sm:text-sm"} font-bold text-slate-900 dark:text-white truncate block`}>
                 {isBn ? selectedOption.labelBn : selectedOption.labelEn}
+              </span>
+            ) : includeAll && (value === "ALL" || value === "LABS" || value === "EXAMS") ? (
+              <span className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate block">
+                {specialAllLabel}
               </span>
             ) : (
               <span className="text-xs sm:text-sm font-normal text-slate-400 dark:text-slate-500 truncate block">
@@ -294,23 +338,32 @@ export default function SearchableResourceTypeSelect({
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
-          {selectedOption && (
-            <button
-              type="button"
+          {allowClear && selectedOption && (
+            <span
+              role="button"
+              tabIndex={0}
               onClick={(e) => {
                 e.stopPropagation();
-                onChange("");
+                onChange(includeAll ? "ALL" : "");
                 setQuery("");
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onChange(includeAll ? "ALL" : "");
+                  setQuery("");
+                }
               }}
               className="p-1 rounded-md text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors"
               title={isBn ? "মুছে ফেলুন" : "Clear selection"}
             >
               <X className="w-3.5 h-3.5" />
-            </button>
+            </span>
           )}
           <ChevronDown
             className={`w-4 h-4 text-slate-400 transition-transform duration-200 ${
-              isOpen ? "rotate-180 text-emerald-500" : ""
+              isOpen ? (isBlue ? "rotate-180 text-blue-500" : "rotate-180 text-emerald-500") : ""
             }`}
           />
         </div>
@@ -318,7 +371,7 @@ export default function SearchableResourceTypeSelect({
 
       {/* Dropdown Menu */}
       {isOpen && (
-        <div className="absolute z-50 left-0 right-0 mt-1.5 p-2 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 space-y-2">
+        <div className="absolute z-50 left-0 right-0 mt-1.5 p-2 rounded-2xl bg-white dark:bg-[#0b1324] border border-slate-200 dark:border-slate-700/80 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 space-y-2 min-w-[230px]">
           {/* Search Box inside Dropdown */}
           <div className="relative flex items-center">
             <Search className="w-3.5 h-3.5 absolute left-3 text-slate-400 pointer-events-none" />
@@ -332,13 +385,13 @@ export default function SearchableResourceTypeSelect({
                   ? "টাইপ করে খুঁজুন..."
                   : "Search resource type..."
               }
-              className="w-full pl-8 pr-7 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700/80 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none focus:border-emerald-500 font-medium"
+              className={`w-full pl-8 pr-7 py-2 rounded-xl text-xs bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80 text-slate-900 dark:text-white placeholder:text-slate-400 focus:outline-none ${isBlue ? "focus:border-blue-500" : "focus:border-emerald-500"} font-medium`}
             />
             {query && (
               <button
                 type="button"
                 onClick={() => setQuery("")}
-                className="absolute right-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+                className="absolute right-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
               >
                 <X className="w-3.5 h-3.5" />
               </button>
@@ -346,7 +399,43 @@ export default function SearchableResourceTypeSelect({
           </div>
 
           {/* Options List Grouped by Category */}
-          <div className="max-h-72 overflow-y-auto space-y-2 p-1 custom-scrollbar">
+          <div className="max-h-64 sm:max-h-72 overflow-y-auto space-y-2 p-1 custom-scrollbar">
+            {includeAll && (!query.trim() || "all material types lab".includes(query.trim().toLowerCase())) && (
+              <div className="space-y-1 pb-1 border-b border-slate-200/70 dark:border-slate-800">
+                {[
+                  { val: "ALL", label: allLabel || (isBn ? "সকল ধরন (All Types)" : "All Material Types") },
+                  { val: "LABS", label: isBn ? "সকল ল্যাব ম্যাটেরিয়াল" : "All Lab Assets" },
+                ].map((allOpt) => {
+                  const isSel = value === allOpt.val;
+                  return (
+                    <button
+                      key={allOpt.val}
+                      type="button"
+                      onClick={() => {
+                        onChange(allOpt.val);
+                        setIsOpen(false);
+                        setQuery("");
+                      }}
+                      className={`w-full py-2 px-2.5 rounded-xl text-left transition-all flex items-center justify-between gap-2 cursor-pointer ${
+                        isSel
+                          ? isBlue
+                            ? "bg-blue-500/15 text-blue-700 dark:text-blue-200 ring-1 ring-blue-500/40 font-bold"
+                            : "bg-emerald-500/10 text-emerald-700 dark:text-emerald-200 ring-1 ring-emerald-500/40 font-bold"
+                          : "hover:bg-slate-100 dark:hover:bg-slate-800/70 text-slate-700 dark:text-slate-300 font-medium"
+                      }`}
+                    >
+                      <span className="text-xs font-semibold truncate">{allOpt.label}</span>
+                      {isSel && (
+                        <div className={`w-4 h-4 rounded-full text-white flex items-center justify-center shrink-0 ${isBlue ? "bg-blue-600" : "bg-emerald-500"}`}>
+                          <Check className="w-2.5 h-2.5 stroke-[3]" />
+                        </div>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
             {groupedOptions.length === 0 ? (
               <div className="p-4 text-center text-xs text-slate-400 space-y-1">
                 <p className="font-semibold">{isBn ? "কোনো মিল পাওয়া যায়নি" : "No matching resource type"}</p>
@@ -377,7 +466,9 @@ export default function SearchableResourceTypeSelect({
                           }}
                           className={`w-full py-2 px-2.5 rounded-xl text-left transition-all flex items-center justify-between gap-2.5 cursor-pointer ${
                             isSelected
-                              ? "bg-emerald-500/10 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-100 ring-1 ring-emerald-500/40 font-bold"
+                              ? isBlue
+                                ? "bg-blue-500/15 text-blue-900 dark:text-blue-100 ring-1 ring-blue-500/40 font-bold"
+                                : "bg-emerald-500/10 dark:bg-emerald-950/40 text-emerald-950 dark:text-emerald-100 ring-1 ring-emerald-500/40 font-bold"
                               : "hover:bg-slate-100 dark:hover:bg-slate-800/70 text-slate-700 dark:text-slate-300 font-medium"
                           }`}
                         >
@@ -385,7 +476,9 @@ export default function SearchableResourceTypeSelect({
                             <div
                               className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 ${
                                 isSelected
-                                  ? "bg-emerald-500 text-white shadow-xs"
+                                  ? isBlue
+                                    ? "bg-blue-600 text-white shadow-xs"
+                                    : "bg-emerald-500 text-white shadow-xs"
                                   : "bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
                               }`}
                             >
@@ -398,7 +491,7 @@ export default function SearchableResourceTypeSelect({
                           </div>
 
                           {isSelected && (
-                            <div className="w-4 h-4 rounded-full bg-emerald-500 text-white flex items-center justify-center shrink-0 shadow-xs">
+                            <div className={`w-4 h-4 rounded-full text-white flex items-center justify-center shrink-0 shadow-xs ${isBlue ? "bg-blue-600" : "bg-emerald-500"}`}>
                               <Check className="w-2.5 h-2.5 stroke-[3]" />
                             </div>
                           )}

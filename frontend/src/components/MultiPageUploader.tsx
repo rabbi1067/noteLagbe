@@ -742,7 +742,7 @@ export default function MultiPageUploader({
             }
             if (!isProcessing) fileInputRef.current?.click();
           }}
-          className={`relative p-6 sm:p-7 rounded-2xl border-2 border-dashed transition-all cursor-pointer flex flex-col items-center justify-center text-center group ${
+          className={`relative p-4 sm:p-7 rounded-2xl border-2 border-dashed transition-all cursor-pointer flex flex-col items-center justify-center text-center group ${
             isDragOver
               ? dragActiveBorderClass
               : `border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 ${borderFocusClass} hover:bg-slate-50 dark:hover:bg-slate-900`
@@ -1136,7 +1136,7 @@ export default function MultiPageUploader({
 
       {/* Upload Error & One-Click Retry Banner */}
       {!isProcessing && lastUploadError && !uploadedResult?.url && pageFiles.length > 0 && (
-        <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-between gap-3 text-xs animate-in fade-in">
+        <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 text-xs animate-in fade-in">
           <div className="flex items-center gap-2.5 min-w-0">
             <AlertTriangle className="w-4 h-4 shrink-0 text-rose-500" />
             <div className="min-w-0">
@@ -1165,14 +1165,14 @@ export default function MultiPageUploader({
       {/* Case 4: Final Merged / Uploaded Ready Status Card */}
       {!isProcessing && uploadedResult?.url && (
         <div className="space-y-2">
-          <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-emerald-500/30 dark:border-emerald-500/20 flex items-center justify-between gap-3 shadow-xs">
+          <div className="p-3.5 sm:p-4 rounded-2xl bg-white dark:bg-slate-900 border border-emerald-500/30 dark:border-emerald-500/20 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3 shadow-xs">
             <div className="flex items-center gap-3 min-w-0">
               <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 flex items-center justify-center shrink-0">
                 <FileText className={`w-5 h-5 ${getDocumentColorClass(uploadedResult.fileName || "file.pdf")}`} />
               </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="font-bold text-slate-900 dark:text-white text-xs truncate max-w-[200px] sm:max-w-[280px]">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="font-bold text-slate-900 dark:text-white text-xs truncate max-w-[180px] sm:max-w-[260px]">
                     {uploadedResult.fileName || "Document"}
                   </span>
                   <span className="inline-flex items-center gap-1 text-[9px] font-black uppercase px-2 py-0.5 rounded-md bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
@@ -1182,7 +1182,7 @@ export default function MultiPageUploader({
                       : language === "bn" ? "প্রস্তুত" : "Ready"}
                   </span>
                 </div>
-                <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono">
+                <div className="flex items-center gap-2 text-[10px] text-slate-500 dark:text-slate-400 mt-0.5 font-mono flex-wrap">
                   {uploadedResult.fileSize && <span>{uploadedResult.fileSize} • </span>}
                   {pageFiles.length === 0 && onInspectExisting ? (
                     <button
@@ -1215,7 +1215,7 @@ export default function MultiPageUploader({
               </div>
             </div>
 
-            <div className="flex items-center gap-1.5 shrink-0">
+            <div className="flex items-center flex-wrap gap-1.5 sm:shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 dark:border-slate-800/80 justify-end">
               {!pageFiles.some((f) => !isImageFileObject(f) && !isPdfFileObject(f)) && (
                 <>
                   <button
