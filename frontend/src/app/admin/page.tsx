@@ -12384,7 +12384,15 @@ export default function AdminDashboardPage() {
                           return matchesQuery && matchesRole && matchesType && matchesDate;
                         });
 
-                        if (filtered.length === 0) {
+                        // Professional Descending Order Sort: Newer/later messages appear at the top
+                        const sortedFiltered = [...filtered].sort((a, b) => {
+                          const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+                          const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+                          if (timeB !== timeA) return timeB - timeA;
+                          return (b.id || 0) - (a.id || 0);
+                        });
+
+                        if (sortedFiltered.length === 0) {
                           return (
                             <tr>
                               <td colSpan={6} className="py-12 text-center text-slate-400">
@@ -12397,7 +12405,7 @@ export default function AdminDashboardPage() {
                         }
 
                         const startIndex = (chatPage - 1) * chatPageSize;
-                        const pageItems = filtered.slice(startIndex, startIndex + chatPageSize);
+                        const pageItems = sortedFiltered.slice(startIndex, startIndex + chatPageSize);
 
                         return pageItems.map((msg) => {
                           const isRoleAdmin =
