@@ -40,7 +40,11 @@ import {
   CalendarDays,
 } from "lucide-react";
 
-export default function AdminSectionGroupsManager() {
+interface AdminSectionGroupsManagerProps {
+  onCountChange?: (count: number) => void;
+}
+
+export default function AdminSectionGroupsManager({ onCountChange }: AdminSectionGroupsManagerProps = {}) {
   const { language } = useLanguage();
   const isBn = language === "bn";
 
@@ -97,6 +101,7 @@ export default function AdminSectionGroupsManager() {
         const json = await res.json();
         if (json.groups && Array.isArray(json.groups)) {
           setGroups(json.groups);
+          onCountChange?.(json.groups.length);
         }
         if (json.retentionConfig) {
           setRetentionConfig(json.retentionConfig);

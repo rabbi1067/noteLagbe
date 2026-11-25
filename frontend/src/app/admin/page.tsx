@@ -438,6 +438,31 @@ export default function AdminDashboardPage() {
   >("overview");
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
+  // Section Groups Live Count in Sidebar
+  const [sectionGroupsCount, setSectionGroupsCount] = useState<number>(0);
+
+  useEffect(() => {
+    let isMounted = true;
+    const fetchSectionGroupsCount = async () => {
+      try {
+        const res = await fetch("/api/section-groups");
+        if (res.ok) {
+          const data = await res.json();
+          if (isMounted && data && Array.isArray(data.groups)) {
+            setSectionGroupsCount(data.groups.length);
+          }
+        }
+      } catch (err) {
+        // silent fallback
+      }
+    };
+
+    fetchSectionGroupsCount();
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   // Top-Right Executive Profile Dropdown State
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
   const profileDropdownRef = useRef<HTMLDivElement>(null);
@@ -5850,8 +5875,14 @@ export default function AdminDashboardPage() {
                     <Users className="w-4 h-4 text-cyan-400" />
                     <span>{language === "bn" ? "সেকশন গ্রুপ হাব" : "Section Groups Hub"}</span>
                   </div>
-                  <span className="font-mono text-[10px] px-2 py-0.5 rounded-lg bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 font-bold border border-cyan-500/20">
-                    Hub
+                  <span
+                    className={`font-mono text-[11px] px-2 py-0.5 rounded-lg font-bold ${
+                      activeTab === "sectionGroups"
+                        ? "bg-blue-700/60 text-white"
+                        : "bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-transparent"
+                    }`}
+                  >
+                    {sectionGroupsCount}
                   </span>
                 </button>
               </div>
@@ -7607,7 +7638,9 @@ export default function AdminDashboardPage() {
           {/* ========================================================================= */}
           {/* TAB: SECTION GROUPS HUB MANAGEMENT                                        */}
           {/* ========================================================================= */}
-          {activeTab === "sectionGroups" && <AdminSectionGroupsManager />}
+          {activeTab === "sectionGroups" && (
+            <AdminSectionGroupsManager onCountChange={setSectionGroupsCount} />
+          )}
 
           {/* ========================================================================= */}
           {/* TAB: COURSES MANAGEMENT (FULL CRUD)                                       */}
