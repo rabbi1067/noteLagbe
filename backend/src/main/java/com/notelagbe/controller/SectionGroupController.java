@@ -99,19 +99,7 @@ public class SectionGroupController {
                 }
             }
 
-            // Rule 2: Same Course + Same Section in the Same Semester
-            Optional<SectionGroup> semDup = sectionGroupRepository
-                    .findByCourseCodeIgnoreCaseAndSectionNumberAndSemesterIgnoreCase(courseCode, sectionNumber, semester);
-            if (semDup.isPresent()) {
-                return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
-                        "success", false,
-                        "error", "DUPLICATE_SECTION",
-                        "message", "Section group for " + courseCode + "." + sectionNumber + " (" + semester + ") already exists in this semester!",
-                        "messageBn", semester + " সেমিস্টারে " + courseCode + "." + sectionNumber + " সেকশন গ্রুপটি ইতিমধ্যে বিদ্যমান!"
-                ));
-            }
-
-            // Rule 3: Exact Same Group Link
+            // Rule 2: Exact Same Group Link
             if (groupLink.length() > 15) {
                 Optional<SectionGroup> linkDup = sectionGroupRepository.findByGroupLinkIgnoreCase(groupLink);
                 if (linkDup.isPresent()) {

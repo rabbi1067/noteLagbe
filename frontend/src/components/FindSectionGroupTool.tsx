@@ -245,28 +245,7 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
       }
     }
 
-    // Check 2: Same Course + Same Section in the Same Semester
-    if (sem) {
-      const matchSem = groups.find((g) => {
-        const gCode = (g.courseCode || "").toUpperCase().replace(/\s+/g, "").trim();
-        const gSec = String(g.sectionNumber || "").replace(/^\.+/, "").trim();
-        const gSem = (g.semester || "").toLowerCase().trim();
-        return gCode === code && gSec === sec && gSem === sem;
-      });
-
-      if (matchSem) {
-        return {
-          type: "SEMESTER_SECTION_EXISTS",
-          group: matchSem,
-          message:
-            language === "bn"
-              ? `⚠️ ${matchSem.semester} সেমিস্টারে ${code}.${sec} সেকশন গ্রুপ ইতিমধ্যে বিদ্যমান!`
-              : `⚠️ Section group for ${code}.${sec} (${matchSem.semester}) already exists in this semester!`,
-        };
-      }
-    }
-
-    // Check 3: Exact Same Group Link
+    // Check 2: Exact Same Group Link
     if (link && link.length > 15) {
       const matchLink = groups.find((g) => (g.groupLink || "").trim().toLowerCase() === link);
       if (matchLink) {

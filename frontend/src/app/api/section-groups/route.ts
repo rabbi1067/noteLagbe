@@ -27,36 +27,27 @@ function getLocalFilePath(): string {
 }
 
 // Deduplicate in-memory / stored section groups:
-// Rule 1: Same Course + Same Section + Same Faculty is duplicate (across semesters)
-// Rule 2: Same Course + Same Section + Same Semester is duplicate
+// Rule: Same Course + Same Section + Same Faculty is duplicate (different faculty with same section is allowed)
 function deduplicateGroups(groups: SectionGroupItem[]): SectionGroupItem[] {
   if (!Array.isArray(groups)) return [];
   const seenFaculty = new Set<string>();
-  const seenSemester = new Set<string>();
   const deduped: SectionGroupItem[] = [];
 
   for (const g of groups) {
     const code = (g.courseCode || "").toUpperCase().replace(/\s+/g, "").trim();
     const sec = String(g.sectionNumber || "").replace(/^\.+/, "").trim();
     const fac = (g.facultyInitial || "").toUpperCase().trim();
-    const sem = (g.semester || "").toLowerCase().trim();
 
     if (!code || !sec) continue;
 
-    // Key 1: Course + Section + Faculty (across semesters)
-    const facKey = fac ? `${code}__${sec}__${fac}` : null;
-    // Key 2: Course + Section + Semester
-    const semKey = sem ? `${code}__${sec}__${sem}` : null;
+    // Key: Course + Section + Faculty
+    const facKey = fac ? `${code}__${sec}__${fac}` : `${code}__${sec}__${g.id}`;
 
     if (facKey && seenFaculty.has(facKey)) {
       continue; // Skip duplicate!
     }
-    if (semKey && seenSemester.has(semKey)) {
-      continue; // Skip duplicate!
-    }
 
     if (facKey) seenFaculty.add(facKey);
-    if (semKey) seenSemester.add(semKey);
     deduped.push(g);
   }
 
@@ -378,27 +369,7 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 2. Strict Duplicate Check: Same Course + Same Section in the Same Semester
-    const semDup = inMemorySectionGroups.find((g) => {
-      const gCode = (g.courseCode || "").toUpperCase().replace(/\s+/g, "").trim();
-      const gSec = String(g.sectionNumber || "").replace(/^\.+/, "").trim();
-      const gSem = (g.semester || "").toLowerCase().trim();
-      return gCode === cleanCode && gSec === cleanSection && gSem === cleanSemester.toLowerCase().trim();
-    });
-
-    if (semDup) {
-      return NextResponse.json(
-        {
-          success: false,
-          error: "DUPLICATE_SECTION",
-          message: `Section group for ${cleanCode}.${cleanSection} (${cleanSemester}) already exists in this semester!`,
-          messageBn: `${cleanSemester} সেমিস্টারে ${cleanCode}.${cleanSection} সেকশন গ্রুপটি ইতিমধ্যে বিদ্যমান!`,
-        },
-        { status: 409 }
-      );
-    }
-
-    // 3. Strict Duplicate Check: Same Invite Link
+    // 2. Strict Duplicate Check: Same Invite Link
     const cleanLink = sanitizeText(groupLink);
     if (cleanLink && cleanLink.length > 15) {
       const linkDup = inMemorySectionGroups.find(
@@ -571,25 +542,6 @@ export async function PATCH(request: NextRequest) {
             success: false,
             error: "DUPLICATE_SECTION",
             message: `Section ${updatedCode}.${updatedSection} already exists for faculty [${facultyDup.facultyInitial}] ${facultyDup.facultyName}!`,
-          },
-          { status: 409 }
-        );
-      }
-
-      // 2. Same Course + Same Section + Same Semester check (excluding self)
-      const semDup = inMemorySectionGroups.find(
-        (g) =>
-          g.id !== targetId &&
-          g.courseCode.toUpperCase().replace(/\s+/g, "").trim() === updatedCode &&
-          String(g.sectionNumber).replace(/^\.+/, "").trim() === updatedSection &&
-          (g.semester || "").toLowerCase().trim() === updatedSemester.toLowerCase().trim()
-      );
-      if (semDup) {
-        return NextResponse.json(
-          {
-            success: false,
-            error: "DUPLICATE_SECTION",
-            message: `Section ${updatedCode}.${updatedSection} (${updatedSemester}) already exists in this semester!`,
           },
           { status: 409 }
         );
