@@ -690,36 +690,10 @@ export default function AdminDashboardPage() {
 
   // Custom Department full names mapping (e.g. { "ICT": "Information & Communication Technology" })
   const [customDeptNames, setCustomDeptNames] = useState<Record<string, string>>({});
+  const hasHydratedDeptPrefsRef = useRef(false);
 
-  useEffect(() => {
-    let active = true;
-    queueMicrotask(() => {
-      if (!active) return;
-      try {
-        const saved = localStorage.getItem("notelagbe_admin_custom_dept_names");
-        if (saved) {
-          const parsed: Record<string, string> = JSON.parse(saved);
-          const migrated: Record<string, string> = {};
-          Object.entries(parsed).forEach(([key, val]) => {
-            const normalized = normalizeDeptCode(key);
-            migrated[normalized] = val;
-          });
-          setCustomDeptNames(migrated);
-        }
-      } catch {}
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && Object.keys(customDeptNames).length > 0) {
-      try {
-        localStorage.setItem("notelagbe_admin_custom_dept_names", JSON.stringify(customDeptNames));
-      } catch {}
-    }
-  }, [customDeptNames]);
+  // Deleted Departments tracked cleanly so deleting a default or custom unit stays reflected everywhere
+  const [deletedDepartments, setDeletedDepartments] = useState<string[]>([]);
 
   // Global Add Department State
   const [showAddDeptModal, setShowAddDeptModal] = useState(false);
@@ -733,9 +707,20 @@ export default function AdminDashboardPage() {
     queueMicrotask(() => {
       if (!active) return;
       try {
-        const saved = localStorage.getItem("notelagbe_admin_custom_departments");
-        if (saved) {
-          const list: string[] = JSON.parse(saved);
+        const savedNames = localStorage.getItem("notelagbe_admin_custom_dept_names");
+        if (savedNames) {
+          const parsed: Record<string, string> = JSON.parse(savedNames);
+          const migrated: Record<string, string> = {};
+          Object.entries(parsed).forEach(([key, val]) => {
+            const normalized = normalizeDeptCode(key);
+            migrated[normalized] = val;
+          });
+          setCustomDeptNames(migrated);
+        }
+
+        const savedDepts = localStorage.getItem("notelagbe_admin_custom_departments");
+        if (savedDepts) {
+          const list: string[] = JSON.parse(savedDepts);
           const migrated = Array.from(
             new Set(
               list
@@ -746,7 +731,17 @@ export default function AdminDashboardPage() {
           setCustomDepartments(migrated);
           localStorage.setItem("notelagbe_admin_custom_departments", JSON.stringify(migrated));
         }
+
+        const savedDeleted = localStorage.getItem("notelagbe_admin_deleted_departments");
+        if (savedDeleted) {
+          const list: string[] = JSON.parse(savedDeleted);
+          const migratedDeleted = Array.from(
+            new Set(list.map((d) => normalizeDeptCode(d)).filter(Boolean))
+          );
+          setDeletedDepartments(migratedDeleted);
+        }
       } catch {}
+      hasHydratedDeptPrefsRef.current = true;
     });
     return () => {
       active = false;
@@ -754,37 +749,57 @@ export default function AdminDashboardPage() {
   }, []);
 
   useEffect(() => {
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && hasHydratedDeptPrefsRef.current) {
+      try {
+        localStorage.setItem("notelagbe_admin_custom_dept_names", JSON.stringify(customDeptNames));
+      } catch {}
+    }
+  }, [customDeptNames]);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && hasHydratedDeptPrefsRef.current) {
       try {
         localStorage.setItem("notelagbe_admin_custom_departments", JSON.stringify(customDepartments));
       } catch {}
     }
   }, [customDepartments]);
 
-  // Derived Dynamic Unique Departments across Courses, Teachers, and Admin entries (No Duplicates)
+  useEffect(() => {
+    if (typeof window !== "undefined" && hasHydratedDeptPrefsRef.current) {
+      try {
+        localStorage.setItem("notelagbe_admin_deleted_departments", JSON.stringify(deletedDepartments));
+      } catch {}
+    }
+  }, [deletedDepartments]);
+
+  // Derived Dynamic Unique Departments directly synced with Departments & Academic Units (No Duplicates)
   const dynamicDepartments = useMemo(() => {
+    const deletedSet = new Set(deletedDepartments.map((d) => d.trim().toUpperCase()));
     const set = new Set<string>();
-    DEFAULT_DEPARTMENT_CODES.forEach((d) => set.add(d.toUpperCase()));
+    DEFAULT_DEPARTMENT_CODES.forEach((d) => {
+      const code = d.toUpperCase();
+      if (!deletedSet.has(code)) set.add(code);
+    });
     courses.forEach((c: any) => {
       if (c.department && typeof c.department === "string" && c.department.trim()) {
         const norm = normalizeDeptCode(c.department);
-        if (norm !== "CE" && norm !== "CIVIL") set.add(norm);
+        if (norm !== "CE" && norm !== "CIVIL" && !deletedSet.has(norm)) set.add(norm);
       }
     });
     teachers.forEach((t: any) => {
       if (t.department && typeof t.department === "string" && t.department.trim()) {
         const norm = normalizeDeptCode(t.department);
-        if (norm !== "CE" && norm !== "CIVIL") set.add(norm);
+        if (norm !== "CE" && norm !== "CIVIL" && !deletedSet.has(norm)) set.add(norm);
       }
     });
     customDepartments.forEach((d) => {
       if (d && typeof d === "string" && d.trim()) {
         const norm = normalizeDeptCode(d);
-        if (norm !== "CE" && norm !== "CIVIL") set.add(norm);
+        if (norm !== "CE" && norm !== "CIVIL" && !deletedSet.has(norm)) set.add(norm);
       }
     });
     return Array.from(set).sort();
-  }, [courses, teachers, customDepartments]);
+  }, [courses, teachers, customDepartments, deletedDepartments]);
 
   const [assigning, setAssigning] = useState(false);
   const [refreshingMaterialsFast, setRefreshingMaterialsFast] = useState(false);
@@ -3013,17 +3028,28 @@ export default function AdminDashboardPage() {
           return next;
         });
 
-        // 2. Update custom departments array
+        // 2. Update custom & deleted departments arrays
+        setDeletedDepartments((prev) => {
+          const filtered = prev.filter((d) => d.toUpperCase() !== cleanCode);
+          return oldCode !== cleanCode && !filtered.includes(oldCode)
+            ? [...filtered, oldCode]
+            : filtered;
+        });
         setCustomDepartments((prev) => {
           const filtered = prev.filter((d) => d.toUpperCase() !== oldCode);
-          if (!filtered.includes(cleanCode)) {
+          if (!filtered.some((d) => d.toUpperCase() === cleanCode)) {
             filtered.push(cleanCode);
           }
           return filtered;
         });
 
-        // 3. Cascade updates to courses and teachers if department code changed
+        // 3. Cascade updates to courses, teachers, and active filters if department code changed
         if (oldCode !== cleanCode) {
+          if (resDeptFilter.toUpperCase() === oldCode) setResDeptFilter(cleanCode);
+          if (departmentFilter.toUpperCase() === oldCode) setDepartmentFilter(cleanCode);
+          if (courseDeptFilter.toUpperCase() === oldCode) setCourseDeptFilter(cleanCode);
+          if (teacherDeptFilter.toUpperCase() === oldCode) setTeacherDeptFilter(cleanCode);
+          if (courseVideoDeptFilter.toUpperCase() === oldCode) setCourseVideoDeptFilter(cleanCode);
           const affectedCourses = courses.filter((c) => c.department?.toUpperCase() === oldCode);
           const affectedTeachers = teachers.filter((t) => t.department?.toUpperCase() === oldCode);
 
@@ -3068,14 +3094,17 @@ export default function AdminDashboardPage() {
           toast.success(`Department "${cleanCode}" details updated successfully!`);
         }
       } else {
-        // Adding new department
+        // Adding new department (also clears any prior deletion tombstone)
         if (dynamicDepartments.includes(cleanCode)) {
           toast.error(`Department "${cleanCode}" already exists in the system!`);
           setSavingDept(false);
           return;
         }
 
-        setCustomDepartments((prev) => [...prev, cleanCode]);
+        setDeletedDepartments((prev) => prev.filter((d) => d.toUpperCase() !== cleanCode));
+        setCustomDepartments((prev) =>
+          prev.some((d) => d.toUpperCase() === cleanCode) ? prev : [...prev, cleanCode]
+        );
         setCustomDeptNames((prev) => ({
           ...prev,
           [cleanCode]: cleanName || DEFAULT_DEPARTMENT_META[cleanCode]?.name || `${cleanCode} Department`,
@@ -3114,12 +3143,22 @@ export default function AdminDashboardPage() {
       warningText: `Are you sure you want to delete the department definition for "${upper}"?${countWarning} It will be removed from all active filters and academic modules.`,
       confirmButtonText: "Delete Department",
       onConfirm: () => {
+        setDeletedDepartments((prev) =>
+          prev.some((d) => d.toUpperCase() === upper) ? prev : [...prev, upper]
+        );
         setCustomDepartments((prev) => prev.filter((d) => d.toUpperCase() !== upper));
         setCustomDeptNames((prev) => {
           const next = { ...prev };
           delete next[upper];
           return next;
         });
+
+        // Reset any active filters/modals still pointing at the deleted department
+        if (resDeptFilter.toUpperCase() === upper) setResDeptFilter("ALL");
+        if (departmentFilter.toUpperCase() === upper) setDepartmentFilter("ALL");
+        if (courseDeptFilter.toUpperCase() === upper) setCourseDeptFilter("ALL");
+        if (teacherDeptFilter.toUpperCase() === upper) setTeacherDeptFilter("ALL");
+        if (courseVideoDeptFilter.toUpperCase() === upper) setCourseVideoDeptFilter("ALL");
 
         notifyDataChanged("department", "deleted", upper);
         toast.success(`Department "${upper}" removed successfully.`);
@@ -3144,7 +3183,10 @@ export default function AdminDashboardPage() {
       toast.error(`Department "${cleanDept}" already exists in the system!`);
       return;
     }
-    setCustomDepartments((prev) => [...prev, cleanDept]);
+    setDeletedDepartments((prev) => prev.filter((d) => d.toUpperCase() !== cleanDept));
+    setCustomDepartments((prev) =>
+      prev.some((d) => d.toUpperCase() === cleanDept) ? prev : [...prev, cleanDept]
+    );
     setNewDeptInput("");
     setShowAddDeptModal(false);
     confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });

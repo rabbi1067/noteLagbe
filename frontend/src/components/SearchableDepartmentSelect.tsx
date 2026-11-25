@@ -214,7 +214,60 @@ export default function SearchableDepartmentSelect({
         </button>
       )}
 
-      {isOpen && (
+      {isOpen && isClassic && (
+        <div className="absolute z-50 left-0 right-0 mt-1.5 p-1.5 rounded-xl bg-white dark:bg-[#0b1324] border border-slate-200 dark:border-slate-700/90 shadow-2xl animate-in fade-in zoom-in-95 duration-150 w-full">
+          <div className="max-h-60 overflow-y-auto space-y-0.5 custom-scrollbar">
+            {includeAll && (
+              <button
+                type="button"
+                onClick={() => {
+                  onChange("ALL");
+                  setIsOpen(false);
+                }}
+                className={`w-full px-3 py-2 rounded-lg text-left text-xs transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                  value === "ALL"
+                    ? "bg-blue-600 text-white font-bold"
+                    : "hover:bg-slate-100 dark:hover:bg-slate-800/80 text-slate-800 dark:text-slate-200 font-medium"
+                }`}
+              >
+                <span className="truncate min-w-0">
+                  {resolvedAllLabel} ({totalCoursesCount} {isBn ? "কোর্স" : "Courses"}, {totalTeachersCount} {isBn ? "শিক্ষক" : "Faculty"})
+                </span>
+                {value === "ALL" && <Check className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />}
+              </button>
+            )}
+
+            {departments.map((dept) => {
+              const st = statsMap?.get(dept.toUpperCase());
+              const isSelected = value.toUpperCase() === dept.toUpperCase();
+              const countC = st?.courses ?? 0;
+              const countT = st?.teachers ?? 0;
+              return (
+                <button
+                  key={dept}
+                  type="button"
+                  onClick={() => {
+                    onChange(dept);
+                    setIsOpen(false);
+                  }}
+                  className={`w-full px-3 py-2 rounded-lg text-left text-xs transition-colors flex items-center justify-between gap-2 cursor-pointer ${
+                    isSelected
+                      ? "bg-blue-600 text-white font-bold"
+                      : "hover:bg-slate-100 dark:hover:bg-slate-800/80 text-slate-800 dark:text-slate-200 font-medium"
+                  }`}
+                >
+                  <span className="truncate min-w-0">
+                    {dept} Department ({countC} {isBn ? "কোর্স" : "courses"}, {countT} {isBn ? "শিক্ষক" : "faculty"})
+                  </span>
+                  {isSelected && <Check className="w-3.5 h-3.5 shrink-0 stroke-[2.5]" />}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {isOpen && !isClassic && (
         <div className="absolute z-50 left-0 right-0 mt-1.5 p-2 rounded-2xl bg-white dark:bg-[#0b1324] border border-slate-200 dark:border-slate-700/90 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 space-y-2 w-full">
           {departments.length > 5 && (
             <div className="relative flex items-center">
