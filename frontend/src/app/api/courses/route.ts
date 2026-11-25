@@ -13,9 +13,11 @@ export async function GET(request: NextRequest) {
   const semesterStr = searchParams.get("semester");
   const electiveGroup = searchParams.get("electiveGroup")?.trim();
   const department = searchParams.get("department")?.trim();
+  const batchFilter = searchParams.get("batchFilter") as ("all" | "batch_60_71" | "batch_72_plus") | null;
+  const filterType = searchParams.get("filterType")?.trim() || "";
 
   const semester = semesterStr ? parseInt(semesterStr, 10) : null;
-  const isDefaultQuery = !query && semester === null && !electiveGroup && (!department || department === "ALL");
+  const isDefaultQuery = !query && semester === null && !electiveGroup && (!department || department === "ALL") && (!batchFilter || batchFilter === "all") && !filterType;
 
   // 1. Ultra-fast Server-Memory Hit (<1ms)
   if (isDefaultQuery && cachedCoursesResponse && (Date.now() - cachedCoursesResponse.timestamp < CACHE_TTL_MS)) {
@@ -56,7 +58,8 @@ export async function GET(request: NextRequest) {
             },
           });
         }
-        const filtered = filterCourseList(mergedAll, { query, semester, electiveGroup, department });
+        const filterParams = { query, semester, electiveGroup, department, batchFilter: batchFilter || undefined, filterType };
+        const filtered = filterCourseList(mergedAll, filterParams);
         return NextResponse.json(filtered, {
           headers: {
             "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
@@ -77,9 +80,10 @@ export async function GET(request: NextRequest) {
 
   // 3. Resilient Fallback using pre-bundled authentic 193 courses (Batch 60-71 & Batch 72+ OBE)
   const fullCatalog = mergeCoursesWithCatalog([]);
+  const filterParams = { query, semester, electiveGroup, department, batchFilter: batchFilter || undefined, filterType };
   const result = isDefaultQuery
     ? fullCatalog
-    : filterCourseList(fullCatalog, { query, semester, electiveGroup, department });
+    : filterCourseList(fullCatalog, filterParams);
 
   return NextResponse.json(result, {
     headers: {

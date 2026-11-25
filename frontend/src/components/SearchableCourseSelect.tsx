@@ -2,6 +2,8 @@
 
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { BookOpen, Check, ChevronDown, Search, X } from "lucide-react";
+import { sortCoursesNaturally } from "@/lib/courseCatalogHelper";
+export { sortCoursesNaturally };
 
 export interface CourseOption {
   code: string;
@@ -9,33 +11,6 @@ export interface CourseOption {
   department?: string;
   semester?: number;
   credits?: number;
-}
-
-export function sortCoursesNaturally<T extends { code: string; title?: string }>(courses: T[]): T[] {
-  if (!Array.isArray(courses)) return [];
-  return [...courses].filter(Boolean).sort((a, b) => {
-    const codeA = (a.code || "").toUpperCase().trim();
-    const codeB = (b.code || "").toUpperCase().trim();
-
-    const matchA = codeA.match(/^([A-Z]+)(\d+)(.*)$/);
-    const matchB = codeB.match(/^([A-Z]+)(\d+)(.*)$/);
-
-    if (matchA && matchB) {
-      const deptA = matchA[1];
-      const deptB = matchB[1];
-      const numA = parseInt(matchA[2], 10);
-      const numB = parseInt(matchB[2], 10);
-      const suffixA = matchA[3];
-      const suffixB = matchB[3];
-
-      if (deptA === "CSE" && deptB !== "CSE") return -1;
-      if (deptA !== "CSE" && deptB === "CSE") return 1;
-      if (deptA !== deptB) return deptA.localeCompare(deptB);
-      if (numA !== numB) return numA - numB;
-      return suffixA.localeCompare(suffixB);
-    }
-    return codeA.localeCompare(codeB, undefined, { numeric: true });
-  });
 }
 
 export interface DisabledCodeOption {
