@@ -40,11 +40,14 @@ public class SecurityAnomalyDetectionService {
     private static final Logger log = LoggerFactory.getLogger(SecurityAnomalyDetectionService.class);
 
     private static final long WINDOW_DURATION_MS = 60_000L; // 60 Seconds
-    private static final long COOLDOWN_DURATION_MS = 30 * 60_000L; // 30 Minutes
+    private static final long COOLDOWN_DURATION_MS = 60 * 60_000L; // 60 Minutes per offending client
+    private static final long GLOBAL_EMAIL_COOLDOWN_MS = 15 * 60_000L; // At most 1 security alert email every 15 minutes globally
 
-    private static final int TRAFFIC_SPIKE_THRESHOLD = 80; // 80 requests / minute
-    private static final int THROTTLE_ABUSE_THRESHOLD = 6; // 6 rate limit 429 hits / minute
-    private static final int BOT_SCRIPT_THRESHOLD = 20; // 20 requests / minute for script UAs
+    private static final int TRAFFIC_SPIKE_THRESHOLD = 250; // 250 non-polling requests / minute (was 80)
+    private static final int THROTTLE_ABUSE_THRESHOLD = 15; // 15 rate limit 429 hits / minute (was 6)
+    private static final int BOT_SCRIPT_THRESHOLD = 30; // 30 requests / minute for script UAs (was 20)
+
+    private static final java.util.concurrent.atomic.AtomicLong lastGlobalEmailSentMs = new java.util.concurrent.atomic.AtomicLong(0);
 
     private final EmailService emailService;
     private final ActivityLogService activityLogService;
@@ -54,7 +57,7 @@ public class SecurityAnomalyDetectionService {
     // In-memory sliding window traffic counters per client identifier
     private final Map<String, TrafficWindow> trafficWindows = new ConcurrentHashMap<>();
 
-    // Alert timestamp cooldown map to prevent duplicate emails within 30 minutes
+    // Alert timestamp cooldown map to prevent duplicate emails within 60 minutes
     private final Map<String, Long> alertCooldowns = new ConcurrentHashMap<>();
 
     @Autowired
@@ -72,6 +75,7 @@ public class SecurityAnomalyDetectionService {
     private static class TrafficWindow {
         final long windowStartMs;
         final AtomicInteger totalHits = new AtomicInteger(0);
+        final AtomicInteger activeHits = new AtomicInteger(0);
         final AtomicInteger throttledHits = new AtomicInteger(0);
         final Set<String> samplePaths = ConcurrentHashMap.newKeySet();
         volatile String lastPath = "";
@@ -83,6 +87,21 @@ public class SecurityAnomalyDetectionService {
         TrafficWindow(long startMs) {
             this.windowStartMs = startMs;
         }
+    }
+
+    /**
+     * Checks if a request is a lightweight background polling/telemetry read that should not trigger traffic spike alerts.
+     */
+    public static boolean isLightweightPollingPath(HttpServletRequest request) {
+        if (request == null || !"GET".equalsIgnoreCase(request.getMethod())) return false;
+        String uri = request.getRequestURI();
+        if (uri == null) return false;
+        return uri.startsWith("/api/chat")
+                || uri.startsWith("/api/sync")
+                || uri.startsWith("/api/notices")
+                || uri.startsWith("/api/auth/me")
+                || uri.startsWith("/api/auth/profile")
+                || uri.startsWith("/api/section-groups");
     }
 
     /**
@@ -110,6 +129,10 @@ public class SecurityAnomalyDetectionService {
         int hits = window.totalHits.incrementAndGet();
         int throttled = wasThrottled ? window.throttledHits.incrementAndGet() : window.throttledHits.get();
 
+        boolean isPolling = isLightweightPollingPath(request);
+        // Only active/non-polling requests (or throttled requests) increment activeHits
+        int activeHits = (isPolling && !wasThrottled) ? window.activeHits.get() : window.activeHits.incrementAndGet();
+
         String uri = request.getRequestURI();
         window.lastPath = uri != null ? uri : "/";
         if (window.samplePaths.size() < 5) {
@@ -133,10 +156,10 @@ public class SecurityAnomalyDetectionService {
             incidentType = "Automated Bot / Scraping Tool Detected (" + window.deviceInfo + ")";
         } else if (throttled >= THROTTLE_ABUSE_THRESHOLD) {
             triggeredRule = "PERSISTENT_RATE_LIMIT_ABUSE";
-            incidentType = "Persistent Rate-Limit 429 Violation";
-        } else if (hits >= TRAFFIC_SPIKE_THRESHOLD) {
+            incidentType = "Persistent Rate-Limit 429 Violation (" + throttled + " blocked in 60s)";
+        } else if (activeHits >= TRAFFIC_SPIKE_THRESHOLD && (throttled >= 5 || activeHits >= 400)) {
             triggeredRule = "HIGH_FREQUENCY_TRAFFIC_SPIKE";
-            incidentType = "Excessive Traffic Spike (" + hits + " hits / 60s)";
+            incidentType = "Excessive Traffic Spike (" + activeHits + " hits / 60s)";
         }
 
         if (triggeredRule != null) {
@@ -216,14 +239,21 @@ public class SecurityAnomalyDetectionService {
         long now = System.currentTimeMillis();
         Long lastAlert = alertCooldowns.get(window.clientIdentifier);
         if (lastAlert != null && (now - lastAlert) < COOLDOWN_DURATION_MS) {
-            // Under 30-minute cooldown buffer - skip duplicate email to avoid alert fatigue
-            log.debug("[Security Shield] Anomaly rule {} for {} suppressed by active 30m cooldown. (Hits: {})",
+            // Under 60-minute cooldown buffer - skip duplicate email to avoid alert fatigue
+            log.debug("[Security Shield] Anomaly rule {} for {} suppressed by active 60m cooldown. (Hits: {})",
                     ruleCode, window.clientIdentifier, hits);
             return;
         }
 
-        // Engage cooldown
+        // Global anti-fatigue cooldown for email delivery (at most 1 email every 15 minutes globally)
+        long lastGlobal = lastGlobalEmailSentMs.get();
+        boolean allowEmail = (now - lastGlobal) >= GLOBAL_EMAIL_COOLDOWN_MS;
+
+        // Engage cooldowns
         alertCooldowns.put(window.clientIdentifier, now);
+        if (allowEmail) {
+            lastGlobalEmailSentMs.set(now);
+        }
 
         String actorLabel = resolveActorLabel(window.clientIdentifier);
         String actionTaken = throttled > 0
@@ -255,21 +285,25 @@ public class SecurityAnomalyDetectionService {
         // 2. Real-time LiveSync to Admin Console
         liveSyncService.broadcast("security_alert", "traffic_spike", window.clientIp);
 
-        // 3. Dispatch Asynchronous Security Email to Super Admins
-        emailService.notifySuperAdminSecurityAnomaly(
-                incidentType,
-                actorLabel,
-                window.clientIp,
-                window.deviceInfo,
-                window.lastPath,
-                hits,
-                60,
-                actionTaken,
-                details
-        );
+        // 3. Dispatch Asynchronous Security Email to Super Admins (only if global cooldown allows)
+        if (allowEmail) {
+            emailService.notifySuperAdminSecurityAnomaly(
+                    incidentType,
+                    actorLabel,
+                    window.clientIp,
+                    window.deviceInfo,
+                    window.lastPath,
+                    hits,
+                    60,
+                    actionTaken,
+                    details
+            );
 
-        log.warn("[Security Shield] 🚨 Triggered security alert: {} for id={} (ip={}). Super Admin notified.",
-                incidentType, window.clientIdentifier, window.clientIp);
+            log.warn("[Security Shield] 🚨 Triggered security alert: {} for id={} (ip={}). Super Admin notified.",
+                    incidentType, window.clientIdentifier, window.clientIp);
+        } else {
+            log.info("[Security Shield] Anomaly logged to ActivityLog; email suppressed by global 15m cooldown.");
+        }
     }
 
     private String resolveActorLabel(String identifier) {

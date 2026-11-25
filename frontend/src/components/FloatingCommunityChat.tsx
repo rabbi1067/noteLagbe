@@ -933,15 +933,27 @@ export default function FloatingCommunityChat() {
       }
     });
 
-    // Real-time heartbeat (5s when closed, 10s when open)
+    // Real-time heartbeat (60s when closed, 15s when open) - PAUSED when tab is hidden
     const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) {
+        return; // Skip background polling when tab is inactive to prevent traffic spikes
+      }
       void fetchChatData();
-    }, isOpen ? 10000 : 5000);
+    }, isOpen ? 15000 : 60000);
+
+    // Refresh immediately when returning to the tab from background
+    const handleVisibility = () => {
+      if (typeof document !== "undefined" && !document.hidden) {
+        void fetchChatData();
+      }
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
       if (initialTimer) clearTimeout(initialTimer);
       clearInterval(interval);
       unsubscribe();
+      document.removeEventListener("visibilitychange", handleVisibility);
     };
   }, [mounted, fetchChatData, isOpen]);
 
