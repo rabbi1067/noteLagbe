@@ -44,6 +44,7 @@ public class SchemaMigrationRunner implements ApplicationRunner {
             migrateEntityColumnsAndDefaults();
             linkMissingContributionUploaders();
             migrateFeedbackAndNotesColumns();
+            migrateSectionGroupsTable();
         } catch (Exception e) {
             log.debug("Schema migration check skipped/completed: {}", e.getMessage());
         }
@@ -362,6 +363,41 @@ public class SchemaMigrationRunner implements ApplicationRunner {
             }
         } catch (Exception e) {
             log.debug("H2 unique constraint check skipped: {}", e.getMessage());
+        }
+    }
+
+    private void migrateSectionGroupsTable() {
+        try {
+            executeSafeDDL(
+                "CREATE TABLE IF NOT EXISTS section_groups (" +
+                "id VARCHAR(64) NOT NULL PRIMARY KEY, " +
+                "department VARCHAR(30) NOT NULL DEFAULT 'CSE', " +
+                "course_code VARCHAR(30) NOT NULL, " +
+                "section_number VARCHAR(20) NOT NULL, " +
+                "full_section_code VARCHAR(60) NOT NULL, " +
+                "course_title VARCHAR(200) NULL, " +
+                "semester VARCHAR(50) NOT NULL DEFAULT 'Fall 2026', " +
+                "faculty_initial VARCHAR(30) NULL, " +
+                "faculty_name VARCHAR(150) NULL, " +
+                "faculty_email VARCHAR(150) NULL, " +
+                "faculty_avatar VARCHAR(300) NULL, " +
+                "group_platform VARCHAR(30) NOT NULL DEFAULT 'whatsapp', " +
+                "group_link VARCHAR(500) NOT NULL, " +
+                "description VARCHAR(500) NULL, " +
+                "member_count INT DEFAULT 0, " +
+                "is_verified BOOLEAN DEFAULT TRUE, " +
+                "expires_at VARCHAR(100) NULL, " +
+                "created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                "updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, " +
+                "INDEX idx_section_groups_course (course_code), " +
+                "INDEX idx_section_groups_semester (semester), " +
+                "INDEX idx_section_groups_dept (department), " +
+                "INDEX idx_section_groups_faculty (faculty_initial)" +
+                ")"
+            );
+            log.info("Verified section_groups table structure on TiDB Cloud database");
+        } catch (Exception e) {
+            log.debug("section_groups table migration note: {}", e.getMessage());
         }
     }
 }

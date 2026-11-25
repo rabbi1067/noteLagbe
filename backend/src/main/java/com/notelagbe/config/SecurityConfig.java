@@ -60,6 +60,7 @@ public class SecurityConfig {
                     "/api/notices/**",
                     "/api/contributions/leaderboard",
                     "/api/advising/**",
+                    "/api/section-groups/**",
                     "/error"
                 ).permitAll()
 

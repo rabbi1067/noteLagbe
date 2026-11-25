@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkSlidingWindowRateLimit, getClientIdentifier } from "@/lib/rateLimit";
 import { getCurrentAcademicSemester } from "@/lib/academicSemester";
+import { resolveBackendBaseUrl } from "@/lib/backendUrl";
 import {
   SectionGroupItem,
   RetentionPolicy,
@@ -234,6 +235,26 @@ export async function GET(request: NextRequest) {
   const department = searchParams.get("department")?.trim().toUpperCase();
   const semester = searchParams.get("semester")?.trim();
 
+  // 1. Sync with Spring Boot database if awake
+  try {
+    const backendUrl = resolveBackendBaseUrl();
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 4000);
+    const res = await fetch(`${backendUrl}/api/section-groups?${searchParams.toString()}`, {
+      signal: controller.signal,
+      headers: { Accept: "application/json" },
+      cache: "no-store",
+    });
+    clearTimeout(timeout);
+    if (res.ok) {
+      const dbData = await res.json();
+      if (dbData && Array.isArray(dbData.groups) && dbData.groups.length > 0) {
+        inMemorySectionGroups = deduplicateGroups([...dbData.groups, ...inMemorySectionGroups]);
+        saveStorage(inMemorySectionGroups, activeRetentionConfig);
+      }
+    }
+  } catch {}
+
   let filtered = [...inMemorySectionGroups];
 
   if (department && department !== "ALL") {
@@ -429,6 +450,16 @@ export async function POST(request: NextRequest) {
     inMemorySectionGroups.unshift(newGroup);
     saveStorage(inMemorySectionGroups, activeRetentionConfig);
 
+    // Sync to Spring Boot database in background
+    try {
+      const backendUrl = resolveBackendBaseUrl();
+      fetch(`${backendUrl}/api/section-groups`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(newGroup),
+      }).catch(() => {});
+    } catch {}
+
     return NextResponse.json(
       {
         success: true,
@@ -587,6 +618,16 @@ export async function PATCH(request: NextRequest) {
 
     saveStorage(inMemorySectionGroups, activeRetentionConfig);
 
+    // Sync to Spring Boot database in background
+    try {
+      const backendUrl = resolveBackendBaseUrl();
+      fetch(`${backendUrl}/api/section-groups?action=${action || ""}&id=${targetId || ""}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      }).catch(() => {});
+    } catch {}
+
     return NextResponse.json({
       success: true,
       group: inMemorySectionGroups[idx],
@@ -627,6 +668,14 @@ export async function DELETE(request: NextRequest) {
 
     const deleted = inMemorySectionGroups.splice(idx, 1)[0];
     saveStorage(inMemorySectionGroups, activeRetentionConfig);
+
+    // Sync to Spring Boot database in background
+    try {
+      const backendUrl = resolveBackendBaseUrl();
+      fetch(`${backendUrl}/api/section-groups?id=${id}`, {
+        method: "DELETE",
+      }).catch(() => {});
+    } catch {}
 
     return NextResponse.json({
       success: true,

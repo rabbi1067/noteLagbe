@@ -1,0 +1,233 @@
+package com.notelagbe.controller;
+
+import com.notelagbe.entity.SectionGroup;
+import com.notelagbe.repository.SectionGroupRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.*;
+
+import java.time.LocalDateTime;
+import java.util.*;
+
+@RestController
+@RequestMapping("/api/section-groups")
+@CrossOrigin(origins = "*", allowedHeaders = "*")
+public class SectionGroupController {
+
+    private static final Logger log = LoggerFactory.getLogger(SectionGroupController.class);
+
+    private final SectionGroupRepository sectionGroupRepository;
+
+    public SectionGroupController(SectionGroupRepository sectionGroupRepository) {
+        this.sectionGroupRepository = sectionGroupRepository;
+    }
+
+    // 1. GET: Fetch Section Groups with Live Filters
+    @GetMapping
+    public ResponseEntity<?> getSectionGroups(
+            @RequestParam(required = false) String department,
+            @RequestParam(required = false) String semester,
+            @RequestParam(required = false) String query) {
+
+        List<SectionGroup> list = sectionGroupRepository.findAllByOrderByCreatedAtDesc();
+
+        if (department != null && !department.isBlank() && !department.equalsIgnoreCase("ALL")) {
+            list = list.stream()
+                    .filter(g -> g.getDepartment() != null && g.getDepartment().equalsIgnoreCase(department.trim()))
+                    .toList();
+        }
+
+        if (semester != null && !semester.isBlank() && !semester.equalsIgnoreCase("ALL")) {
+            list = list.stream()
+                    .filter(g -> g.getSemester() != null && g.getSemester().equalsIgnoreCase(semester.trim()))
+                    .toList();
+        }
+
+        if (query != null && !query.isBlank()) {
+            final String q = query.trim().toLowerCase().replaceAll("^\\.+", "");
+            list = list.stream().filter(g ->
+                    (g.getFullSectionCode() != null && g.getFullSectionCode().toLowerCase().contains(q)) ||
+                    (g.getCourseCode() != null && g.getCourseCode().toLowerCase().contains(q)) ||
+                    (g.getSectionNumber() != null && g.getSectionNumber().equalsIgnoreCase(q)) ||
+                    (g.getCourseTitle() != null && g.getCourseTitle().toLowerCase().contains(q)) ||
+                    (g.getFacultyInitial() != null && g.getFacultyInitial().toLowerCase().contains(q)) ||
+                    (g.getFacultyName() != null && g.getFacultyName().toLowerCase().contains(q))
+            ).toList();
+        }
+
+        Map<String, Object> response = new HashMap<>();
+        response.put("success", true);
+        response.put("count", list.size());
+        response.put("groups", list);
+        response.put("retentionPolicy", "1_YEAR");
+        return ResponseEntity.ok(response);
+    }
+
+    // 2. POST: Add Section Group with Strict Duplicate Protections
+    @PostMapping
+    public ResponseEntity<?> addSectionGroup(@RequestBody Map<String, Object> body) {
+        try {
+            String courseCode = Optional.ofNullable(body.get("courseCode")).map(Object::toString).orElse("").trim().toUpperCase().replaceAll("\\s+", "");
+            String sectionNumber = Optional.ofNullable(body.get("sectionNumber")).map(Object::toString).orElse("").trim().replaceAll("^\\.+", "");
+            String groupLink = Optional.ofNullable(body.get("groupLink")).map(Object::toString).orElse("").trim();
+            String semester = Optional.ofNullable(body.get("semester")).map(Object::toString).orElse("Fall 2026").trim();
+            String department = Optional.ofNullable(body.get("department")).map(Object::toString).orElse("CSE").trim().toUpperCase();
+            String facultyInitial = Optional.ofNullable(body.get("facultyInitial")).map(Object::toString).orElse("SEU").trim().toUpperCase();
+            String facultyName = Optional.ofNullable(body.get("facultyName")).map(Object::toString).orElse("Faculty Member").trim();
+            String courseTitle = Optional.ofNullable(body.get("courseTitle")).map(Object::toString).orElse(courseCode + " Academic Course").trim();
+            String facultyEmail = Optional.ofNullable(body.get("facultyEmail")).map(Object::toString).orElse(null);
+            String facultyAvatar = Optional.ofNullable(body.get("facultyAvatar")).map(Object::toString).orElse(null);
+            String description = Optional.ofNullable(body.get("description")).map(Object::toString).orElse(null);
+
+            if (courseCode.isBlank() || sectionNumber.isBlank() || groupLink.isBlank()) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Course code, section number, and group link are required."));
+            }
+
+            // Rule 1: Same Course + Same Section + Same Faculty (Regardless of semester)
+            if (!facultyInitial.isBlank()) {
+                Optional<SectionGroup> facDup = sectionGroupRepository
+                        .findByCourseCodeIgnoreCaseAndSectionNumberAndFacultyInitialIgnoreCase(courseCode, sectionNumber, facultyInitial);
+                if (facDup.isPresent()) {
+                    return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                            "success", false,
+                            "error", "DUPLICATE_SECTION",
+                            "message", "Section " + courseCode + "." + sectionNumber + " already exists for faculty [" + facultyInitial + "] " + facultyName + "! Duplicate entry is not allowed.",
+                            "messageBn", "[" + facultyInitial + "] " + facultyName + " শিক্ষকের জন্য " + courseCode + "." + sectionNumber + " সেকশনটি ইতিমধ্যে বিদ্যমান! একই কোর্স, শিক্ষক ও সেকশন ডুপ্লিকেট করা যাবে না।"
+                    ));
+                }
+            }
+
+            // Rule 2: Same Course + Same Section in the Same Semester
+            Optional<SectionGroup> semDup = sectionGroupRepository
+                    .findByCourseCodeIgnoreCaseAndSectionNumberAndSemesterIgnoreCase(courseCode, sectionNumber, semester);
+            if (semDup.isPresent()) {
+                return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                        "success", false,
+                        "error", "DUPLICATE_SECTION",
+                        "message", "Section group for " + courseCode + "." + sectionNumber + " (" + semester + ") already exists in this semester!",
+                        "messageBn", semester + " সেমিস্টারে " + courseCode + "." + sectionNumber + " সেকশন গ্রুপটি ইতিমধ্যে বিদ্যমান!"
+                ));
+            }
+
+            // Rule 3: Exact Same Group Link
+            if (groupLink.length() > 15) {
+                Optional<SectionGroup> linkDup = sectionGroupRepository.findByGroupLinkIgnoreCase(groupLink);
+                if (linkDup.isPresent()) {
+                    return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of(
+                            "success", false,
+                            "error", "DUPLICATE_LINK",
+                            "message", "This group invite link is already registered for " + linkDup.get().getFullSectionCode() + "!",
+                            "messageBn", "এই গ্রুপ ইনভাইট লিংকটি ইতিমধ্যে " + linkDup.get().getFullSectionCode() + " এর জন্য রেজিস্টার করা রয়েছে!"
+                    ));
+                }
+            }
+
+            // Detect Platform
+            String platform = "whatsapp";
+            if (body.get("groupPlatform") != null && !body.get("groupPlatform").toString().isBlank()) {
+                platform = body.get("groupPlatform").toString().trim();
+            } else if (body.get("platform") != null && !body.get("platform").toString().isBlank()) {
+                platform = body.get("platform").toString().trim();
+            } else {
+                String lowerLink = groupLink.toLowerCase();
+                if (lowerLink.contains("chat.whatsapp.com") || lowerLink.contains("wa.me")) platform = "whatsapp";
+                else if (lowerLink.contains("m.me") || lowerLink.contains("messenger.com") || lowerLink.contains("facebook.com/messages")) platform = "messenger";
+                else if (lowerLink.contains("t.me") || lowerLink.contains("telegram.me")) platform = "telegram";
+                else if (lowerLink.contains("discord.gg") || lowerLink.contains("discord.com")) platform = "discord";
+                else if (lowerLink.contains("classroom.google.com")) platform = "classroom";
+            }
+
+            String id = Optional.ofNullable(body.get("id")).map(Object::toString).filter(s -> !s.isBlank())
+                    .orElseGet(() -> "sec-" + System.currentTimeMillis() + "-" + UUID.randomUUID().toString().substring(0, 5));
+
+            // Check if already created
+            Optional<SectionGroup> existingById = sectionGroupRepository.findById(id);
+            if (existingById.isPresent()) {
+                return ResponseEntity.ok(Map.of("success", true, "message", "Group already exists", "group", existingById.get()));
+            }
+
+            String fullSectionCode = Optional.ofNullable(body.get("fullSectionCode")).map(Object::toString).filter(s -> !s.isBlank())
+                    .orElse(courseCode + "." + sectionNumber);
+            String expiresAt = Optional.ofNullable(body.get("expiresAt")).map(Object::toString).orElse(null);
+
+            SectionGroup group = new SectionGroup(
+                    id, department, courseCode, sectionNumber,
+                    fullSectionCode, courseTitle, semester,
+                    facultyInitial, facultyName, facultyEmail, facultyAvatar,
+                    platform, groupLink, description, expiresAt
+            );
+
+            if (body.get("memberCount") != null) {
+                try {
+                    group.setMemberCount(Integer.parseInt(body.get("memberCount").toString()));
+                } catch (Exception ignored) {}
+            }
+
+            SectionGroup saved = sectionGroupRepository.save(group);
+            log.info("[SectionGroupController] Created new section group: {} by {}", saved.getFullSectionCode(), saved.getFacultyInitial());
+
+            return ResponseEntity.status(HttpStatus.CREATED).body(Map.of(
+                    "success", true,
+                    "message", "Section group created successfully!",
+                    "group", saved
+            ));
+        } catch (Exception ex) {
+            log.error("[SectionGroupController] Failed to add section group: {}", ex.getMessage());
+            return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR).body(Map.of("success", false, "error", ex.getMessage()));
+        }
+    }
+
+    // 3. PATCH: Update Group or Track Join Click
+    @PatchMapping
+    public ResponseEntity<?> patchSectionGroup(
+            @RequestParam(required = false) String action,
+            @RequestParam(required = false) String id,
+            @RequestBody(required = false) Map<String, Object> body) {
+
+        String targetId = id != null ? id : (body != null && body.get("id") != null ? body.get("id").toString() : null);
+
+        // Click Tracking Action
+        if ("click".equalsIgnoreCase(action) && targetId != null) {
+            Optional<SectionGroup> opt = sectionGroupRepository.findById(targetId);
+            if (opt.isPresent()) {
+                SectionGroup g = opt.get();
+                g.setMemberCount((g.getMemberCount() != null ? g.getMemberCount() : 0) + 1);
+                g.setUpdatedAt(LocalDateTime.now());
+                sectionGroupRepository.save(g);
+                return ResponseEntity.ok(Map.of("success", true, "memberCount", g.getMemberCount()));
+            }
+        }
+
+        // Edit Group Details
+        if (targetId != null && body != null) {
+            Optional<SectionGroup> opt = sectionGroupRepository.findById(targetId);
+            if (opt.isEmpty()) {
+                return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("success", false, "error", "GROUP_NOT_FOUND"));
+            }
+            SectionGroup current = opt.get();
+            if (body.get("courseTitle") != null) current.setCourseTitle(body.get("courseTitle").toString().trim());
+            if (body.get("facultyName") != null) current.setFacultyName(body.get("facultyName").toString().trim());
+            if (body.get("facultyInitial") != null) current.setFacultyInitial(body.get("facultyInitial").toString().trim().toUpperCase());
+            if (body.get("groupLink") != null) current.setGroupLink(body.get("groupLink").toString().trim());
+            if (body.get("description") != null) current.setDescription(body.get("description").toString().trim());
+            current.setUpdatedAt(LocalDateTime.now());
+
+            SectionGroup updated = sectionGroupRepository.save(current);
+            return ResponseEntity.ok(Map.of("success", true, "group", updated));
+        }
+
+        return ResponseEntity.ok(Map.of("success", true));
+    }
+
+    // 4. DELETE: Delete Group
+    @DeleteMapping
+    public ResponseEntity<?> deleteSectionGroup(@RequestParam(required = false) String id) {
+        if (id != null) {
+            sectionGroupRepository.deleteById(id);
+            return ResponseEntity.ok(Map.of("success", true, "deletedId", id));
+        }
+        return ResponseEntity.badRequest().body(Map.of("success", false, "error", "ID_REQUIRED"));
+    }
+}
