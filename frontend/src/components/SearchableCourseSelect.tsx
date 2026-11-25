@@ -307,10 +307,22 @@ export default function SearchableCourseSelect({
                         : "hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200"
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
                       <span className="font-mono font-bold text-xs px-2 py-0.5 rounded-md bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 shrink-0">
                         {c.code}
                       </span>
+                      {(() => {
+                        const isBatch72 = /\d{4}/.test(c.code || "");
+                        return isBatch72 ? (
+                          <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-800/60 shrink-0">
+                            {language === "bn" ? "ব্যাচ ৭২+" : "Batch 72+"}
+                          </span>
+                        ) : (
+                          <span className="text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-blue-50/80 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200/60 dark:border-blue-800/40 shrink-0">
+                            {language === "bn" ? "ব্যাচ ৬০-৭১" : "Batch 60-71"}
+                          </span>
+                        );
+                      })()}
                       <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-300 shrink-0">
                         {c.department || "CSE"}
                       </span>

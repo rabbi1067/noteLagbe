@@ -794,5 +794,1085 @@
     "prerequisite": "CSE281",
     "electiveGroup": "B",
     "department": "CSE"
+  },
+  {
+    "code": "CSE1100",
+    "title": "Computer Fundamentals",
+    "credits": 3,
+    "semester": 1,
+    "isLab": false,
+    "prerequisite": "Nil",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE1101",
+    "title": "Introduction to Computer Systems",
+    "credits": 3,
+    "semester": 1,
+    "isLab": false,
+    "prerequisite": "Nil",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE1102",
+    "title": "Computer Fundamentals Lab",
+    "credits": 1,
+    "semester": 1,
+    "isLab": true,
+    "prerequisite": "-",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "ELL1303",
+    "title": "Advanced English Skills",
+    "credits": 3,
+    "semester": 1,
+    "isLab": false,
+    "prerequisite": "-",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "GED1111",
+    "title": "Principles of Accounting",
+    "credits": 3,
+    "semester": 1,
+    "isLab": false,
+    "prerequisite": "-",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "MAT1103",
+    "title": "Differential & Integral Calculus",
+    "credits": 3,
+    "semester": 1,
+    "isLab": false,
+    "prerequisite": "-",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "PHY1103",
+    "title": "Physics I",
+    "credits": 3,
+    "semester": 1,
+    "isLab": false,
+    "prerequisite": "-",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE1201",
+    "title": "Structured Programming",
+    "credits": 3,
+    "semester": 2,
+    "isLab": false,
+    "prerequisite": "CSE1102",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE1202",
+    "title": "Structured Programming Lab",
+    "credits": 1,
+    "semester": 2,
+    "isLab": true,
+    "prerequisite": "CSE1102",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "GED1123",
+    "title": "Bangladesh Studies",
+    "credits": 3,
+    "semester": 2,
+    "isLab": false,
+    "prerequisite": "-",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "MAT1303",
+    "title": "Differential Equations and Transforms",
+    "credits": 3,
+    "semester": 2,
+    "isLab": false,
+    "prerequisite": "MAT1103",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "PHY1211",
+    "title": "Physics II",
+    "credits": 3,
+    "semester": 2,
+    "isLab": false,
+    "prerequisite": "PHY1103",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "PHY1212",
+    "title": "Physics II Lab",
+    "credits": 1,
+    "semester": 2,
+    "isLab": true,
+    "prerequisite": "PHY1103",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE1303",
+    "title": "Object Oriented Programming",
+    "credits": 3,
+    "semester": 3,
+    "isLab": false,
+    "prerequisite": "CSE1201",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE1304",
+    "title": "Object Oriented Programming Lab",
+    "credits": 1,
+    "semester": 3,
+    "isLab": true,
+    "prerequisite": "CSE1202",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE1307",
+    "title": "Discrete Mathematics",
+    "credits": 3,
+    "semester": 3,
+    "isLab": false,
+    "prerequisite": "CSE1201",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "EEE1101",
+    "title": "Electrical Circuits I",
+    "credits": 3,
+    "semester": 3,
+    "isLab": false,
+    "prerequisite": "-",
+    "electiveGroup": null,
+    "department": "EEE"
+  },
+  {
+    "code": "EEE1102",
+    "title": "Electrical Circuits I Lab",
+    "credits": 1,
+    "semester": 3,
+    "isLab": true,
+    "prerequisite": "-",
+    "electiveGroup": null,
+    "department": "EEE"
+  },
+  {
+    "code": "MAT2121",
+    "title": "Linear Algebra and Vector Analysis",
+    "credits": 3,
+    "semester": 3,
+    "isLab": false,
+    "prerequisite": "MAT1303",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE2101",
+    "title": "Data Structures",
+    "credits": 3,
+    "semester": 4,
+    "isLab": false,
+    "prerequisite": "CSE1201",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE2102",
+    "title": "Data Structures Lab",
+    "credits": 1,
+    "semester": 4,
+    "isLab": true,
+    "prerequisite": "CSE1202",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE2107",
+    "title": "Numerical Methods",
+    "credits": 3,
+    "semester": 4,
+    "isLab": false,
+    "prerequisite": "MAT1303",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "EEE2305",
+    "title": "Electronic Devices and Circuits",
+    "credits": 3,
+    "semester": 4,
+    "isLab": false,
+    "prerequisite": "EEE1101",
+    "electiveGroup": null,
+    "department": "EEE"
+  },
+  {
+    "code": "EEE2306",
+    "title": "Electronic Devices and Circuits Lab",
+    "credits": 1,
+    "semester": 4,
+    "isLab": true,
+    "prerequisite": "EEE1102",
+    "electiveGroup": null,
+    "department": "EEE"
+  },
+  {
+    "code": "ELL2115",
+    "title": "Academic Writing and Presentation",
+    "credits": 2,
+    "semester": 4,
+    "isLab": false,
+    "prerequisite": "ELL1303",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE2103",
+    "title": "Digital Logic Design",
+    "credits": 3,
+    "semester": 5,
+    "isLab": false,
+    "prerequisite": "EEE1101",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE2104",
+    "title": "Digital Logic Design Lab",
+    "credits": 1,
+    "semester": 5,
+    "isLab": true,
+    "prerequisite": "EEE1102",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE2201",
+    "title": "Algorithm",
+    "credits": 3,
+    "semester": 5,
+    "isLab": false,
+    "prerequisite": "CSE2101",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE2202",
+    "title": "Algorithm Lab",
+    "credits": 1,
+    "semester": 5,
+    "isLab": true,
+    "prerequisite": "CSE2102",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "GED3111",
+    "title": "Engineering Economics",
+    "credits": 2,
+    "semester": 5,
+    "isLab": false,
+    "prerequisite": "-",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "STA3103",
+    "title": "Probability and Statistics",
+    "credits": 3,
+    "semester": 5,
+    "isLab": false,
+    "prerequisite": "MAT2121",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE2303",
+    "title": "Database Management System",
+    "credits": 3,
+    "semester": 6,
+    "isLab": false,
+    "prerequisite": "CSE1303",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE2304",
+    "title": "Database Management System Lab",
+    "credits": 1,
+    "semester": 6,
+    "isLab": true,
+    "prerequisite": "CSE1303",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE2305",
+    "title": "Computer Architecture",
+    "credits": 3,
+    "semester": 6,
+    "isLab": false,
+    "prerequisite": "CSE2103",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "GED2311",
+    "title": "Professional Ethics for Society, Environment and Sustainability",
+    "credits": 3,
+    "semester": 6,
+    "isLab": false,
+    "prerequisite": "-",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "GED3211",
+    "title": "Sustainable Development and Green Technology",
+    "credits": 3,
+    "semester": 6,
+    "isLab": false,
+    "prerequisite": "-",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE3103",
+    "title": "System Analysis and Design",
+    "credits": 3,
+    "semester": 7,
+    "isLab": false,
+    "prerequisite": "CSE1303",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE3104",
+    "title": "System Analysis and Design Lab",
+    "credits": 1,
+    "semester": 7,
+    "isLab": true,
+    "prerequisite": "CSE1304",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE3205",
+    "title": "Data Communication",
+    "credits": 3,
+    "semester": 7,
+    "isLab": false,
+    "prerequisite": "-",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE3207",
+    "title": "Theory of Computing",
+    "credits": 3,
+    "semester": 7,
+    "isLab": false,
+    "prerequisite": "CSE2201",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "GED2213",
+    "title": "Information System Management",
+    "credits": 3,
+    "semester": 7,
+    "isLab": false,
+    "prerequisite": "-",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE3101",
+    "title": "Microprocessors and Microcontrollers",
+    "credits": 3,
+    "semester": 8,
+    "isLab": false,
+    "prerequisite": "CSE2103",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE3102",
+    "title": "Microprocessors and Microcontrollers Lab",
+    "credits": 1,
+    "semester": 8,
+    "isLab": true,
+    "prerequisite": "CSE2104",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE3201",
+    "title": "Operating Systems",
+    "credits": 3,
+    "semester": 8,
+    "isLab": false,
+    "prerequisite": "CSE2103",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE3202",
+    "title": "Operating Systems Lab",
+    "credits": 1,
+    "semester": 8,
+    "isLab": true,
+    "prerequisite": "CSE2103",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE3203",
+    "title": "Software Engineering",
+    "credits": 3,
+    "semester": 8,
+    "isLab": false,
+    "prerequisite": "CSE3103",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE3204",
+    "title": "Software Project Development Lab",
+    "credits": 1,
+    "semester": 8,
+    "isLab": true,
+    "prerequisite": "CSE3104",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE3301",
+    "title": "Artificial Intelligence",
+    "credits": 3,
+    "semester": 8,
+    "isLab": false,
+    "prerequisite": "CSE1303, CSE2201",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE3302",
+    "title": "Artificial Intelligence Lab",
+    "credits": 1,
+    "semester": 9,
+    "isLab": true,
+    "prerequisite": "CSE3301",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE3305",
+    "title": "Computer Networking and Security",
+    "credits": 3,
+    "semester": 9,
+    "isLab": false,
+    "prerequisite": "CSE3205",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE3306",
+    "title": "Computer Networking and Security Lab",
+    "credits": 1,
+    "semester": 9,
+    "isLab": true,
+    "prerequisite": "CSE3205",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE3310",
+    "title": "Web Development Project Lab",
+    "credits": 1,
+    "semester": 9,
+    "isLab": true,
+    "prerequisite": "CSE3204",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4111",
+    "title": "Machine Learning",
+    "credits": 3,
+    "semester": 9,
+    "isLab": false,
+    "prerequisite": "CSE3301",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4112",
+    "title": "Machine Learning Lab",
+    "credits": 1,
+    "semester": 9,
+    "isLab": true,
+    "prerequisite": "CSE3301",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "GED3311",
+    "title": "ICT Entrepreneurship and Commercialization",
+    "credits": 3,
+    "semester": 9,
+    "isLab": false,
+    "prerequisite": "-",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4098",
+    "title": "Final Year Design Project-I",
+    "credits": 2,
+    "semester": 10,
+    "isLab": false,
+    "prerequisite": "CSE2304, CSE2303, STA3103, CSE2202, CSE2201, CSE3101, CSE3201, CSE3301, CSE3203, CSE3305",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4XXX",
+    "title": "Major Course",
+    "credits": 3,
+    "semester": 10,
+    "isLab": false,
+    "prerequisite": "-",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4198",
+    "title": "Final Year Design Project-II",
+    "credits": 2,
+    "semester": 11,
+    "isLab": false,
+    "prerequisite": "CSE4098",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4499",
+    "title": "Internship",
+    "credits": 2,
+    "semester": 11,
+    "isLab": false,
+    "prerequisite": "-",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4298",
+    "title": "Final Year Design Project-III",
+    "credits": 2,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE4198",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4161",
+    "title": "Human Computer Interaction",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3103, CSE3104",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4162",
+    "title": "Human Computer Interaction Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3103, CSE3104",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4163",
+    "title": "Software Architecture and Design Patterns",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3103, CSE3104",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4164",
+    "title": "Software Architecture and Design Patterns Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3103, CSE3104",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4165",
+    "title": "Software Testing and Quality Assurance",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3103, CSE3104",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4166",
+    "title": "Software Testing and Quality Assurance Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3103, CSE3104",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4167",
+    "title": "Game Design and Development",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3103, CSE3104",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4168",
+    "title": "Game Design and Development Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3103, CSE3104",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4169",
+    "title": "Software Requirement Engineering",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3103, CSE3104",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4170",
+    "title": "Software Requirement Engineering Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3103, CSE3104",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4261",
+    "title": "Software Project Management",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3103, CSE3104",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4262",
+    "title": "Software Project Management Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3103, CSE3104",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4211",
+    "title": "Digital Image Processing",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4212",
+    "title": "Digital Image Processing Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4263",
+    "title": "Compiler Design",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4264",
+    "title": "Compiler Design Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4265",
+    "title": "Applied Software Engineering with Modern Frameworks",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4266",
+    "title": "Applied Software Engineering with Modern Frameworks Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3103, CSE3104",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4131",
+    "title": "Managing Risk in Information Security",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4132",
+    "title": "Managing Risk in Information Security Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4133",
+    "title": "Digital Forensic",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4134",
+    "title": "Digital Forensic Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4135",
+    "title": "Information Systems Audit and Assurance",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4136",
+    "title": "Information Systems Audit and Assurance Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4137",
+    "title": "Web Application Security",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4138",
+    "title": "Web Application Security Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4231",
+    "title": "Ethical Hacking",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4232",
+    "title": "Ethical Hacking Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4233",
+    "title": "Cryptography and Network Security",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4234",
+    "title": "Cryptography and Network Security Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4113",
+    "title": "Natural Language Processing",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4114",
+    "title": "Natural Language Processing Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4117",
+    "title": "Introduction to Bioinformatics",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4118",
+    "title": "Introduction to Bioinformatics Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4153",
+    "title": "Data Analytics",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4154",
+    "title": "Data Analytics Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4155",
+    "title": "Big Data",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4156",
+    "title": "Big Data Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4213",
+    "title": "Deep Learning",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4214",
+    "title": "Deep Learning Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4171",
+    "title": "Advanced Networking",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4172",
+    "title": "Advanced Networking Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4173",
+    "title": "Graph Theory",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4174",
+    "title": "Graph Theory Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4177",
+    "title": "Wireless and Cellular Communication",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4178",
+    "title": "Wireless and Cellular Communication Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4179",
+    "title": "Cloud Computing",
+    "credits": 3,
+    "semester": 12,
+    "isLab": false,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
+  },
+  {
+    "code": "CSE4180",
+    "title": "Cloud Computing Lab",
+    "credits": 1,
+    "semester": 12,
+    "isLab": true,
+    "prerequisite": "CSE3301, CSE3305, CSE3306",
+    "electiveGroup": null,
+    "department": "CSE"
   }
 ]

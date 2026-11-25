@@ -1054,6 +1054,9 @@ public class ResourceService {
         return out.toByteArray();
     }
 
+    // Adaptive Cloud Storage Circuit-Breaker: If Cloudinary storage/quota is exhausted, route directly to Cloudflare R2
+    private static volatile long cloudinaryQuotaExhaustedUntil = 0L;
+
     public Map<String, Object> uploadMaterialFile(MultipartFile file) throws IOException {
         MultipartFile effectiveFile = file;
         int savingsPercent = 0;
@@ -1101,14 +1104,21 @@ public class ResourceService {
                 }
             }
         } else {
-            // <= 10MB: Primary is Cloudinary
-            if (cloudinaryService.isConfigured()) {
+            // <= 10MB: Primary is Cloudinary (unless temporarily exhausted)
+            boolean isCloudinaryCoolingDown = System.currentTimeMillis() < cloudinaryQuotaExhaustedUntil;
+            if (!isCloudinaryCoolingDown && cloudinaryService.isConfigured()) {
                 try {
                     fileUrl = cloudinaryService.uploadFile(effectiveFile, "notelagbe/materials", isImg);
                     storageProvider = "CLOUDINARY";
                     log.info("Uploaded standard academic material ({}, {} MB) to Cloudinary: {}", ext, String.format(java.util.Locale.US, "%.2f", bytes / (1024.0 * 1024.0)), fileUrl);
                 } catch (Exception e) {
-                    log.warn("Cloudinary upload failed ({}), attempting Cloudflare R2 fallback: {}", e.getMessage(), e);
+                    String msg = e.getMessage() != null ? e.getMessage().toLowerCase() : "";
+                    if (msg.contains("quota") || msg.contains("limit") || msg.contains("exceeded") || msg.contains("storage") || msg.contains("full") || msg.contains("507") || msg.contains("420")) {
+                        cloudinaryQuotaExhaustedUntil = System.currentTimeMillis() + 15 * 60 * 1000L;
+                        log.warn("🚨 [Storage Failover] Cloudinary storage limit/quota reached. Activating 15-minute failover routing directly to Cloudflare R2.");
+                    } else {
+                        log.warn("Cloudinary upload failed ({}), attempting Cloudflare R2 fallback: {}", e.getMessage(), e);
+                    }
                 }
             }
             if (fileUrl == null && r2Service.isConfigured()) {

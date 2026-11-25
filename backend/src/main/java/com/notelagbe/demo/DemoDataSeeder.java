@@ -188,34 +188,39 @@ public class DemoDataSeeder implements CommandLineRunner {
     }
 
     private void seedCourses() {
-        if (courseRepository.count() > 0) return;
-
         try {
             ClassPathResource res = new ClassPathResource("data/courses_curriculum.json");
             if (res.exists()) {
                 try (InputStream is = res.getInputStream()) {
                     List<Map<String, Object>> courseList = objectMapper.readValue(is, new TypeReference<>() {});
+                    int newlyAdded = 0;
                     for (Map<String, Object> cMap : courseList) {
-                        Course c = new Course();
                         String code = (String) cMap.get("code");
-                        c.setCode(code);
-                        c.setTitle((String) cMap.get("title"));
-                        c.setCredits(Double.parseDouble(cMap.get("credits").toString()));
-                        c.setSemester(Integer.parseInt(cMap.get("semester").toString()));
-                        c.setLab((Boolean) cMap.getOrDefault("isLab", false));
-                        c.setPrerequisite((String) cMap.getOrDefault("prerequisite", "Nil"));
-                        c.setElectiveGroup((String) cMap.get("electiveGroup"));
+                        if (code == null || code.trim().isEmpty()) continue;
+                        String cleanCode = code.trim().toUpperCase();
 
-                        // All user-provided curriculum data belongs strictly to the CSE Department.
-                        // Other departments are marked "Coming Soon".
-                        String dept = (String) cMap.get("department");
-                        if (dept == null || dept.trim().isEmpty()) {
-                            dept = "CSE";
+                        if (courseRepository.findByCodeIgnoreCase(cleanCode).isEmpty()) {
+                            Course c = new Course();
+                            c.setCode(cleanCode);
+                            c.setTitle((String) cMap.get("title"));
+                            c.setCredits(Double.parseDouble(cMap.get("credits").toString()));
+                            c.setSemester(Integer.parseInt(cMap.get("semester").toString()));
+                            c.setLab((Boolean) cMap.getOrDefault("isLab", false));
+                            c.setPrerequisite((String) cMap.getOrDefault("prerequisite", "Nil"));
+                            c.setElectiveGroup((String) cMap.get("electiveGroup"));
+
+                            String dept = (String) cMap.get("department");
+                            if (dept == null || dept.trim().isEmpty()) {
+                                dept = "CSE";
+                            }
+                            c.setDepartment(dept);
+                            courseRepository.save(c);
+                            newlyAdded++;
                         }
-                        c.setDepartment(dept);
-                        courseRepository.save(c);
                     }
-                    log.info("Seeded {} courses for CSE Department from curriculum JSON.", courseList.size());
+                    if (newlyAdded > 0) {
+                        log.info("Seeded {} new courses for CSE Department from curriculum JSON.", newlyAdded);
+                    }
                 }
             }
         } catch (Exception e) {

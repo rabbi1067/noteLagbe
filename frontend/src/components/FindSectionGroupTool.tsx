@@ -1064,11 +1064,23 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                           }}
                           className="w-full text-left p-2 rounded-xl hover:bg-blue-50 dark:hover:bg-blue-950/50 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer"
                         >
-                          <div className="min-w-0">
+                          <div className="min-w-0 flex items-center gap-2">
                             <span className="font-mono font-black text-blue-600 dark:text-blue-400">
                               {c.code}
                             </span>
-                            <span className="text-slate-600 dark:text-slate-300 ml-2 truncate">
+                            {(() => {
+                              const isBatch72 = /\d{4}/.test(c.code || "");
+                              return isBatch72 ? (
+                                <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-800/60 shrink-0">
+                                  {language === "bn" ? "ব্যাচ ৭২+" : "Batch 72+"}
+                                </span>
+                              ) : (
+                                <span className="text-[9px] font-bold px-1.5 py-0.2 rounded bg-blue-50/80 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200/60 dark:border-blue-800/40 shrink-0">
+                                  {language === "bn" ? "ব্যাচ ৬০-৭১" : "Batch 60-71"}
+                                </span>
+                              );
+                            })()}
+                            <span className="text-slate-600 dark:text-slate-300 ml-1 truncate">
                               {c.title}
                             </span>
                           </div>

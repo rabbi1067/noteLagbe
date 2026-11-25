@@ -23,6 +23,7 @@ export default function CoursesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
   const [selectedDepartment, setSelectedDepartment] = useState<string>("ALL");
+  const [selectedBatchFilter, setSelectedBatchFilter] = useState<"all" | "batch_60_71" | "batch_72_plus">("all");
   const [filterType, setFilterType] = useState<"all" | "has_notes" | "has_questions">("all");
   const [sortBy, setSortBy] = useState<"default" | "popular" | "notes" | "questions">("default");
   const [loading, setLoading] = useState<boolean>(false);
@@ -122,6 +123,15 @@ export default function CoursesPage() {
 
       if (filterType === "has_notes" && !c.hasNotes) return false;
       if (filterType === "has_questions" && !c.hasQuestions) return false;
+
+      // Curriculum Batch filter: Batch 72+ (4-digit codes) vs Batch 60-71 (3-digit codes)
+      if (selectedBatchFilter === "batch_72_plus") {
+        const isBatch72 = /\d{4}/.test(c.code || "");
+        if (!isBatch72) return false;
+      } else if (selectedBatchFilter === "batch_60_71") {
+        const isBatch72 = /\d{4}/.test(c.code || "");
+        if (isBatch72) return false;
+      }
       if (searchQuery.trim()) {
         const q = searchQuery.trim().toLowerCase();
         const qNoSpace = q.replace(/\s+/g, "");
@@ -150,7 +160,7 @@ export default function CoursesPage() {
     }
 
     return list;
-  }, [courses, filterType, searchQuery, sortBy, selectedDepartment, selectedSemester, selectedGroup]);
+  }, [courses, filterType, searchQuery, sortBy, selectedDepartment, selectedSemester, selectedGroup, selectedBatchFilter]);
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 space-y-8">
@@ -226,6 +236,45 @@ export default function CoursesPage() {
                 )}
               </button>
             ))}
+          </div>
+        </div>
+
+        {/* Curriculum & Batch Filter Pills */}
+        <div className="space-y-2 pt-3 border-t border-slate-100 dark:border-slate-800">
+          <p className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
+            {language === "bn" ? "কারিকুলাম ও ব্যাচ ফিল্টার:" : "Curriculum & Batch Filter:"}
+          </p>
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              onClick={() => setSelectedBatchFilter("all")}
+              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all border ${
+                selectedBatchFilter === "all"
+                  ? "bg-slate-900 dark:bg-white text-white dark:text-slate-900 border-slate-900 dark:border-white shadow-2xs"
+                  : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-slate-300"
+              }`}
+            >
+              {language === "bn" ? "সকল ব্যাচ (অল)" : "All Batches"}
+            </button>
+            <button
+              onClick={() => setSelectedBatchFilter("batch_60_71")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border ${
+                selectedBatchFilter === "batch_60_71"
+                  ? "bg-blue-600 text-white border-blue-600 shadow-2xs"
+                  : "bg-blue-50/50 dark:bg-blue-950/30 text-blue-700 dark:text-blue-300 border-blue-200/60 dark:border-blue-900/40 hover:border-blue-300"
+              }`}
+            >
+              🎓 <span>{language === "bn" ? "ব্যাচ ৬০ - ৭১ (১৫০ ক্রেডিট লেগ্যাসি)" : "Batch 60 - 71 (150 Cr Legacy)"}</span>
+            </button>
+            <button
+              onClick={() => setSelectedBatchFilter("batch_72_plus")}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border ${
+                selectedBatchFilter === "batch_72_plus"
+                  ? "bg-emerald-600 text-white border-emerald-600 shadow-2xs"
+                  : "bg-emerald-50/50 dark:bg-emerald-950/30 text-emerald-700 dark:text-emerald-300 border-emerald-200/60 dark:border-emerald-900/40 hover:border-emerald-300"
+              }`}
+            >
+              ✨ <span>{language === "bn" ? "ব্যাচ ৭২+ (১৪১ ক্রেডিট নিউ OBE)" : "Batch 72+ (141 Cr New OBE)"}</span>
+            </button>
           </div>
         </div>
 
@@ -435,6 +484,18 @@ export default function CoursesPage() {
                   <span className="font-extrabold text-base text-blue-600 dark:text-blue-400 group-hover:text-blue-500 transition-colors">
                     {course.code}
                   </span>
+                  {(() => {
+                    const isBatch72 = /\d{4}/.test(course.code || "");
+                    return isBatch72 ? (
+                      <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs">
+                        {language === "bn" ? "ব্যাচ ৭২+ (OBE)" : "Batch 72+ (OBE)"}
+                      </span>
+                    ) : (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-50/80 dark:bg-blue-950/40 text-blue-600 dark:text-blue-400 border border-blue-200/60 dark:border-blue-800/40 shadow-2xs">
+                        {language === "bn" ? "ব্যাচ ৬০-৭১" : "Batch 60-71"}
+                      </span>
+                    );
+                  })()}
                   <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
                     {course.department || "CSE"}
                   </span>
