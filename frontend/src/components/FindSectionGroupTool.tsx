@@ -529,8 +529,8 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
       default:
         return {
           label: "Community",
-          colorClass: "bg-slate-500/15 text-slate-600 dark:text-slate-400 border-slate-500/30",
-          buttonClass: "bg-gradient-to-r from-slate-700 to-slate-900 text-white shadow-slate-700/25",
+          colorClass: "bg-blue-500/15 text-blue-600 dark:text-blue-400 border-blue-500/30",
+          buttonClass: "bg-gradient-to-r from-blue-600 via-indigo-600 to-blue-700 hover:from-blue-500 hover:to-indigo-500 text-white shadow-md shadow-blue-600/25 hover:shadow-lg hover:shadow-blue-600/35",
           icon: <ExternalLink className="w-4 h-4" />,
         };
     }
@@ -804,13 +804,12 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                     </span>
                   </div>
 
-                  {/* Card Description (Contribute-Inspired Modern Emerald Glassmorphism - Authentic & Human) */}
+                  {/* Card Description (Option 4: Quoted Editorial Memo - Upgraded Bold & Clean Corporate) */}
                   <div
-                    className="relative p-3.5 rounded-2xl transition-all duration-200 min-h-[76px] flex items-start gap-3
-                      bg-emerald-50/70 dark:bg-emerald-950/25
-                      border border-emerald-200/70 dark:border-emerald-800/40
-                      border-l-[3px] border-l-emerald-600 dark:border-l-emerald-500
-                      hover:border-emerald-300 dark:hover:border-emerald-700/60"
+                    className="relative p-3.5 rounded-2xl transition-all duration-200 min-h-[72px] flex items-center
+                      bg-slate-50/80 dark:bg-slate-950/60
+                      border border-slate-200/90 dark:border-slate-800/80
+                      hover:border-slate-300 dark:hover:border-slate-700/80 shadow-xs"
                     title={
                       group.description ||
                       (language === "bn"
@@ -818,25 +817,14 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                         : `Official classroom discussion, study materials & announcements for ${group.semester} Section ${group.sectionNumber}.`)
                     }
                   >
-                    <div className="flex-1 min-w-0 space-y-1.5">
-                      {/* Clean Human Badge with MessageSquare icon (No AI sparkles) */}
-                      <div className="flex items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider font-mono
-                          bg-emerald-100/90 text-emerald-800 border border-emerald-300/60
-                          dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800/60">
-                          <MessageSquare className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                          <span>{language === "bn" ? "গ্রুপ বিবরণ" : "ABOUT GROUP"}</span>
-                        </span>
-                      </div>
-
-                      {/* Clean High-Contrast Readable Copy (Full 180 chars displayed cleanly without clipping) */}
-                      <p className="text-[12.5px] font-medium leading-relaxed select-text text-slate-800 dark:text-slate-200 break-words">
-                        {group.description ||
-                          (language === "bn"
-                            ? `${group.semester} সেকশন ${group.sectionNumber} এর অফিসিয়াল ক্লাসরুম আলোচনা, লেকচার ও নোটিশ গ্রুপ।`
-                            : `Official classroom discussion, study materials & announcements for ${group.semester} Section ${group.sectionNumber}.`)}
-                      </p>
-                    </div>
+                    <p className="text-[12.5px] sm:text-[13px] font-bold leading-relaxed select-text text-slate-800 dark:text-slate-100 break-words w-full">
+                      <span className="text-slate-400 dark:text-slate-500 font-serif text-base mr-0.5 select-none">&ldquo;</span>
+                      {group.description ||
+                        (language === "bn"
+                          ? `${group.semester} সেকশন ${group.sectionNumber} এর অফিসিয়াল ক্লাসরুম আলোচনা, লেকচার ও নোটিশ গ্রুপ।`
+                          : `Official classroom discussion, study materials & announcements for ${group.semester} Section ${group.sectionNumber}.`)}
+                      <span className="text-slate-400 dark:text-slate-500 font-serif text-base ml-0.5 select-none">&rdquo;</span>
+                    </p>
                   </div>
 
                   {/* Bottom Actions: 1-Click Join & Copy Link */}
