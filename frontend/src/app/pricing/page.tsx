@@ -37,11 +37,27 @@ export default function PricingPage() {
   const { user, isAuthenticated, setShowAuthModal, refreshProfile } = useAuth();
   const { language, t } = useLanguage();
 
-  // Selected Plan for Checkout
+  // Selected Plan for Checkout & Course Handoff Context
   const [selectedPlan, setSelectedPlan] = useState<"SEMESTER_1" | "SEMESTER_2" | "YEAR_1_UNLIMITED">("SEMESTER_2");
   const [showCheckoutModal, setShowCheckoutModal] = useState(false);
   const [pricingOverview, setPricingOverview] = useState<any | null>(null);
   const [campaignTimeLeft, setCampaignTimeLeft] = useState<{ days: number; hours: number; minutes: number; seconds: number } | null>(null);
+  const [contextCourseCode, setContextCourseCode] = useState<string>("");
+  const [highlightedPlanKey, setHighlightedPlanKey] = useState<"SEMESTER_1" | "SEMESTER_2" | "YEAR_1_UNLIMITED" | null>(null);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const courseParam = params.get("course")?.trim().toUpperCase();
+      const planParam = params.get("plan")?.trim().toUpperCase();
+      if (courseParam) setContextCourseCode(courseParam);
+      if (planParam === "SEMESTER_1" || planParam === "SEMESTER_2" || planParam === "YEAR_1_UNLIMITED") {
+        setSelectedPlan(planParam);
+        setHighlightedPlanKey(planParam);
+      }
+    } catch {}
+  }, []);
 
   const fetchPricingData = React.useCallback(async () => {
     try {
@@ -499,6 +515,40 @@ export default function PricingPage() {
         </div>
       )}
 
+      {/* Contextual Handoff Banner when student arrives from a locked course */}
+      {contextCourseCode && (
+        <div className="max-w-4xl mx-auto p-4 sm:p-5 rounded-3xl bg-gradient-to-r from-blue-600/15 via-indigo-600/15 to-violet-600/15 border border-blue-500/40 backdrop-blur-xl flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-lg animate-in fade-in duration-200">
+          <div className="flex items-start sm:items-center gap-3">
+            <div className="w-10 h-10 rounded-2xl bg-blue-600/20 border border-blue-500/40 flex items-center justify-center shrink-0">
+              <Sparkles className="w-5 h-5 text-blue-400" />
+            </div>
+            <div className="space-y-0.5 text-left">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-blue-600 text-white">
+                  {contextCourseCode}
+                </span>
+                <span className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+                  {language === "bn"
+                    ? `${contextCourseCode} আনলক করতে একটি স্টুডেন্ট প্ল্যান চুজ করুন`
+                    : `Choose a Student Plan to Unlock ${contextCourseCode}`}
+                </span>
+              </div>
+              <p className="text-[11px] sm:text-xs text-slate-600 dark:text-slate-300">
+                {language === "bn"
+                  ? "যেকোনো প্ল্যান কিনে আপনার অ্যাকাউন্টে কোটা অ্যাক্টিভ হলেই উক্ত কোর্সের সকল ফ্যাকাল্টির নোট ও প্রশ্ন আনলক করতে পারবেন।"
+                  : "Pick any Student Pack below — each course quota unlocks all instructors' hand notes & past exam papers."}
+              </p>
+            </div>
+          </div>
+          <Link
+            href={`/courses/${encodeURIComponent(contextCourseCode)}`}
+            className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0 self-end sm:self-center"
+          >
+            {language === "bn" ? `← ${contextCourseCode}-এ ফিরুন` : `← Back to ${contextCourseCode}`}
+          </Link>
+        </div>
+      )}
+
       {/* 3 Main Paid Subscription Plan Cards */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-8 max-w-6xl mx-auto items-stretch">
         
@@ -506,7 +556,9 @@ export default function PricingPage() {
         {/* PLAN 1: 1-SEMESTER (৳99 -> 6 COURSES • 3 MONTHS)                         */}
         {/* ========================================================================= */}
         <div className={`rounded-3xl p-8 bg-white dark:bg-slate-900 border transition-all flex flex-col justify-between group relative ${
-          p1.isCampaignDiscount 
+          highlightedPlanKey === "SEMESTER_1"
+            ? "border-2 border-blue-500 ring-4 ring-blue-500/30 shadow-2xl shadow-blue-500/20"
+            : p1.isCampaignDiscount 
             ? "border-2 border-amber-500/70 dark:border-amber-500/80 shadow-2xl shadow-amber-500/10 ring-2 ring-amber-500/30"
             : "border-slate-200 dark:border-slate-800 shadow-lg hover:shadow-xl hover:border-blue-400 dark:hover:border-blue-600"
         }`}>
@@ -654,7 +706,9 @@ export default function PricingPage() {
         {/* ========================================================================= */}
         {/* PLAN 2: 2-SEMESTERS (৳149 -> 12 COURSES • 6 MONTHS) - FEATURED            */}
         {/* ========================================================================= */}
-        <div className="rounded-3xl p-8 bg-gradient-to-b from-blue-50/50 via-white to-indigo-50/30 dark:from-blue-950/30 dark:via-slate-900 dark:to-slate-900 border-2 border-blue-600 shadow-2xl shadow-blue-500/15 flex flex-col justify-between relative transform hover:-translate-y-1 transition-all">
+        <div className={`rounded-3xl p-8 bg-gradient-to-b from-blue-50/50 via-white to-indigo-50/30 dark:from-blue-950/30 dark:via-slate-900 dark:to-slate-900 border-2 border-blue-600 shadow-2xl shadow-blue-500/15 flex flex-col justify-between relative transform hover:-translate-y-1 transition-all ${
+          highlightedPlanKey === "SEMESTER_2" ? "ring-4 ring-blue-500/35" : ""
+        }`}>
           <div className="absolute -top-3.5 left-1/2 -translate-x-1/2 px-4 py-1 rounded-full bg-gradient-to-r from-blue-600 to-indigo-600 text-white font-extrabold text-[10px] uppercase tracking-wider shadow-md shadow-blue-500/30 flex items-center gap-1.5">
             <Star className="w-3 h-3 fill-current" />
             <span>{language === "bn" ? "সর্বাধিক জনপ্রিয় পছন্দ" : "Most Popular Choice"}</span>
@@ -787,7 +841,9 @@ export default function PricingPage() {
         {/* ========================================================================= */}
         {/* PLAN 3: 1-YEAR VIP (৳499 -> UNLIMITED • 12 MONTHS)                        */}
         {/* ========================================================================= */}
-        <div className="rounded-3xl p-8 bg-gradient-to-b from-purple-50/50 via-white to-purple-50/30 dark:from-purple-950/25 dark:via-slate-900 dark:to-slate-900 border-2 border-purple-500/50 shadow-lg hover:shadow-xl hover:border-purple-500 transition-all flex flex-col justify-between group">
+        <div className={`rounded-3xl p-8 bg-gradient-to-b from-purple-50/50 via-white to-purple-50/30 dark:from-purple-950/25 dark:via-slate-900 dark:to-slate-900 border-2 border-purple-500/50 shadow-lg hover:shadow-xl hover:border-purple-500 transition-all flex flex-col justify-between group ${
+          highlightedPlanKey === "YEAR_1_UNLIMITED" ? "ring-4 ring-purple-500/35 border-purple-400" : ""
+        }`}>
           <div className="space-y-6">
             <div className="space-y-1">
               <span className="text-[10px] font-extrabold uppercase tracking-wider text-purple-700 dark:text-purple-300 px-2.5 py-0.5 rounded-md bg-purple-100 dark:bg-purple-950 border border-purple-300/80 dark:border-purple-800/80">

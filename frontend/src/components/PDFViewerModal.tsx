@@ -35,6 +35,7 @@ import {
   GraduationCap,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
+import { useLanguage } from "@/context/LanguageContext";
 import { formatSemesterDisplay } from "@/lib/academicSemester";
 import { api, API_BASE_URL, getToken, resolveDirectBackendApiUrl } from "@/lib/api";
 import {
@@ -48,6 +49,7 @@ import {
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
 import PDFCanvasViewer from "@/components/PDFCanvasViewer";
+import StudentPackUpgradePrompt from "@/components/StudentPackUpgradePrompt";
 
 type ViewerDocKind = "pdf" | "image" | "drive-embed" | "pdf-embed" | "unsupported";
 
@@ -250,6 +252,7 @@ interface PDFViewerModalProps {
   isUnlocked: boolean;
   onUnlockedSuccess: () => void;
   isAdminMode?: boolean;
+  simulateNoQuota?: boolean;
   onFileUpdated?: (newFileUrl: string) => void;
 }
 
@@ -261,9 +264,22 @@ export default function PDFViewerModal({
   isUnlocked,
   onUnlockedSuccess,
   isAdminMode = false,
+  simulateNoQuota = false,
   onFileUpdated,
 }: PDFViewerModalProps) {
-  const { user, isAuthenticated, setShowAuthModal, refreshProfile } = useAuth();
+  const { user, isAuthenticated, isAdmin, isSuperAdmin, setShowAuthModal, refreshProfile } = useAuth();
+  const { language } = useLanguage();
+  const hasCourseQuota = Boolean(
+    isAuthenticated &&
+      user &&
+      !user.subscriptionPaused &&
+      !simulateNoQuota &&
+      (isAdmin ||
+        isSuperAdmin ||
+        user.role === "ROLE_MANAGER" ||
+        user.unlimited ||
+        (user.hasActiveSubscription && (user.remainingCoursesCount ?? 0) > 0))
+  );
   const [unlocking, setUnlocking] = useState(false);
   const [unlockingCredits, setUnlockingCredits] = useState(false);
   const [zoom, setZoom] = useState(100);
@@ -1986,23 +2002,45 @@ export default function PDFViewerModal({
                     </span>
                   </div>
 
-                  {/* Quota Button */}
-                  <button
-                    type="button"
-                    onClick={handleUnlockClick}
-                    disabled={unlocking}
-                    className="w-full py-2.5 px-4 rounded-xl text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-md shadow-blue-500/25 transition-all flex items-center justify-center gap-2 cursor-pointer active:scale-98 disabled:opacity-50"
-                  >
-                    <Sparkles className="w-4 h-4" />
-                    <span>{unlocking ? "Unlocking..." : "Unlock Full Course (All Faculty) with Quota"}</span>
-                  </button>
-
-                  <div className="text-[11px] text-slate-500 dark:text-slate-400 pt-1">
-                    No active quota?{" "}
-                    <a href="/pricing" className="text-blue-600 dark:text-blue-400 font-bold underline">
-                      Get 6-Course Semester Plan for ৳99
-                    </a>
-                  </div>
+                  {/* Quota Unlock (ONLY shown if user has active quota/unlimited) OR Student Pack Upgrade CTA */}
+                  {hasCourseQuota ? (
+                    <button
+                      type="button"
+                      onClick={handleUnlockClick}
+                      disabled={unlocking}
+                      data-testid="viewer-quota-unlock-btn"
+                      className="w-full py-3 px-4 rounded-2xl text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-lg shadow-blue-500/25 transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer active:scale-98 disabled:opacity-50"
+                    >
+                      <div className="flex items-center gap-2">
+                        <Sparkles className="w-4 h-4" />
+                        <span>
+                          {unlocking
+                            ? language === "bn"
+                              ? "আনলক হচ্ছে..."
+                              : "Unlocking..."
+                            : language === "bn"
+                            ? "কোটা দিয়ে ফুল কোর্স আনলক করুন (সব ফ্যাকাল্টি)"
+                            : "Unlock Full Course (All Faculty) with Quota"}
+                        </span>
+                      </div>
+                      <span className="text-[10px] font-medium text-blue-100">
+                        {isAdmin || isSuperAdmin || user?.unlimited
+                          ? language === "bn"
+                            ? "আনলিমিটেড অ্যাক্সেস • সকল শিক্ষকের নোট আনলক হবে"
+                            : "Unlimited Access • Unlocks all instructors"
+                          : language === "bn"
+                          ? `১ কোটা ব্যবহৃত হবে • বাকি আছে ${user?.remainingCoursesCount ?? 0}টি`
+                          : `1 Quota • Remaining: ${user?.remainingCoursesCount ?? 0} Left`}
+                      </span>
+                    </button>
+                  ) : (
+                    <StudentPackUpgradePrompt
+                      courseCode={courseCode}
+                      language={language}
+                      compact
+                      onNavigate={onClose}
+                    />
+                  )}
                 </div>
               </div>
             </div>

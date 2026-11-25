@@ -10,6 +10,7 @@ import { useDataSync, notifyDataChanged } from "@/lib/sync";
 import PDFViewerModal from "@/components/PDFViewerModal";
 import CheatSheetModal from "@/components/CheatSheetModal";
 import CreditUnlockModal from "@/components/CreditUnlockModal";
+import StudentPackUpgradePrompt from "@/components/StudentPackUpgradePrompt";
 import FacultyAvatar from "@/components/FacultyAvatar";
 import { formatSemesterDisplay } from "@/lib/academicSemester";
 import { 
@@ -311,6 +312,18 @@ export default function CourseDetailPage() {
   const isCourseUnlocked = isSuperAdmin && superAdminTestLocked
     ? false
     : (course ? (course.unlocked || hasUnlocked(code)) : false);
+
+  const hasCourseQuota = Boolean(
+    isAuthenticated &&
+      user &&
+      !user.subscriptionPaused &&
+      !(isSuperAdmin && superAdminTestLocked) &&
+      (isAdmin ||
+        isSuperAdmin ||
+        user.role === "ROLE_MANAGER" ||
+        user.unlimited ||
+        (user.hasActiveSubscription && (user.remainingCoursesCount ?? 0) > 0))
+  );
 
   const unlockedTeacherDetails = useMemo(
     () =>
@@ -1229,17 +1242,28 @@ function sortMaterialsBySemesterDesc(materials: any[]): any[] {
                   ) : null
                 )}
 
-                <button
-                  onClick={handleUnlockCourse}
-                  disabled={unlocking}
-                  className="w-full py-3 px-5 rounded-2xl text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-md shadow-blue-500/25 transition-all flex flex-col items-center justify-center gap-0.5"
-                >
-                  <div className="flex items-center gap-2">
-                    <Unlock className="w-4 h-4" />
-                    <span>{unlocking ? t("course.unlocking", "Unlocking...") : t("course.unlockAllFaculty", "Unlock Course (All Faculty)")}</span>
-                  </div>
-                  <span className="text-[10px] font-normal text-blue-100">{t("course.oneQuota", "1 Quota • Unlocks all instructors")}</span>
-                </button>
+                {hasCourseQuota ? (
+                  <button
+                    onClick={handleUnlockCourse}
+                    disabled={unlocking}
+                    data-testid="course-quota-unlock-btn"
+                    className="w-full py-3 px-5 rounded-2xl text-xs font-bold text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-md shadow-blue-500/25 transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer active:scale-98 disabled:opacity-50"
+                  >
+                    <div className="flex items-center gap-2">
+                      <Unlock className="w-4 h-4" />
+                      <span>{unlocking ? t("course.unlocking", "Unlocking...") : t("course.unlockAllFaculty", "Unlock Course (All Faculty)")}</span>
+                    </div>
+                    <span className="text-[10px] font-normal text-blue-100">
+                      {user?.unlimited || isAdmin || isSuperAdmin
+                        ? (language === "bn" ? "আনলিমিটেড পাস • সব শিক্ষকের নোট আনলক" : "Unlimited Pass • Unlocks all instructors")
+                        : (language === "bn"
+                            ? `১ কোটা • সব ফ্যাকাল্টি আনলক (বাকি: ${user?.remainingCoursesCount ?? 0}টি)`
+                            : `1 Quota • Unlocks all instructors (${user?.remainingCoursesCount ?? 0} Left)`)}
+                    </span>
+                  </button>
+                ) : (
+                  <StudentPackUpgradePrompt courseCode={code} language={language} />
+                )}
               </div>
             )}
 
@@ -2766,6 +2790,7 @@ function sortMaterialsBySemesterDesc(materials: any[]): any[] {
         resource={selectedResource}
         courseCode={code}
         isUnlocked={Boolean(selectedResource && isResourceUnlockedForView(selectedResource))}
+        simulateNoQuota={Boolean(isSuperAdmin && superAdminTestLocked)}
         onUnlockedSuccess={() => {
           if (selectedResource?.id) {
             setResources((prev) => {
