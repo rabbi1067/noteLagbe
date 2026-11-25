@@ -10,6 +10,7 @@ import AcademicCalendarTool from "@/components/AcademicCalendarTool";
 import PdfMakerTool from "@/components/PdfMakerTool";
 import ResumeMakerTool from "@/components/ResumeMakerTool";
 import SmartAdvisingRoutineTool from "@/components/SmartAdvisingRoutineTool";
+import FindSectionGroupTool from "@/components/FindSectionGroupTool";
 import { 
   Calculator,
   Award, 
@@ -2944,9 +2945,6 @@ export default function StudentToolsPage() {
                 <div className="w-12 h-12 rounded-full bg-blue-50 dark:bg-blue-950/50 border border-blue-100 dark:border-blue-900/40 flex items-center justify-center shrink-0">
                   <Users className="w-6 h-6 text-blue-600 dark:text-blue-400" />
                 </div>
-                <span className="text-[10px] font-mono font-black tracking-wider uppercase px-2 py-0.5 rounded-full bg-blue-100 dark:bg-blue-950/70 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800/50 shrink-0">
-                  {language === "bn" ? "শীঘ্রই" : "Soon"}
-                </span>
               </div>
 
               <div className="pt-2">
@@ -7838,81 +7836,9 @@ export default function StudentToolsPage() {
       {activeTab === "resume" && <ResumeMakerTool language={language} />}
 
       {/* ========================================================================= */}
-      {/* 9. FIND SECTION GROUP VIEW (COMING SOON AS REQUESTED) */}
+      {/* 9. FIND SECTION GROUP VIEW (AUTHENTIC OPEN CREDIT HUB) */}
       {/* ========================================================================= */}
-      {activeTab === "sections" && (
-        <div className="max-w-2xl mx-auto space-y-6">
-          <div className="p-8 sm:p-12 rounded-3xl bg-gradient-to-br from-indigo-900/20 via-purple-900/10 to-slate-900/50 border-2 border-dashed border-indigo-300 dark:border-indigo-800 text-center space-y-6 shadow-sm">
-            <div className="w-16 h-16 rounded-3xl bg-gradient-to-br from-indigo-600 to-purple-600 text-white flex items-center justify-center mx-auto shadow-lg shadow-indigo-500/25">
-              <Users className="w-8 h-8" />
-            </div>
-
-            <div className="space-y-2">
-              <span className="text-[10px] font-mono font-extrabold px-3 py-1 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-300 uppercase tracking-widest">
-                {language === "bn" ? "🚀 শীঘ্রই আসছে • পরবর্তী সেমিস্টারে উন্মোচিত হচ্ছে" : "🚀 Coming Soon • Launching Next Intake"}
-              </span>
-              <h2 className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">
-                {language === "bn" ? "ফাইন্ড সেকশন গ্রুপ (ওপেন ক্রেডিট হাব)" : "Find Section Group (Open Credit Hub)"}
-              </h2>
-              <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-300 max-w-lg mx-auto leading-relaxed">
-                {language === "bn"
-                  ? "সাউথইস্ট ইউনিভার্সিটিতে ওপেন ক্রেডিট সিস্টেমের কারণে বিভিন্ন ব্যাচের সিনিয়র-জুনিয়ররা একই সেকশনে ক্লাস করে। আপনাদের সবার ক্লাসরুম ও মেসেঞ্জার/হোয়াটসঅ্যাপ গ্রুপ লিংক এক জায়গায় খুঁজে পেতে এই হাবটি তৈরি হচ্ছে।"
-                  : "Connecting SEU batchmates across open-credit sections. Find and share verified WhatsApp and Messenger classroom group links for Spring 2026, Summer 2026 & Fall 2026."}
-              </p>
-            </div>
-
-            {/* Upcoming Features Teaser Grid */}
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-left pt-2 font-sans">
-              <div className="p-3.5 rounded-2xl bg-white/70 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 space-y-1">
-                <span className="text-indigo-600 font-extrabold text-xs">
-                  {language === "bn" ? "📅 ৩ সেমিস্টার ক্যালেন্ডার" : "📅 3-Semester Calendar"}
-                </span>
-                <p className="text-[11px] text-slate-500">
-                  {language === "bn"
-                    ? "Spring, Summer & Fall স্বয়ংক্রিয় বছরভিত্তিক ক্যালেন্ডার গ্রুপ।"
-                    : "Automated year-based study and classroom groups for Spring, Summer & Fall."}
-                </p>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-white/70 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 space-y-1">
-                <span className="text-purple-600 font-extrabold text-xs">
-                  {language === "bn" ? "🔗 ১-ক্লিক গ্রুপ জয়েন" : "🔗 1-Click Group Join"}
-                </span>
-                <p className="text-[11px] text-slate-500">
-                  {language === "bn"
-                    ? "ক্লিক করলেই সরাসরি মেসেঞ্জার বা হোয়াটসঅ্যাপে নিয়ে যাবে।"
-                    : "One-click instant redirect to verified Messenger or WhatsApp groups."}
-                </p>
-              </div>
-              <div className="p-3.5 rounded-2xl bg-white/70 dark:bg-slate-800/70 border border-slate-200/80 dark:border-slate-700/80 space-y-1">
-                <span className="text-emerald-600 font-extrabold text-xs">
-                  {language === "bn" ? "🛡️ ভেরিফায়েড শিক্ষার্থী" : "🛡️ Verified Students"}
-                </span>
-                <p className="text-[11px] text-slate-500">
-                  {language === "bn"
-                    ? "স্প্যাম ও ফেক লিংক প্রতিরোধে স্টুডেন্ট আইডি ভেরিফিকেশন।"
-                    : "Student ID verification prevents spam, trolls, and invalid invite links."}
-                </p>
-              </div>
-            </div>
-
-            <div className="pt-2">
-              <button
-                onClick={() =>
-                  toast.success(
-                    language === "bn"
-                      ? "আপনি সেকশন হাবের প্রায়োরিটি নোটিফিকেশন তালিকায় যুক্ত হয়েছেন!"
-                      : "You are on the priority notification list for the Section Hub launch!"
-                  )
-                }
-                className="py-3 px-6 rounded-2xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-md transition-all inline-flex items-center gap-2 cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>{language === "bn" ? "লঞ্চের নোটিফিকেশন পান" : "Notify Me on Launch"}</span>
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {activeTab === "sections" && <FindSectionGroupTool language={language} />}
 
       {/* ========================================================================= */}
       {/* 10. SMART ADVISING ROUTINE VIEW */}

@@ -1,0 +1,75 @@
+<svg viewBox="0 0 44 44" fill="none" xmlns="http://www.w3.org/2000/svg" width="512" height="512">
+  <defs>
+    <!-- Main Background Gradient: Deep Electric Navy to Vibrant Indigo -->
+    <linearGradient id="nl-icon-bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1d4ed8" />
+      <stop offset="50%" stop-color="#2563eb" />
+      <stop offset="100%" stop-color="#4f46e5" />
+    </linearGradient>
+
+    <!-- Accent Ribbon Gradient -->
+    <linearGradient id="nl-ribbon-grad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#38bdf8" />
+      <stop offset="100%" stop-color="#60a5fa" />
+    </linearGradient>
+
+    <!-- Page Highlight Gradient -->
+    <linearGradient id="nl-page-left" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#f8fafc" />
+      <stop offset="100%" stop-color="#e2e8f0" />
+    </linearGradient>
+
+    <!-- Gold Sparkle / Star of Excellence -->
+    <linearGradient id="nl-gold-accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fbbf24" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+
+    <!-- Soft Drop Shadow Filter -->
+    <filter id="nl-soft-shadow" x="-10%" y="-10%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="1.5" stdDeviation="1" floodColor="#0f172a" floodOpacity="0.25" />
+    </filter>
+  </defs>
+
+  <!-- Squircle App Container -->
+  <rect width="44" height="44" rx="11" fill="url(#nl-icon-bg)" />
+
+  <!-- Subtle Diagonal Gloss -->
+  <path d="M0 0 L24 0 L0 24 Z" fill="white" fill-opacity="0.14" />
+
+  <!-- Open Book Spread with Shadow -->
+  <g filter="url(#nl-soft-shadow)">
+    <!-- Left Page -->
+    <path
+      d="M9.5 13C9.5 11.9 10.4 11 11.5 11H20.5C21.3 11 22 11.7 22 12.5V30.5C22 31.3 21.3 32 20.5 32H11.5C10.4 32 9.5 31.1 9.5 30V13Z"
+      fill="url(#nl-page-left)"
+    />
+    <!-- Right Page -->
+    <path
+      d="M34.5 13C34.5 11.9 33.6 11 32.5 11H23.5C22.7 11 22 11.7 22 12.5V30.5C22 31.3 22.7 32 23.5 32H32.5C33.6 32 34.5 31.1 34.5 30V13Z"
+      fill="#ffffff"
+    />
+
+    <!-- Center Spine Divider -->
+    <line x1="22" y1="11" x2="22" y2="32" stroke="#cbd5e1" stroke-width="1.2" stroke-linecap="round" />
+
+    <!-- Left Page Note Lines -->
+    <line x1="12.5" y1="16" x2="19" y2="16" stroke="#94a3b8" stroke-width="1.2" stroke-linecap="round" />
+    <line x1="12.5" y1="20" x2="19" y2="20" stroke="#94a3b8" stroke-width="1.2" stroke-linecap="round" />
+    <line x1="12.5" y1="24" x2="17" y2="24" stroke="#94a3b8" stroke-width="1.2" stroke-linecap="round" />
+
+    <!-- Right Page Note Lines (Blue Accent Highlight) -->
+    <line x1="25" y1="16" x2="31.5" y2="16" stroke="#3b82f6" stroke-width="1.2" stroke-linecap="round" />
+    <line x1="25" y1="20" x2="31.5" y2="20" stroke="#94a3b8" stroke-width="1.2" stroke-linecap="round" />
+    <line x1="25" y1="24" x2="29.5" y2="24" stroke="#94a3b8" stroke-width="1.2" stroke-linecap="round" />
+
+    <!-- Hanging Bookmark Ribbon -->
+    <path d="M20.5 11V22.5L22 21L23.5 22.5V11H20.5Z" fill="url(#nl-ribbon-grad)" />
+
+    <!-- Star of Excellence -->
+    <path
+      d="M31.5 7.5L32.2 9.2L34 10L32.2 10.8L31.5 12.5L30.8 10.8L29 10L30.8 9.2L31.5 7.5Z"
+      fill="url(#nl-gold-accent)"
+    />
+  </g>
+</svg>
