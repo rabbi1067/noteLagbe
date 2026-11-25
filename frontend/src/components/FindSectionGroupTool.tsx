@@ -57,7 +57,6 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
 
   // Modal State
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
-  const [highlightedGroupId, setHighlightedGroupId] = useState<string | null>(null);
 
   // Form State
   const [formDept, setFormDept] = useState("CSE");
@@ -394,12 +393,11 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
           : `🎉 Section group ${created.fullSectionCode} created successfully!`
       );
 
-      // Highlight new group and close modal
-      setHighlightedGroupId(created.id);
+      // Close modal and reset form
       setIsAddModalOpen(false);
       resetForm();
 
-      // Scroll to view
+      // Scroll smoothly to newly created card
       setTimeout(() => {
         const el = document.getElementById(`section-card-${created.id}`);
         if (el) {
@@ -721,17 +719,12 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
           <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
             {filteredGroups.map((group) => {
               const platform = getPlatformDetails(group.groupPlatform);
-              const isHighlighted = highlightedGroupId === group.id;
 
               return (
                 <div
                   key={group.id}
                   id={`section-card-${group.id}`}
-                  className={`p-5 rounded-3xl border transition-all duration-200 flex flex-col justify-between space-y-4 group relative ${
-                    isHighlighted
-                      ? "bg-blue-500/10 dark:bg-blue-950/40 border-2 border-blue-500 ring-4 ring-blue-500/20 shadow-xl"
-                      : "bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-blue-400 dark:hover:border-blue-600/80 hover:shadow-lg shadow-sm"
-                  }`}
+                  className="p-5 rounded-3xl border transition-all duration-200 flex flex-col justify-between space-y-4 group relative bg-white dark:bg-slate-900 border-slate-200/80 dark:border-slate-800 hover:border-blue-400 dark:hover:border-blue-600/80 hover:shadow-lg shadow-sm"
                 >
                   {/* Top Bar: Section Code (SEU Format: CSE382.8) & Platform Badge */}
                   <div className="flex items-center justify-between gap-2.5">
@@ -811,16 +804,13 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                     </span>
                   </div>
 
-                  {/* Card Description (Vibrant Eye-Catching Colored Callout - Full 180 chars displayed cleanly without clipping) */}
+                  {/* Card Description (Contribute-Inspired Modern Emerald Glassmorphism - Authentic & Human) */}
                   <div
-                    className="relative p-3.5 rounded-2xl overflow-hidden transition-all duration-300 min-h-[80px] flex items-start gap-3
-                      bg-gradient-to-r from-blue-100/90 via-indigo-50/90 to-sky-100/90
-                      dark:bg-gradient-to-r dark:from-blue-950/80 dark:via-indigo-950/70 dark:to-cyan-950/60
-                      border-2 border-blue-400/80 dark:border-cyan-400/70
-                      border-l-4 border-l-blue-600 dark:border-l-cyan-400
-                      shadow-[0_4px_14px_rgba(37,99,235,0.12)] dark:shadow-[0_0_20px_rgba(6,182,212,0.25)]
-                      group-hover:border-blue-500 dark:group-hover:border-cyan-300
-                      group-hover:shadow-[0_6px_20px_rgba(37,99,235,0.2)] dark:group-hover:shadow-[0_0_28px_rgba(6,182,212,0.35)]"
+                    className="relative p-3.5 rounded-2xl transition-all duration-200 min-h-[76px] flex items-start gap-3
+                      bg-emerald-50/70 dark:bg-emerald-950/25
+                      border border-emerald-200/70 dark:border-emerald-800/40
+                      border-l-[3px] border-l-emerald-600 dark:border-l-emerald-500
+                      hover:border-emerald-300 dark:hover:border-emerald-700/60"
                     title={
                       group.description ||
                       (language === "bn"
@@ -829,17 +819,18 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                     }
                   >
                     <div className="flex-1 min-w-0 space-y-1.5">
-                      {/* Vibrant Badge */}
+                      {/* Clean Human Badge with MessageSquare icon (No AI sparkles) */}
                       <div className="flex items-center gap-1.5">
-                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider font-mono
-                          bg-blue-600 text-white dark:bg-cyan-400 dark:text-slate-950 shadow-xs">
-                          <Sparkles className="w-2.5 h-2.5" />
-                          <span>{language === "bn" ? "গ্রুপের বিবরণ" : "ABOUT GROUP"}</span>
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider font-mono
+                          bg-emerald-100/90 text-emerald-800 border border-emerald-300/60
+                          dark:bg-emerald-950/70 dark:text-emerald-300 dark:border-emerald-800/60">
+                          <MessageSquare className="w-2.5 h-2.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                          <span>{language === "bn" ? "গ্রুপ বিবরণ" : "ABOUT GROUP"}</span>
                         </span>
                       </div>
 
-                      {/* Prominent High-Contrast Typography - Cleanly displays full description up to 180 chars without any cutoff */}
-                      <p className="text-[12.5px] sm:text-[13px] font-bold leading-relaxed select-text text-slate-900 dark:text-white break-words">
+                      {/* Clean High-Contrast Readable Copy (Full 180 chars displayed cleanly without clipping) */}
+                      <p className="text-[12.5px] font-medium leading-relaxed select-text text-slate-800 dark:text-slate-200 break-words">
                         {group.description ||
                           (language === "bn"
                             ? `${group.semester} সেকশন ${group.sectionNumber} এর অফিসিয়াল ক্লাসরুম আলোচনা, লেকচার ও নোটিশ গ্রুপ।`
