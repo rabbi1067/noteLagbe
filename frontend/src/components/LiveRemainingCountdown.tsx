@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import Link from "next/link";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
+import { parseBackendTimestamp } from "@/lib/dateTime";
 import { 
   Clock, 
   ShieldCheck, 
@@ -61,8 +62,9 @@ export default function LiveRemainingCountdown({
 
     const calculateTime = () => {
       const now = new Date().getTime();
-      const target = new Date(effectiveExpiresAt).getTime();
-      const diff = target - now;
+      const parsedTarget = parseBackendTimestamp(effectiveExpiresAt);
+      const target = parsedTarget ? parsedTarget.getTime() : NaN;
+      const diff = Number.isFinite(target) ? target - now : 0;
 
       if (diff <= 0) {
         setTimeLeft({

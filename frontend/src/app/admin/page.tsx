@@ -3,6 +3,7 @@
 import AdminAnalyticsView from "@/components/AdminAnalyticsView";
 import AdminAdvisingManager from "@/components/AdminAdvisingManager";
 import { getCurrentAcademicSemester, buildConciseAcademicTitle, formatSemesterDisplay } from "@/lib/academicSemester";
+import { formatDhaka12HourDateTime, formatDhakaDate } from "@/lib/dateTime";
 
 import React, { useState, useEffect, useMemo, useCallback, useRef, useDeferredValue } from "react";
 import Link from "next/link";
@@ -403,27 +404,7 @@ const isDeptMatch = (itemDept?: string, targetDept?: string) => {
 };
 
 const format12HourDateTime = (dateVal: string | number | Date | null | undefined): string => {
-  if (!dateVal) return "N/A";
-  try {
-    const d = new Date(dateVal);
-    if (isNaN(d.getTime())) return "N/A";
-
-    const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-    const day = d.getDate().toString().padStart(2, "0");
-    const month = months[d.getMonth()];
-    const year = d.getFullYear();
-
-    let hours = d.getHours();
-    const minutes = d.getMinutes().toString().padStart(2, "0");
-    const ampm = hours >= 12 ? "PM" : "AM";
-    hours = hours % 12;
-    hours = hours ? hours : 12;
-    const formattedHours = hours.toString().padStart(2, "0");
-
-    return `${day} ${month} ${year}, ${formattedHours}:${minutes} ${ampm}`;
-  } catch {
-    return "N/A";
-  }
+  return formatDhaka12HourDateTime(dateVal);
 };
 
 // Global RAM cache for teacher courses to make modal open in 0ms with instant in-memory resolution
@@ -8777,7 +8758,13 @@ export default function AdminDashboardPage() {
                         const senderPhone = sub.senderPhone || sub.paymentRequest?.senderPhone || sub.user?.phone || "N/A";
                         const trxId = sub.transactionId || sub.paymentRequest?.transactionId || "N/A";
                         const paymentMethod = sub.paymentMethod || sub.paymentRequest?.paymentMethod || "bKash";
-                        const submittedAt = sub.paymentSubmittedAt || sub.paymentRequest?.createdAt || sub.startDate;
+                        const submittedAt =
+                          sub.paymentSubmittedAtIso ||
+                          sub.paymentRequest?.createdAtIso ||
+                          sub.paymentSubmittedAt ||
+                          sub.paymentRequest?.createdAt ||
+                          sub.startDateIso ||
+                          sub.startDate;
                         const amount = sub.paymentAmount || sub.paymentRequest?.amount;
 
                         // Quota extraction
@@ -8884,7 +8871,7 @@ export default function AdminDashboardPage() {
                               <div className="flex items-center justify-between text-[11px]">
                                 <span className="text-slate-500 dark:text-slate-400">Valid Until:</span>
                                 <strong className="font-mono text-slate-900 dark:text-white">
-                                  {sub.endDate ? new Date(sub.endDate).toLocaleDateString() : "N/A"}
+                                  {(sub.endDateIso || sub.endDate) ? formatDhakaDate(sub.endDateIso || sub.endDate) : "N/A"}
                                 </strong>
                               </div>
 
@@ -9038,7 +9025,7 @@ export default function AdminDashboardPage() {
                               <p>
                                 Phone: <strong className="font-mono text-slate-900 dark:text-white">{p.senderPhone}</strong> • TrxID:{" "}
                                 <strong className="font-mono text-blue-600 dark:text-blue-400">{p.transactionId}</strong>
-                                <span className="text-slate-400"> • Submitted: {format12HourDateTime(p.createdAt)}</span>
+                                <span className="text-slate-400"> • Submitted: {format12HourDateTime(p.createdAtIso || p.createdAt)}</span>
                               </p>
                             </div>
 

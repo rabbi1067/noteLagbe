@@ -2,6 +2,7 @@ package com.notelagbe.entity;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 @Entity
 @Table(name = "payment_requests", uniqueConstraints = {
@@ -88,6 +89,16 @@ public class PaymentRequest {
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 
+    @Transient
+    public String getCreatedAtIso() {
+        return createdAt != null ? createdAt.atZone(ZoneId.systemDefault()).toInstant().toString() : null;
+    }
+
     public LocalDateTime getReviewedAt() { return reviewedAt; }
     public void setReviewedAt(LocalDateTime reviewedAt) { this.reviewedAt = reviewedAt; }
+
+    @Transient
+    public String getReviewedAtIso() {
+        return reviewedAt != null ? reviewedAt.atZone(ZoneId.systemDefault()).toInstant().toString() : null;
+    }
 }

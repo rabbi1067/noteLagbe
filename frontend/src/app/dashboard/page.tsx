@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import LiveRemainingCountdown from "@/components/LiveRemainingCountdown";
 import { api } from "@/lib/api";
 import { useDataSync } from "@/lib/sync";
+import { formatDhaka12HourDateTime } from "@/lib/dateTime";
 import coursesCatalogData from "@/data/courses_catalog.json";
 import { useLanguage } from "@/context/LanguageContext";
 import confetti from "canvas-confetti";
@@ -1899,9 +1900,9 @@ export default function StudentDashboardPage() {
                   <p className="text-slate-500 dark:text-slate-400 text-[11px] font-mono">
                     Method: {item.paymentMethod || "bKash"} • Transaction ID: {item.transactionId}
                   </p>
-                  {item.createdAt && (
+                  {(item.createdAtIso || item.createdAt) && (
                     <p className="text-[10px] text-slate-400">
-                      Submitted: {new Date(item.createdAt).toLocaleString()}
+                      Submitted: {formatDhaka12HourDateTime(item.createdAtIso || item.createdAt)}
                     </p>
                   )}
                 </div>

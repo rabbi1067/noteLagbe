@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { CheckCircle2, ShieldAlert, X, Copy, ExternalLink, Loader2, Sparkles } from "lucide-react";
 import { useLanguage } from "@/context/LanguageContext";
 import { toast } from "sonner";
+import { formatDhaka12HourDateTime } from "@/lib/dateTime";
 
 interface PaymentApproveModalProps {
   isOpen: boolean;
@@ -193,13 +194,13 @@ export default function PaymentApproveModal({
               </div>
             </div>
 
-            {payment.createdAt && (
+            {(payment.createdAtIso || payment.createdAt) && (
               <div className="flex items-center justify-between text-xs pt-1 border-t border-slate-200 dark:border-slate-800">
                 <span className="text-slate-500 dark:text-slate-400">
                   {language === "bn" ? "জমা দেওয়ার সময়:" : "Submitted At:"}
                 </span>
-                <span className="text-slate-600 dark:text-slate-300">
-                  {new Date(payment.createdAt).toLocaleString()}
+                <span className="text-slate-600 dark:text-slate-300 font-mono font-semibold">
+                  {formatDhaka12HourDateTime(payment.createdAtIso || payment.createdAt)}
                 </span>
               </div>
             )}

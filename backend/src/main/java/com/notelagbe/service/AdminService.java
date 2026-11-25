@@ -5,7 +5,9 @@ import com.notelagbe.dto.AdminAnalyticsDto;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -947,8 +949,9 @@ public class AdminService {
         }
         dto.setUserGrowthTrend6Months(user6m);
 
-        // 13. Recent Transactions (Top 10)
-        DateTimeFormatter txFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
+        // 13. Recent Transactions (Top 10) — convert JVM/DB timestamps explicitly to Asia/Dhaka (UTC+6)
+        ZoneId dhakaZone = ZoneId.of("Asia/Dhaka");
+        DateTimeFormatter txFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd hh:mm a", Locale.ENGLISH);
         List<AdminAnalyticsDto.RecentTransactionDto> recentTx = allPayments.stream()
                 .sorted(Comparator.comparing(PaymentRequest::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .limit(10)
@@ -961,7 +964,9 @@ public class AdminService {
                         p.getAmount(),
                         p.getStatus() != null ? p.getStatus().name() : "PENDING",
                         p.getTransactionId() != null ? p.getTransactionId() : "N/A",
-                        p.getCreatedAt() != null ? p.getCreatedAt().format(txFmt) : ""
+                        p.getCreatedAt() != null
+                                ? p.getCreatedAt().atZone(ZoneId.systemDefault()).withZoneSameInstant(dhakaZone).format(txFmt)
+                                : ""
                 ))
                 .toList();
         dto.setRecentTransactions(recentTx);

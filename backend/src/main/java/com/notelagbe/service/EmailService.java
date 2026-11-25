@@ -36,6 +36,8 @@ import java.security.NoSuchAlgorithmException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 
@@ -1268,7 +1270,12 @@ public class EmailService {
         String trxId = payment.getTransactionId() != null ? payment.getTransactionId() : "N/A";
         String senderPhone = payment.getSenderPhone() != null ? payment.getSenderPhone() : "N/A";
         String studentId = student.getStudentId() != null ? student.getStudentId() : "N/A";
-        String submittedTime = payment.getCreatedAt() != null ? payment.getCreatedAt().toString().replace("T", " ") : "Just now";
+        String submittedTime = payment.getCreatedAt() != null
+                ? payment.getCreatedAt()
+                        .atZone(ZoneId.systemDefault())
+                        .withZoneSameInstant(ZoneId.of("Asia/Dhaka"))
+                        .format(DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a", Locale.ENGLISH)) + " (BST)"
+                : "Just now";
 
         String subject = "🔔 [New Payment ৳" + amountFormatted + "] " + student.getName() + " (" + planName + ") — TrxID: " + trxId;
 

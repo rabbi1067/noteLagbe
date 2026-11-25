@@ -2,6 +2,7 @@ package com.notelagbe.entity;
 
 import jakarta.persistence.*;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 
 @Entity
 @Table(name = "subscriptions", indexes = {
@@ -134,6 +135,21 @@ public class Subscription {
     @Transient
     public LocalDateTime getPaymentSubmittedAt() {
         return paymentRequest != null ? paymentRequest.getCreatedAt() : null;
+    }
+
+    @Transient
+    public String getPaymentSubmittedAtIso() {
+        return paymentRequest != null ? paymentRequest.getCreatedAtIso() : null;
+    }
+
+    @Transient
+    public String getStartDateIso() {
+        return startDate != null ? startDate.atZone(ZoneId.systemDefault()).toInstant().toString() : null;
+    }
+
+    @Transient
+    public String getEndDateIso() {
+        return endDate != null ? endDate.atZone(ZoneId.systemDefault()).toInstant().toString() : null;
     }
 
     @Transient
