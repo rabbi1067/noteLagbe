@@ -157,21 +157,24 @@ export async function inspectImageFile(
 /**
  * Computes consistent rotations so sideways photos mixed into portrait exam/note uploads
  * automatically rotate +90deg CW into upright Portrait A4 while preserving user overrides.
+ * Runs sequentially to avoid exhausting mobile/WebView GPU/RAM with parallel high-MP decodes.
  */
 export async function computeAutoPortraitRotations(
   files: File[],
   manualRotations?: Record<number, number>
 ): Promise<AutoRotationAnalysis> {
-  const infos = await Promise.all(
-    files.map(async (file) => {
-      if (!isImageFileObject(file)) return null;
-      try {
-        return await inspectImageFile(file);
-      } catch {
-        return null;
-      }
-    })
-  );
+  const infos: (ImageOrientationInfo | null)[] = [];
+  for (const file of files) {
+    if (!isImageFileObject(file)) {
+      infos.push(null);
+      continue;
+    }
+    try {
+      infos.push(await inspectImageFile(file));
+    } catch {
+      infos.push(null);
+    }
+  }
 
   const rotations: Record<number, RotationDegrees> = {};
   const landscapeIndices: number[] = [];
@@ -286,16 +289,22 @@ export async function convertImageToJpegBytes(
     return await new Promise((resolve, reject) => {
       canvas.toBlob(
         async (blob) => {
-          if (!blob) {
-            reject(new Error(`Failed to process image: ${file.name}`));
-            return;
+          try {
+            if (!blob) {
+              reject(new Error(`Failed to process image: ${file.name}`));
+              return;
+            }
+            const buffer = await blob.arrayBuffer();
+            resolve({
+              bytes: new Uint8Array(buffer),
+              width: canvasW,
+              height: canvasH,
+            });
+          } finally {
+            // Release backing GPU/RAM surface immediately for mobile/WebView stability
+            canvas.width = 0;
+            canvas.height = 0;
           }
-          const buffer = await blob.arrayBuffer();
-          resolve({
-            bytes: new Uint8Array(buffer),
-            width: canvasW,
-            height: canvasH,
-          });
         },
         "image/jpeg",
         quality

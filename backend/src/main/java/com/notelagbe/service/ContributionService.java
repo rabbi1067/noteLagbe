@@ -242,6 +242,19 @@ public class ContributionService {
             reqTeacher2 = teacherRepository.findById(request.getRequestedTeacherId2()).orElse(null);
         }
 
+        if (!isCreditReward && rewardCourse1 != null && rewardCourse2 != null
+                && rewardCourse1.getId() != null && rewardCourse1.getId().equals(rewardCourse2.getId())) {
+            Long t1Id = reqTeacher1 != null ? reqTeacher1.getId() : null;
+            Long t2Id = reqTeacher2 != null ? reqTeacher2.getId() : null;
+            if ((t1Id == null && t2Id == null) || (t1Id != null && t1Id.equals(t2Id))) {
+                throw new ApiException(
+                        "Please select two distinct courses or two different instructors for your reward unlocks.",
+                        "পুরস্কারের জন্য অনুগ্রহ করে দুটি ভিন্ন কোর্স অথবা একই কোর্সের দুজন ভিন্ন শিক্ষক নির্বাচন করুন।",
+                        org.springframework.http.HttpStatus.BAD_REQUEST
+                );
+            }
+        }
+
         // 2. Create Contribution Request
         ContributionRequest cr = new ContributionRequest();
         cr.setUser(activeUser);

@@ -172,30 +172,42 @@ export function isTokenExpired(token: string): boolean {
 
 export function getToken(): string | null {
   if (typeof window === "undefined") return null;
-  const token = localStorage.getItem("notelagbe_token");
-  if (!token) return null;
-  if (isTokenExpired(token)) {
-    removeToken();
+  try {
+    const token = localStorage.getItem("notelagbe_token");
+    if (!token) return null;
+    if (isTokenExpired(token)) {
+      removeToken();
+      return null;
+    }
+    return token;
+  } catch {
     return null;
   }
-  return token;
 }
 
 export function setToken(token: string) {
   if (typeof window !== "undefined") {
-    localStorage.setItem("notelagbe_token", token);
-    localStorage.setItem("notelagbe_last_activity", String(Date.now()));
-    const isSecure = window.location.protocol === "https:";
-    document.cookie = `notelagbe_token=${encodeURIComponent(token)}; path=/; max-age=604800; SameSite=Strict${isSecure ? "; Secure" : ""}`;
+    try {
+      localStorage.setItem("notelagbe_token", token);
+      localStorage.setItem("notelagbe_last_activity", String(Date.now()));
+    } catch {}
+    try {
+      const isSecure = window.location.protocol === "https:";
+      document.cookie = `notelagbe_token=${encodeURIComponent(token)}; path=/; max-age=604800; SameSite=Strict${isSecure ? "; Secure" : ""}`;
+    } catch {}
   }
 }
 
 export function removeToken() {
   if (typeof window !== "undefined") {
-    localStorage.removeItem("notelagbe_token");
-    localStorage.removeItem("notelagbe_user");
-    localStorage.removeItem("notelagbe_last_activity");
-    document.cookie = "notelagbe_token=; path=/; max-age=0; SameSite=Strict";
+    try {
+      localStorage.removeItem("notelagbe_token");
+      localStorage.removeItem("notelagbe_user");
+      localStorage.removeItem("notelagbe_last_activity");
+    } catch {}
+    try {
+      document.cookie = "notelagbe_token=; path=/; max-age=0; SameSite=Strict";
+    } catch {}
   }
 }
 

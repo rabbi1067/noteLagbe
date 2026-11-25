@@ -25,6 +25,7 @@ interface SearchableTeacherSelectProps {
   compact?: boolean;
   variant?: "default" | "reward";
   dropdownClassName?: string;
+  disabledIds?: { id: number; reason?: string }[];
   language?: string;
 }
 
@@ -42,6 +43,7 @@ export default function SearchableTeacherSelect({
   compact = false,
   variant = "default",
   dropdownClassName,
+  disabledIds = [],
   language = "en",
 }: SearchableTeacherSelectProps) {
   const [isOpen, setIsOpen] = useState(false);
@@ -299,19 +301,28 @@ export default function SearchableTeacherSelect({
               </div>
             ) : (
               filteredTeachers.map((t) => {
+                if (!t) return null;
                 const isSelected = Boolean(value && Number(value) === Number(t.id));
+                const disabledEntry = disabledIds.find((d) => Number(d.id) === Number(t.id));
+                const isTeacherDisabled = Boolean(disabledEntry);
+                const safeName = t.name || "Faculty Member";
 
                 return (
                   <button
                     key={t.id}
                     type="button"
-                    onClick={() => handleSelect(t)}
+                    disabled={isTeacherDisabled}
+                    onClick={() => {
+                      if (!isTeacherDisabled) handleSelect(t);
+                    }}
                     className={`w-full text-left px-3 py-2.5 rounded-xl flex items-center justify-between gap-2.5 transition-colors text-xs ${
-                      isSelected
+                      isTeacherDisabled
+                        ? "opacity-50 cursor-not-allowed bg-slate-50 dark:bg-slate-900/40 text-slate-400"
+                        : isSelected
                         ? isReward
                           ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-bold border-l-2 border-emerald-500"
                           : "bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 font-bold"
-                        : "hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200"
+                        : "hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-800 dark:text-slate-200 cursor-pointer"
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -320,11 +331,11 @@ export default function SearchableTeacherSelect({
                           ? "bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300"
                           : "bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300"
                       }`}>
-                        {t.initial || t.name.substring(0, 2).toUpperCase()}
+                        {t.initial || safeName.substring(0, 2).toUpperCase()}
                       </div>
                       <div className="truncate">
                         <div className="flex items-center gap-1.5 truncate">
-                          <span className="font-semibold truncate">{t.name}</span>
+                          <span className="font-semibold truncate">{safeName}</span>
                           {t.initial && (
                             <span className={`font-mono text-[10px] font-bold px-1.5 py-0.5 rounded border shrink-0 ${
                               isReward
@@ -337,6 +348,11 @@ export default function SearchableTeacherSelect({
                           <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-50 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 shrink-0">
                             {t.department || "CSE"}
                           </span>
+                          {disabledEntry?.reason && (
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 shrink-0">
+                              {disabledEntry.reason}
+                            </span>
+                          )}
                         </div>
                         <span className="text-[10px] text-slate-400 font-normal truncate block">
                           {t.designation || "Faculty Member"}
@@ -344,7 +360,7 @@ export default function SearchableTeacherSelect({
                       </div>
                     </div>
 
-                    {isSelected && (
+                    {isSelected && !isTeacherDisabled && (
                       <Check className={`w-4 h-4 shrink-0 ${isReward ? "text-emerald-600 dark:text-emerald-400" : "text-blue-600 dark:text-blue-400"}`} />
                     )}
                   </button>

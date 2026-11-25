@@ -399,10 +399,13 @@ export default function TopContributorsLeaderboard() {
   // Filter contributors by search and department
   const filteredContributors = useMemo(() => {
     return contributors.filter((c) => {
+      if (!c) return false;
+      const safeName = (c.name || "").toLowerCase();
+      const q = searchQuery.toLowerCase();
       const matchesSearch =
-        c.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
-        (c.studentId && c.studentId.toLowerCase().includes(searchQuery.toLowerCase())) ||
-        (c.department && c.department.toLowerCase().includes(searchQuery.toLowerCase()));
+        safeName.includes(q) ||
+        (c.studentId && c.studentId.toLowerCase().includes(q)) ||
+        (c.department && c.department.toLowerCase().includes(q));
 
       const matchesDept =
         selectedDept === "ALL" ||

@@ -23,11 +23,14 @@ import {
   GraduationCap,
   Clock,
   RefreshCw,
-  Loader2
+  Loader2,
+  ExternalLink,
+  Copy
 } from "lucide-react";
 import { toast } from "sonner";
 import { notifyDataChanged } from "@/lib/sync";
 import { api, warmupBackend } from "@/lib/api";
+import { detectInAppBrowser, buildAndroidChromeIntentUrl } from "@/lib/inAppBrowser";
 import {
   isValidAllowedEmail,
   isValidBdPhone,
@@ -72,6 +75,8 @@ function AuthModalContent() {
   const [googleLoading, setGoogleLoading] = useState(false);
   const [googleReady, setGoogleReady] = useState(false);
   const [showGoogleComingSoon, setShowGoogleComingSoon] = useState(false);
+  const [inAppInfo, setInAppInfo] = useState(() => detectInAppBrowser());
+  const [showInAppGoogleGuide, setShowInAppGoogleGuide] = useState(false);
 
   const clientId =
     process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID?.trim() ||
@@ -139,9 +144,12 @@ function AuthModalContent() {
   const loginWithGoogleRef = React.useRef(loginWithGoogle);
   loginWithGoogleRef.current = loginWithGoogle;
 
-  // Load Google Identity Services (GSI) Client SDK
+  // Load Google Identity Services (GSI) Client SDK cleanly (skip in embedded Messenger/FB WebViews where OAuth popups turn white)
   useEffect(() => {
     if (typeof window === "undefined") return;
+    const detected = detectInAppBrowser();
+    setInAppInfo(detected);
+    if (detected.isInApp) return;
 
     const scriptId = "google-identity-services";
     const onScriptLoaded = () => setGoogleReady(true);
@@ -164,7 +172,42 @@ function AuthModalContent() {
     }
   }, []);
 
+  // Safety guard so googleLoading overlay can never freeze UI if a popup is blocked or silently dismissed
+  useEffect(() => {
+    if (!googleLoading) return;
+    const timer = setTimeout(() => {
+      setGoogleLoading(false);
+    }, 20000);
+    return () => clearTimeout(timer);
+  }, [googleLoading]);
+
+  const handleCopyCurrentLink = async () => {
+    if (typeof window === "undefined") return;
+    const url = window.location.href;
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success(
+        language === "bn"
+          ? "লিংক কপি হয়েছে! এখন Chrome বা Safari ব্রাউজারে পেস্ট করে ওপেন করুন।"
+          : "Link copied! Paste and open it in Chrome or Safari."
+      );
+    } catch {
+      toast.info(url);
+    }
+  };
+
   const handleGoogleSignIn = () => {
+    if (inAppInfo.isInApp) {
+      setShowInAppGoogleGuide(true);
+      toast.info(
+        language === "bn"
+          ? `${inAppInfo.name} ইন-অ্যাপ ব্রাউজারে Google লগইন সাপোর্ট করে না। অনুগ্রহ করে ইমেইল দিয়ে লগইন করুন অথবা Chrome-এ ওপেন করুন।`
+          : `Google Sign-In is blocked inside ${inAppInfo.name}'s built-in browser. Use Email login below or open in Chrome/Safari.`,
+        { duration: 5000 }
+      );
+      return;
+    }
+
     if (!hasGoogleClientId) {
       setShowGoogleComingSoon(true);
       toast.info(
@@ -702,6 +745,36 @@ function AuthModalContent() {
             >
               <span>{language === "bn" ? "নতুন একাউন্ট" : "Register"}</span>
             </button>
+          </div>
+        )}
+
+        {/* MESSENGER / IN-APP BROWSER GUIDANCE BANNER */}
+        {!isForgot && inAppInfo.isInApp && (
+          <div className="mb-3.5 p-3 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-left space-y-2">
+            <p className="text-[11px] font-bold text-amber-600 dark:text-amber-300 leading-snug">
+              {language === "bn"
+                ? `📱 আপনি ${inAppInfo.name} ব্রাউজার থেকে ওপেন করেছেন। দ্রুত সাইন-ইনের জন্য নিচে ইমেইল ও পাসওয়ার্ড ব্যবহার করুন অথবা Chrome-এ খুলুন।`
+                : `📱 Opened inside ${inAppInfo.name}. Use Email & Password below for instant login, or open in your main browser for Google Sign-In.`}
+            </p>
+            <div className="flex items-center gap-2 flex-wrap">
+              {inAppInfo.isAndroid && (
+                <a
+                  href={buildAndroidChromeIntentUrl()}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500 text-slate-950 font-extrabold text-[10px] hover:bg-amber-400 transition-colors"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  <span>{language === "bn" ? "Chrome-এ খুলুন" : "Open in Chrome"}</span>
+                </a>
+              )}
+              <button
+                type="button"
+                onClick={handleCopyCurrentLink}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-800 text-slate-200 border border-slate-700 font-bold text-[10px] hover:bg-slate-700 cursor-pointer transition-colors"
+              >
+                <Copy className="w-3 h-3" />
+                <span>{language === "bn" ? "লিংক কপি করুন" : "Copy Link"}</span>
+              </button>
+            </div>
           </div>
         )}
 
@@ -1360,6 +1433,58 @@ function AuthModalContent() {
               </div>
             )}
           </form>
+        )}
+
+        {/* IN-APP BROWSER GOOGLE OAUTH WARNING POPUP */}
+        {showInAppGoogleGuide && (
+          <div className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/65 backdrop-blur-sm animate-in fade-in duration-200">
+            <div
+              className="w-full max-w-sm rounded-3xl bg-white dark:bg-slate-900 border border-amber-500/30 shadow-2xl p-6 text-center space-y-4 animate-in zoom-in-95 duration-200"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="w-12 h-12 rounded-2xl bg-amber-500/15 border border-amber-500/30 flex items-center justify-center mx-auto text-amber-500 text-xl">
+                🌐
+              </div>
+              <div className="space-y-1.5">
+                <h4 className="text-base font-black text-slate-900 dark:text-white">
+                  {language === "bn"
+                    ? `${inAppInfo.name}-এ Google লগইন সাপোর্ট করে না`
+                    : `Google Login Blocked in ${inAppInfo.name}`}
+                </h4>
+                <p className="text-xs text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {language === "bn"
+                    ? "গুগলের নিরাপত্তা নীতির কারণে Messenger/Facebook অ্যাপের ভেতরে Google সাইন-ইন সাদা স্ক্রিন দেখায়। আপনি চাইলে Chrome/Safari-তে লিংকটি খুলতে পারেন অথবা সরাসরি ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করতে পারেন।"
+                    : "Google blocks OAuth inside Messenger/Facebook browsers (which shows a white screen). Open in Chrome/Safari or use Email & Password below."}
+                </p>
+              </div>
+              <div className="flex flex-col gap-2">
+                {inAppInfo.isAndroid && (
+                  <a
+                    href={buildAndroidChromeIntentUrl()}
+                    className="w-full py-2.5 px-4 rounded-xl font-black text-xs text-slate-950 bg-amber-400 hover:bg-amber-500 flex items-center justify-center gap-1.5"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>{language === "bn" ? "Chrome ব্রাউজারে ওপেন করুন" : "Open in Google Chrome"}</span>
+                  </a>
+                )}
+                <button
+                  type="button"
+                  onClick={handleCopyCurrentLink}
+                  className="w-full py-2.5 px-4 rounded-xl font-bold text-xs text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>{language === "bn" ? "পেজ লিংক কপি করুন" : "Copy Page Link"}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowInAppGoogleGuide(false)}
+                  className="w-full py-2.5 px-4 rounded-xl font-black text-xs text-white bg-blue-600 hover:bg-blue-700 cursor-pointer"
+                >
+                  {language === "bn" ? "ইমেইল ও পাসওয়ার্ড দিয়ে লগইন করুন" : "Use Email & Password Instead"}
+                </button>
+              </div>
+            </div>
+          </div>
         )}
 
         {/* GOOGLE INTEGRATION COMING SOON MODAL POPUP */}

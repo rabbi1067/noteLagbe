@@ -214,7 +214,9 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const setLanguage = (lang: Language) => {
     setLanguageState(lang);
     if (typeof window !== "undefined") {
-      localStorage.setItem("notelagbe_language", lang);
+      try {
+        localStorage.setItem("notelagbe_language", lang);
+      } catch {}
     }
   };
 

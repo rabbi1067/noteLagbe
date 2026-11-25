@@ -153,7 +153,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(profile);
       userRef.current = profile;
       if (typeof window !== "undefined") {
-        localStorage.setItem("notelagbe_user", JSON.stringify(profile));
+        try {
+          localStorage.setItem("notelagbe_user", JSON.stringify(profile));
+        } catch {}
       }
     } catch (err: any) {
       if (err?.code === "ACCOUNT_BLOCKED" || err?.blocked) {
@@ -421,7 +423,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(nextProfile);
       userRef.current = nextProfile;
       if (typeof window !== "undefined") {
-        localStorage.setItem("notelagbe_user", JSON.stringify(nextProfile));
+        try {
+          localStorage.setItem("notelagbe_user", JSON.stringify(nextProfile));
+        } catch {}
       }
       if (!res.profile) {
         // Hydrate full subscription details asynchronously if backend omitted embedded profile
@@ -430,6 +434,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     },
     [refreshProfile]
   );
+
+  const shouldStayOnCurrentRoute = useCallback((role?: UserProfile["role"]) => {
+    if (typeof window === "undefined") return false;
+    const p = window.location.pathname || "/";
+    const isStaff = role === "ROLE_ADMIN" || role === "ROLE_SUPER_ADMIN" || role === "ROLE_MANAGER";
+    if (isStaff && (p === "/" || p === "")) return false;
+    return (
+      p.startsWith("/contribute") ||
+      p.startsWith("/courses") ||
+      p.startsWith("/teachers") ||
+      p.startsWith("/pricing") ||
+      p.startsWith("/tools") ||
+      p.startsWith("/curriculum")
+    );
+  }, []);
 
   const login = useCallback(async (email: string, pass: string) => {
     try {
@@ -442,10 +461,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const isBn = getActiveLanguage() === "bn";
       toast.success(isBn ? `স্বাগতম, ${res.name}!` : `Welcome back, ${res.name}!`);
 
-      // Blazing Fast Instant SPA Redirection (Zero Full-Page Reloads)
-      const isStaff = res.role === "ROLE_ADMIN" || res.role === "ROLE_SUPER_ADMIN" || res.role === "ROLE_MANAGER";
-      const targetPath = isStaff ? "/admin" : "/dashboard";
-      router.replace(targetPath);
+      if (!shouldStayOnCurrentRoute(res.role)) {
+        // Blazing Fast Instant SPA Redirection (Zero Full-Page Reloads)
+        const isStaff = res.role === "ROLE_ADMIN" || res.role === "ROLE_SUPER_ADMIN" || res.role === "ROLE_MANAGER";
+        const targetPath = isStaff ? "/admin" : "/dashboard";
+        router.replace(targetPath);
+      }
     } catch (err: any) {
       if (err?.code === "ACCOUNT_BLOCKED" || err?.blocked) {
         setBlockedNotice({
@@ -456,7 +477,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       throw err;
     }
-  }, [applySessionFromAuthResponse, router]);
+  }, [applySessionFromAuthResponse, router, shouldStayOnCurrentRoute]);
 
   const loginWithGoogle = useCallback(async (idToken: string, email?: string, name?: string) => {
     try {
@@ -469,10 +490,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const isBn = getActiveLanguage() === "bn";
       toast.success(isBn ? `গুগল দিয়ে সফলভাবে সাইন ইন হয়েছে, ${res.name}!` : `Signed in with Google, welcome ${res.name}!`);
 
-      // Blazing Fast Instant SPA Redirection (Zero Full-Page Reloads)
-      const isStaff = res.role === "ROLE_ADMIN" || res.role === "ROLE_SUPER_ADMIN" || res.role === "ROLE_MANAGER";
-      const targetPath = isStaff ? "/admin" : "/dashboard";
-      router.replace(targetPath);
+      if (!shouldStayOnCurrentRoute(res.role)) {
+        // Blazing Fast Instant SPA Redirection (Zero Full-Page Reloads)
+        const isStaff = res.role === "ROLE_ADMIN" || res.role === "ROLE_SUPER_ADMIN" || res.role === "ROLE_MANAGER";
+        const targetPath = isStaff ? "/admin" : "/dashboard";
+        router.replace(targetPath);
+      }
     } catch (err: any) {
       if (err?.code === "ACCOUNT_BLOCKED" || err?.blocked) {
         setBlockedNotice({
@@ -483,7 +506,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       throw err;
     }
-  }, [applySessionFromAuthResponse, router]);
+  }, [applySessionFromAuthResponse, router, shouldStayOnCurrentRoute]);
 
   const register = useCallback(async (name: string, email: string, pass: string, studentId?: string, phone?: string) => {
     const res = await api.auth.register({ name, email, password: pass, studentId, phone });
@@ -493,9 +516,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setShowAuthModal(false);
     const isBn = getActiveLanguage() === "bn";
     toast.success(isBn ? "স্টুডেন্ট অ্যাকাউন্ট সফলভাবে তৈরি হয়েছে! NoteLagbe-তে স্বাগতম।" : "Student account created successfully! Welcome to NoteLagbe.");
-    const targetPath = "/dashboard";
-    router.replace(targetPath);
-  }, [applySessionFromAuthResponse, router]);
+    if (!shouldStayOnCurrentRoute(res.role)) {
+      const targetPath = "/dashboard";
+      router.replace(targetPath);
+    }
+  }, [applySessionFromAuthResponse, router, shouldStayOnCurrentRoute]);
 
   const logout = useCallback((showToast: boolean = true) => {
     api.auth.logout().catch(() => {});

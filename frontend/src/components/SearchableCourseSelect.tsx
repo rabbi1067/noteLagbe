@@ -12,7 +12,8 @@ export interface CourseOption {
 }
 
 export function sortCoursesNaturally<T extends { code: string; title?: string }>(courses: T[]): T[] {
-  return [...courses].sort((a, b) => {
+  if (!Array.isArray(courses)) return [];
+  return [...courses].filter(Boolean).sort((a, b) => {
     const codeA = (a.code || "").toUpperCase().trim();
     const codeB = (b.code || "").toUpperCase().trim();
 

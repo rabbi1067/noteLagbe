@@ -14,11 +14,13 @@ import {
   Layers,
   Image as ImageIcon,
   AlertCircle,
+  AlertTriangle,
   RotateCw,
   RotateCcw,
   Eye,
   Zap,
   Camera,
+  Lock,
 } from "lucide-react";
 import {
   mergeFilesToSinglePdf,
@@ -83,6 +85,8 @@ interface MultiPageUploaderProps {
   language?: "en" | "bn";
   accentColor?: "blue" | "emerald";
   maxFileSizeMb?: number;
+  requireAuth?: boolean;
+  onAuthRequired?: () => void;
 }
 
 export default function MultiPageUploader({
@@ -97,6 +101,8 @@ export default function MultiPageUploader({
   language = "en",
   accentColor = "blue",
   maxFileSizeMb = 100,
+  requireAuth = false,
+  onAuthRequired,
 }: MultiPageUploaderProps) {
   const [pageFiles, setPageFiles] = useState<File[]>([]);
   const [pageRotations, setPageRotations] = useState<RotationDegrees[]>([]);
@@ -418,9 +424,14 @@ export default function MultiPageUploader({
     [uploadFn, onUploadSuccess, titleHint, language, maxFileSizeMb]
   );
 
-  // Inspect raw orientations + compute auto-alignment + trigger merge/upload
+  // Inspect raw orientations + compute auto-alignment in a single sequential pass (memory-safe)
   const resolveOrientationsAndUpload = useCallback(
     async (nextFiles: File[], preserveRotations?: Record<number, number>) => {
+      if (requireAuth) {
+        onAuthRequired?.();
+        return;
+      }
+
       setPendingRotationSync(null);
 
       // Check for standalone documents mixed with multiple files
@@ -436,20 +447,9 @@ export default function MultiPageUploader({
         return;
       }
 
-      const rawFlags = await Promise.all(
-        nextFiles.map(async (f) => {
-          if (!isImageFileObject(f)) return false;
-          try {
-            const info = await inspectImageFile(f);
-            return info.isLandscape;
-          } catch {
-            return false;
-          }
-        })
-      );
-
       const analysis = await computeAutoPortraitRotations(nextFiles, preserveRotations);
       const nextRotations = nextFiles.map((_, idx) => analysis.rotations[idx] ?? 0);
+      const rawFlags = nextFiles.map((_, idx) => analysis.landscapeIndices.includes(idx));
 
       setPageFiles(nextFiles);
       setPageRotations(nextRotations);
@@ -466,7 +466,7 @@ export default function MultiPageUploader({
 
       processAndUploadFiles(nextFiles, nextRotations);
     },
-    [language, processAndUploadFiles]
+    [language, processAndUploadFiles, requireAuth, onAuthRequired]
   );
 
   // Helper: Normalize camera files from device camera capture with clean timestamped names
@@ -736,6 +736,10 @@ export default function MultiPageUploader({
             }
           }}
           onClick={() => {
+            if (requireAuth) {
+              onAuthRequired?.();
+              return;
+            }
             if (!isProcessing) fileInputRef.current?.click();
           }}
           className={`relative p-6 sm:p-7 rounded-2xl border-2 border-dashed transition-all cursor-pointer flex flex-col items-center justify-center text-center group ${
@@ -794,39 +798,57 @@ export default function MultiPageUploader({
           </div>
 
           <div className="mt-3.5 flex flex-wrap items-center justify-center gap-2">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!isProcessing) fileInputRef.current?.click();
-              }}
-              className={`px-4 py-2 rounded-xl font-bold text-xs shadow-xs transition-all flex items-center gap-1.5 cursor-pointer ${buttonPrimaryClass}`}
-            >
-              <Upload className="w-3.5 h-3.5" />
-              <span>
-                {language === "bn" ? "ফাইল / পেজ বেছে নিন" : "Browse & Select Pages"}
-              </span>
-            </button>
+            {requireAuth ? (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onAuthRequired?.();
+                }}
+                className="px-4 py-2.5 rounded-xl font-black text-xs shadow-md shadow-amber-500/20 bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-600 hover:to-amber-700 text-slate-950 transition-all flex items-center gap-1.5 cursor-pointer active:scale-95"
+              >
+                <Lock className="w-3.5 h-3.5" />
+                <span>
+                  {language === "bn" ? "ফাইল আপলোড করতে সাইন ইন করুন" : "Sign In to Upload Files"}
+                </span>
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!isProcessing) fileInputRef.current?.click();
+                  }}
+                  className={`px-4 py-2 rounded-xl font-bold text-xs shadow-xs transition-all flex items-center gap-1.5 cursor-pointer ${buttonPrimaryClass}`}
+                >
+                  <Upload className="w-3.5 h-3.5" />
+                  <span>
+                    {language === "bn" ? "ফাইল / পেজ বেছে নিন" : "Browse & Select Pages"}
+                  </span>
+                </button>
 
-            {/* Mobile & Tablet Only: Direct Camera Capture Button */}
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                if (!isProcessing) cameraInputRef.current?.click();
-              }}
-              className={`lg:hidden px-4 py-2 rounded-xl font-bold text-xs text-white shadow-md transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 ${
-                isEmerald
-                  ? "bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 shadow-emerald-500/20 border border-emerald-400/30"
-                  : "bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 shadow-blue-500/20 border border-blue-400/30"
-              }`}
-              title={language === "bn" ? "মোবাইল ক্যামেরা দিয়ে সরাসরি ছবি তুলুন" : "Take photo directly using camera"}
-            >
-              <Camera className="w-3.5 h-3.5" />
-              <span>
-                {language === "bn" ? "ক্যামেরা দিয়ে তুলুন" : "Scan via Camera"}
-              </span>
-            </button>
+                {/* Mobile & Tablet Only: Direct Camera Capture Button */}
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!isProcessing) cameraInputRef.current?.click();
+                  }}
+                  className={`lg:hidden px-4 py-2 rounded-xl font-bold text-xs text-white shadow-md transition-all flex items-center gap-1.5 cursor-pointer active:scale-95 ${
+                    isEmerald
+                      ? "bg-gradient-to-r from-emerald-600 via-teal-600 to-cyan-600 hover:from-emerald-500 hover:to-cyan-500 shadow-emerald-500/20 border border-emerald-400/30"
+                      : "bg-gradient-to-r from-blue-600 via-indigo-600 to-cyan-600 hover:from-blue-500 hover:to-cyan-500 shadow-blue-500/20 border border-blue-400/30"
+                  }`}
+                  title={language === "bn" ? "মোবাইল ক্যামেরা দিয়ে সরাসরি ছবি তুলুন" : "Take photo directly using camera"}
+                >
+                  <Camera className="w-3.5 h-3.5" />
+                  <span>
+                    {language === "bn" ? "ক্যামেরা দিয়ে তুলুন" : "Scan via Camera"}
+                  </span>
+                </button>
+              </>
+            )}
           </div>
         </div>
       )}
