@@ -2843,12 +2843,12 @@ export default function ContributePage() {
                 <button
                   type="submit"
                   disabled={loading || linkStatus === "restricted" || contribDupCheck.isDuplicate}
-                  className={`w-full sm:flex-1 py-3.5 rounded-2xl text-xs sm:text-sm font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
-                    isStep2Complete && !contribDupCheck.isDuplicate && linkStatus !== "restricted"
-                      ? rewardOption === "wallet_10_credits"
-                        ? "text-slate-950 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-700 shadow-xl shadow-amber-500/25 hover:scale-[1.01] active:scale-[0.99]"
-                        : "text-white bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-800 shadow-xl shadow-emerald-500/25 hover:scale-[1.01] active:scale-[0.99]"
-                      : "text-slate-100 bg-slate-800 hover:bg-slate-700/90 border border-slate-700/80 shadow-md"
+                  className={`w-full sm:flex-1 px-4 py-3.5 rounded-2xl text-xs sm:text-sm font-black transition-all flex items-center justify-center gap-2 cursor-pointer ${
+                    contribDupCheck.isDuplicate || linkStatus === "restricted"
+                      ? "text-slate-300 bg-slate-800/90 border border-slate-700/80 opacity-60 cursor-not-allowed"
+                      : rewardOption === "wallet_10_credits"
+                      ? "text-slate-950 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-700 shadow-xl shadow-amber-500/25 hover:scale-[1.01] active:scale-[0.99]"
+                      : "text-white bg-gradient-to-r from-emerald-600 via-teal-600 to-emerald-700 hover:from-emerald-700 hover:to-teal-800 shadow-xl shadow-emerald-500/25 hover:scale-[1.01] active:scale-[0.99]"
                   }`}
                 >
                   {loading ? (
@@ -2878,7 +2878,7 @@ export default function ContributePage() {
                     </>
                   ) : (
                     <>
-                      <Gift className="w-4 h-4 text-emerald-400" />
+                      <Gift className="w-4 h-4" />
                       <span>
                         {language === "bn"
                           ? "অবদান জমা দিন (২টি কোর্স ও শিক্ষক নির্বাচন সম্পন্ন করুন)"
