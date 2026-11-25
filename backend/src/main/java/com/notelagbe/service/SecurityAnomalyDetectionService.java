@@ -130,8 +130,8 @@ public class SecurityAnomalyDetectionService {
         int throttled = wasThrottled ? window.throttledHits.incrementAndGet() : window.throttledHits.get();
 
         boolean isPolling = isLightweightPollingPath(request);
-        // Only active/non-polling requests (or throttled requests) increment activeHits
-        int activeHits = (isPolling && !wasThrottled) ? window.activeHits.get() : window.activeHits.incrementAndGet();
+        // Polling requests never increment activeHits
+        int activeHits = isPolling ? window.activeHits.get() : window.activeHits.incrementAndGet();
 
         String uri = request.getRequestURI();
         window.lastPath = uri != null ? uri : "/";
@@ -154,10 +154,10 @@ public class SecurityAnomalyDetectionService {
         if (isBot && hits >= BOT_SCRIPT_THRESHOLD) {
             triggeredRule = "SUSPICIOUS_BOT_AUTOMATION";
             incidentType = "Automated Bot / Scraping Tool Detected (" + window.deviceInfo + ")";
-        } else if (throttled >= THROTTLE_ABUSE_THRESHOLD) {
+        } else if (!isPolling && throttled >= THROTTLE_ABUSE_THRESHOLD) {
             triggeredRule = "PERSISTENT_RATE_LIMIT_ABUSE";
             incidentType = "Persistent Rate-Limit 429 Violation (" + throttled + " blocked in 60s)";
-        } else if (activeHits >= TRAFFIC_SPIKE_THRESHOLD && (throttled >= 5 || activeHits >= 400)) {
+        } else if (!isPolling && activeHits >= TRAFFIC_SPIKE_THRESHOLD && (throttled >= 5 || activeHits >= 400)) {
             triggeredRule = "HIGH_FREQUENCY_TRAFFIC_SPIKE";
             incidentType = "Excessive Traffic Spike (" + activeHits + " hits / 60s)";
         }

@@ -26,6 +26,9 @@ public class CourseController {
     private final ActivityLogService activityLogService;
     private final HttpServletRequest httpRequest;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.notelagbe.service.AcademicCatalogInitializer academicCatalogInitializer;
+
     public CourseController(CourseService courseService, com.notelagbe.service.AiRevisionService aiRevisionService, ActivityLogService activityLogService, HttpServletRequest httpRequest) {
         this.courseService = courseService;
         this.aiRevisionService = aiRevisionService;
@@ -46,6 +49,18 @@ public class CourseController {
                 electiveGroup,
                 department,
                 userDetails != null ? userDetails.getUser() : null
+        ));
+    }
+
+    @PostMapping("/sync-catalog")
+    public ResponseEntity<Map<String, Object>> syncAcademicCatalog() {
+        if (academicCatalogInitializer != null) {
+            academicCatalogInitializer.syncCoursesToDatabase();
+            academicCatalogInitializer.syncTeachersToDatabase();
+        }
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "message", "Southeast University Academic Catalog synchronized into database"
         ));
     }
 

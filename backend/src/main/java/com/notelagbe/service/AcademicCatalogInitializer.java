@@ -173,7 +173,7 @@ public class AcademicCatalogInitializer implements CommandLineRunner {
         }
     }
 
-    private void syncCoursesToDatabase() {
+    public void syncCoursesToDatabase() {
         try {
             ClassPathResource res = new ClassPathResource("data/courses_curriculum.json");
             if (res.exists()) {
@@ -209,6 +209,13 @@ public class AcademicCatalogInitializer implements CommandLineRunner {
                     } else {
                         log.info("All {} curriculum courses are up-to-date in database.", courseRepository.count());
                     }
+
+                    if (cacheManager != null) {
+                        for (String cacheName : cacheManager.getCacheNames()) {
+                            var c = cacheManager.getCache(cacheName);
+                            if (c != null) c.clear();
+                        }
+                    }
                 }
             }
         } catch (Exception e) {
@@ -216,7 +223,7 @@ public class AcademicCatalogInitializer implements CommandLineRunner {
         }
     }
 
-    private void syncTeachersToDatabase() {
+    public void syncTeachersToDatabase() {
         loadTeachersFromJson("data/full_time_faculty.json", FacultyCategory.FULL_TIME_FACULTY);
         loadTeachersFromJson("data/adjunct_faculty.json", FacultyCategory.ADJUNCT_FACULTY);
         loadTeachersFromJson("data/officers_staff.json", FacultyCategory.OFFICERS_AND_STAFF);

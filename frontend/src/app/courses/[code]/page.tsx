@@ -82,7 +82,7 @@ export default function CourseDetailPage() {
     const fromCatalog = (coursesCatalogData as any[]).find((c) => c.code?.toUpperCase() === cleanCode);
     if (typeof window !== "undefined") {
       try {
-        const cached = localStorage.getItem("notelagbe_cached_courses_v7");
+        const cached = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
         if (cached) {
           const list = JSON.parse(cached);
           const found = list.find((c: any) => c.code?.toUpperCase() === cleanCode);
@@ -260,7 +260,7 @@ export default function CourseDetailPage() {
     let allList: any[] = coursesCatalogData as any[];
     if (typeof window !== "undefined") {
       try {
-        const cached = localStorage.getItem("notelagbe_cached_courses_v7");
+        const cached = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
         if (cached) allList = JSON.parse(cached);
       } catch {}
     }

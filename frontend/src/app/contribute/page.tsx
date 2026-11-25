@@ -39,6 +39,8 @@ import {
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
 import SearchableCourseSelect, { sortCoursesNaturally } from "@/components/SearchableCourseSelect";
+import coursesCatalogData from "@/data/courses_catalog.json";
+import { mergeCoursesWithCatalog } from "@/lib/courseCatalogHelper";
 import SearchableTeacherSelect from "@/components/SearchableTeacherSelect";
 import SearchableSemesterSelect from "@/components/SearchableSemesterSelect";
 import SearchableResourceTypeSelect from "@/components/SearchableResourceTypeSelect";
@@ -190,7 +192,7 @@ export default function ContributePage() {
   const { language } = useLanguage();
 
   const [selectedDepartment, setSelectedDepartment] = useState("CSE");
-  const [courses, setCourses] = useState<any[]>([]);
+  const [courses, setCourses] = useState<any[]>(() => sortCoursesNaturally(coursesCatalogData as any[]));
   const [myContributions, setMyContributions] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [formStep, setFormStep] = useState<1 | 2>(1);
@@ -598,11 +600,11 @@ export default function ContributePage() {
     api.courses
       .getAll()
       .then((res) => {
-        const sorted = sortCoursesNaturally(Array.isArray(res) ? res : []);
+        const sorted = mergeCoursesWithCatalog(Array.isArray(res) ? res : []);
         setCourses(sorted);
       })
       .catch(() => {
-        setCourses([]);
+        setCourses(sortCoursesNaturally(coursesCatalogData as any[]));
       });
 
     if (isAuthenticated) {

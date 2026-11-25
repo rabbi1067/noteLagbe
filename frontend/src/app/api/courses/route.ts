@@ -1,43 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import catalogCourses from "@/data/courses_catalog.json";
 import { resolveBackendBaseUrl } from "@/lib/backendUrl";
+import { mergeCoursesWithCatalog, filterCourseList } from "@/lib/courseCatalogHelper";
 
 export const dynamic = "force-dynamic";
 
 let cachedCoursesResponse: { data: any[]; timestamp: number } | null = null;
 const CACHE_TTL_MS = 15 * 1000; // 15 seconds server memory cache (zero-lag freshness)
 
-// Pre-create catalog lookup map for instant 0ms faculty enrichment
-const catalogMap = new Map((catalogCourses as any[]).map((c) => [c.code?.toUpperCase(), c]));
-
-function enrichWithCatalog(courses: any[]): any[] {
-  if (!Array.isArray(courses)) return [];
-  return courses.map((c) => {
-    const cat = catalogMap.get(c.code?.toUpperCase());
-    if ((!c.teachers || c.teachers.length === 0) && cat?.teachers && cat.teachers.length > 0) {
-      return {
-        ...c,
-        teachers: cat.teachers,
-        hasNotes: c.hasNotes || cat.hasNotes,
-        hasQuestions: c.hasQuestions || cat.hasQuestions,
-        statusBadge: c.statusBadge && c.statusBadge !== "NONE" ? c.statusBadge : cat.statusBadge,
-        notesCount: typeof c.notesCount === "number" && c.notesCount > 0 ? c.notesCount : cat.notesCount,
-        questionsCount: typeof c.questionsCount === "number" && c.questionsCount > 0 ? c.questionsCount : cat.questionsCount,
-      };
-    }
-    return c;
-  });
-}
-
 export async function GET(request: NextRequest) {
   const { searchParams } = new URL(request.url);
-  const query = searchParams.get("query")?.toLowerCase().trim() || "";
+  const query = searchParams.get("query")?.trim() || "";
   const semesterStr = searchParams.get("semester");
-  const electiveGroup = searchParams.get("electiveGroup")?.trim().toUpperCase();
-  const department = searchParams.get("department")?.trim().toUpperCase();
+  const electiveGroup = searchParams.get("electiveGroup")?.trim();
+  const department = searchParams.get("department")?.trim();
 
   const semester = semesterStr ? parseInt(semesterStr, 10) : null;
-  const isDefaultQuery = !query && !semester && !electiveGroup && (!department || department === "ALL");
+  const isDefaultQuery = !query && semester === null && !electiveGroup && (!department || department === "ALL");
 
   // 1. Ultra-fast Server-Memory Hit (<1ms)
   if (isDefaultQuery && cachedCoursesResponse && (Date.now() - cachedCoursesResponse.timestamp < CACHE_TTL_MS)) {
@@ -49,7 +27,7 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  // 2. Try to fetch fresh live data from Spring Boot backend with 6s resilient timeout
+  // 2. Fetch live data from Spring Boot backend with 6s timeout, merging with complete 193-course catalog
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), 6000);
   try {
@@ -67,21 +45,28 @@ export async function GET(request: NextRequest) {
 
     if (res.ok) {
       const rawData = await res.json();
-      if (Array.isArray(rawData) && rawData.length > 0) {
-        const enriched = enrichWithCatalog(rawData);
+      if (Array.isArray(rawData)) {
+        const mergedAll = mergeCoursesWithCatalog(rawData);
         if (isDefaultQuery) {
-          cachedCoursesResponse = { data: enriched, timestamp: Date.now() };
+          cachedCoursesResponse = { data: mergedAll, timestamp: Date.now() };
+          return NextResponse.json(mergedAll, {
+            headers: {
+              "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
+              "X-Data-Source": "backend-live-merged",
+            },
+          });
         }
-        return NextResponse.json(enriched, {
+        const filtered = filterCourseList(mergedAll, { query, semester, electiveGroup, department });
+        return NextResponse.json(filtered, {
           headers: {
             "Cache-Control": "public, s-maxage=30, stale-while-revalidate=60",
-            "X-Data-Source": "backend-live",
+            "X-Data-Source": "backend-live-filtered",
           },
         });
       }
     }
   } catch {
-    // Backend cold or offline -> trigger background warm-up ping (fire-and-forget)
+    // Backend cold or offline -> trigger background warm-up ping
     try {
       const backendUrl = resolveBackendBaseUrl();
       fetch(`${backendUrl}/api/courses`, { cache: "no-store" }).catch(() => {});
@@ -90,43 +75,16 @@ export async function GET(request: NextRequest) {
     clearTimeout(timeoutId);
   }
 
-  // 3. Instant Zero-Latency Fallback using pre-bundled authentic 85 CSE curriculum courses
-  const filtered = (catalogCourses as any[]).filter((c) => {
-    if (department && department !== "ALL") {
-      const cDept = (c.department || "CSE").trim().toUpperCase();
-      if (cDept !== department) return false;
-    }
+  // 3. Resilient Fallback using pre-bundled authentic 193 courses (Batch 60-71 & Batch 72+ OBE)
+  const fullCatalog = mergeCoursesWithCatalog([]);
+  const result = isDefaultQuery
+    ? fullCatalog
+    : filterCourseList(fullCatalog, { query, semester, electiveGroup, department });
 
-    if (semester !== null && !isNaN(semester)) {
-      if (c.semester !== semester) return false;
-    }
-
-    if (electiveGroup) {
-      if ((c.electiveGroup || "").trim().toUpperCase() !== electiveGroup) return false;
-    }
-
-    if (query) {
-      const code = (c.code || "").toLowerCase();
-      const title = (c.title || "").toLowerCase();
-      const codeClean = code.replace(/\s+/g, "");
-      const qNoSpace = query.replace(/\s+/g, "");
-
-      const matchCode = code.includes(query) || codeClean.includes(qNoSpace);
-      const matchTitle = title.includes(query);
-      const matchTeacher = c.teachers?.some((t: any) =>
-        (t.name || "").toLowerCase().includes(query) || (t.initial || "").toLowerCase().includes(query)
-      );
-
-      if (!matchCode && !matchTitle && !matchTeacher) return false;
-    }
-
-    return true;
-  });
-
-  return NextResponse.json(filtered, {
+  return NextResponse.json(result, {
     headers: {
       "Cache-Control": "no-store",
-      "X-Data-Source": "catalog-bundled",
+      "X-Data-Source": "catalog-bundled-fallback",
     },
   });
 }

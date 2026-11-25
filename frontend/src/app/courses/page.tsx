@@ -11,14 +11,16 @@ import { Search, BookOpen, ArrowRight, Filter, Layers, Sparkles, ChevronRight, C
 import { CourseGridSkeleton } from "@/components/skeletons/CardSkeletons";
 import { useSeuDepartments } from "@/lib/seuDepartments";
 import coursesCatalogData from "@/data/courses_catalog.json";
+import { sortCoursesNaturally } from "@/components/SearchableCourseSelect";
+import { mergeCoursesWithCatalog } from "@/lib/courseCatalogHelper";
 
 export default function CoursesPage() {
   const { user } = useAuth();
   const { language, t } = useLanguage();
   const { departments: officialSeuDepts } = useSeuDepartments();
   // Instant 0ms load: Pre-populated with verified Southeast University course catalog
-  const [courses, setCourses] = useState<any[]>(() => (coursesCatalogData as any[]) || []);
-  const [allCourses, setAllCourses] = useState<any[]>(() => (coursesCatalogData as any[]) || []);
+  const [courses, setCourses] = useState<any[]>(() => sortCoursesNaturally(coursesCatalogData as any[]));
+  const [allCourses, setAllCourses] = useState<any[]>(() => sortCoursesNaturally(coursesCatalogData as any[]));
   const [selectedSemester, setSelectedSemester] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
@@ -29,27 +31,6 @@ export default function CoursesPage() {
   const [loading, setLoading] = useState<boolean>(false);
   const [syncTick, setSyncTick] = useState(0);
 
-  const catalogMap = useMemo(() => new Map((coursesCatalogData as any[]).map((c) => [c.code?.toUpperCase(), c])), []);
-
-  const enrichWithCatalog = useCallback((list: any[]) => {
-    if (!Array.isArray(list)) return [];
-    return list.map((c) => {
-      const cat = catalogMap.get(c.code?.toUpperCase());
-      if ((!c.teachers || c.teachers.length === 0) && cat?.teachers && cat.teachers.length > 0) {
-        return {
-          ...c,
-          teachers: cat.teachers,
-          hasNotes: c.hasNotes || cat.hasNotes,
-          hasQuestions: c.hasQuestions || cat.hasQuestions,
-          statusBadge: c.statusBadge && c.statusBadge !== "NONE" ? c.statusBadge : cat.statusBadge,
-          notesCount: typeof c.notesCount === "number" && c.notesCount > 0 ? c.notesCount : cat.notesCount,
-          questionsCount: typeof c.questionsCount === "number" && c.questionsCount > 0 ? c.questionsCount : cat.questionsCount,
-        };
-      }
-      return c;
-    });
-  }, [catalogMap]);
-
   // Background silent revalidation: refreshes counts without wiping UI or blocking user
   const fetchCourses = useCallback(async (isSilent = true) => {
     if (!isSilent && courses.length === 0) setLoading(true);
@@ -57,11 +38,11 @@ export default function CoursesPage() {
       const data = await api.courses.getAll();
       const validCourses = Array.isArray(data) && data.length > 0 ? data : null;
       if (validCourses) {
-        const enriched = enrichWithCatalog(validCourses);
+        const enriched = mergeCoursesWithCatalog(validCourses);
         setCourses(enriched);
         setAllCourses(enriched);
         try {
-          localStorage.setItem("notelagbe_cached_courses_v7", JSON.stringify(enriched));
+          localStorage.setItem("notelagbe_cached_courses_v8", JSON.stringify(enriched));
         } catch {}
       }
     } catch {
@@ -69,16 +50,16 @@ export default function CoursesPage() {
     } finally {
       setLoading(false);
     }
-  }, [courses.length, enrichWithCatalog]);
+  }, [courses.length]);
 
   // Load from local storage cache if available and revalidate silently
   useEffect(() => {
     try {
-      const cached = localStorage.getItem("notelagbe_cached_courses_v7");
+      const cached = localStorage.getItem("notelagbe_cached_courses_v8");
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const enriched = enrichWithCatalog(parsed);
+          const enriched = mergeCoursesWithCatalog(parsed);
           setCourses(enriched);
           setAllCourses(enriched);
         }
@@ -86,7 +67,7 @@ export default function CoursesPage() {
     } catch {}
 
     fetchCourses(true);
-  }, [fetchCourses, enrichWithCatalog]);
+  }, [fetchCourses]);
 
   // Enterprise Live Sync: Instantly updates when admin adds/edits/deletes courses
   useDataSync(() => {

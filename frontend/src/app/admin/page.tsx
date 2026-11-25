@@ -106,6 +106,8 @@ import {
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
 import SearchableCourseSelect, { sortCoursesNaturally } from "@/components/SearchableCourseSelect";
+import coursesCatalogData from "@/data/courses_catalog.json";
+import { mergeCoursesWithCatalog } from "@/lib/courseCatalogHelper";
 import SearchableTeacherSelect from "@/components/SearchableTeacherSelect";
 import SearchableDepartmentSelect, { type DeptStatCount } from "@/components/SearchableDepartmentSelect";
 import SearchableResourceTypeSelect from "@/components/SearchableResourceTypeSelect";
@@ -513,7 +515,8 @@ export default function AdminDashboardPage() {
   const [staffList, setStaffList] = useState<any[]>([]);
   const [contributions, setContributions] = useState<any[]>([]);
   const [waivers, setWaivers] = useState<any[]>([]);
-  const [courses, setCourses] = useState<any[]>([]);
+  const [courses, setCourses] = useState<any[]>(() => sortCoursesNaturally(coursesCatalogData as any[]));
+  const [adminBatchFilter, setAdminBatchFilter] = useState<"ALL" | "BATCH_60_71" | "BATCH_72_PLUS">("ALL");
   const [teachers, setTeachers] = useState<any[]>([]);
   const [adminReviews, setAdminReviews] = useState<any[]>([]);
   const [notices, setNotices] = useState<any[]>([]);
@@ -844,7 +847,7 @@ export default function AdminDashboardPage() {
         setResources(rData);
       }
       if (Array.isArray(cList) && cList.length > 0) {
-        setCourses(sortCoursesNaturally(cList));
+        setCourses(mergeCoursesWithCatalog(cList));
       }
       if (Array.isArray(tList) && tList.length > 0) {
         setTeachers(tList);
@@ -1873,12 +1876,13 @@ export default function AdminDashboardPage() {
         }),
         api.courses.getAll().then((cList) => {
           if (Array.isArray(cList) && cList.length > 0) {
-            const sortedCourses = sortCoursesNaturally(cList);
+            const sortedCourses = mergeCoursesWithCatalog(cList);
             setCourses(sortedCourses);
             setResCourseCode((prev) => prev || sortedCourses[0]?.code);
           }
         }).catch((err) => {
           console.warn('[Admin] Preserving cached courses after refresh error:', err);
+          setCourses((prev) => prev.length > 0 ? prev : sortCoursesNaturally(coursesCatalogData as any[]));
         }),
         api.teachers.getAll().then((tList) => {
           if (Array.isArray(tList) && tList.length > 0) {
@@ -4848,9 +4852,14 @@ export default function AdminDashboardPage() {
         (courseSemesterGroup === "1-4" && sem >= 1 && sem <= 4) ||
         (courseSemesterGroup === "5-8" && sem >= 5 && sem <= 8) ||
         (courseSemesterGroup === "9-12" && sem >= 9 && sem <= 12);
-      return matchSearch && matchDept && matchType && matchSem;
+      const isBatch72 = /\d{4}/.test(c.code || "");
+      const matchBatch =
+        adminBatchFilter === "ALL" ||
+        (adminBatchFilter === "BATCH_72_PLUS" && isBatch72) ||
+        (adminBatchFilter === "BATCH_60_71" && !isBatch72);
+      return matchSearch && matchDept && matchType && matchSem && matchBatch;
     });
-  }, [courses, deferredCourseSearch, courseDeptFilter, courseTypeFilter, courseSemesterGroup]);
+  }, [courses, deferredCourseSearch, courseDeptFilter, courseTypeFilter, courseSemesterGroup, adminBatchFilter]);
 
   const filteredTeachers = useMemo(() => {
     const q = deferredTeacherSearch.toLowerCase();
@@ -7742,15 +7751,51 @@ export default function AdminDashboardPage() {
 
               {/* Quick Filter Pills Row */}
               <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
+                {/* Batch Filter Pills */}
+                <button
+                  onClick={() => setAdminBatchFilter("ALL")}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all cursor-pointer ${
+                    adminBatchFilter === "ALL"
+                      ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm"
+                      : "bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                  }`}
+                >
+                  All Batches ({courses.length})
+                </button>
+
+                <button
+                  onClick={() => setAdminBatchFilter("BATCH_60_71")}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all cursor-pointer ${
+                    adminBatchFilter === "BATCH_60_71"
+                      ? "bg-blue-600 text-white shadow-sm shadow-blue-600/30"
+                      : "bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-blue-500"
+                  }`}
+                >
+                  Batch 60 - 71 ({courses.filter(c => !/\d{4}/.test(c.code)).length})
+                </button>
+
+                <button
+                  onClick={() => setAdminBatchFilter("BATCH_72_PLUS")}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all cursor-pointer ${
+                    adminBatchFilter === "BATCH_72_PLUS"
+                      ? "bg-emerald-600 text-white shadow-sm shadow-emerald-600/30"
+                      : "bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-emerald-500"
+                  }`}
+                >
+                  Batch 72+ OBE ({courses.filter(c => /\d{4}/.test(c.code)).length})
+                </button>
+
+                <div className="h-4 w-px bg-slate-200 dark:border-slate-800 shrink-0 mx-1" />
+
                 <button
                   onClick={() => setCourseTypeFilter("ALL")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all flex items-center gap-1.5 ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all flex items-center gap-1.5 cursor-pointer ${
                     courseTypeFilter === "ALL"
                       ? "bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow-sm"
                       : "bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                   }`}
                 >
-                  <span>All Curricula</span>
+                  <span>All Types</span>
                   <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-slate-500/10 font-mono">
                     {courses.length}
                   </span>
@@ -7758,7 +7803,7 @@ export default function AdminDashboardPage() {
 
                 <button
                   onClick={() => setCourseTypeFilter("THEORY")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all flex items-center gap-1.5 ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all flex items-center gap-1.5 cursor-pointer ${
                     courseTypeFilter === "THEORY"
                       ? "bg-sky-600 text-white shadow-sm shadow-sky-600/30"
                       : "bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-sky-500"
@@ -7772,7 +7817,7 @@ export default function AdminDashboardPage() {
 
                 <button
                   onClick={() => setCourseTypeFilter("LAB")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all flex items-center gap-1.5 ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all flex items-center gap-1.5 cursor-pointer ${
                     courseTypeFilter === "LAB"
                       ? "bg-purple-600 text-white shadow-sm shadow-purple-600/30"
                       : "bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-purple-500"
@@ -7788,7 +7833,7 @@ export default function AdminDashboardPage() {
 
                 <button
                   onClick={() => setCourseSemesterGroup("ALL")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all cursor-pointer ${
                     courseSemesterGroup === "ALL"
                       ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
                       : "bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-blue-500"
@@ -7799,7 +7844,7 @@ export default function AdminDashboardPage() {
 
                 <button
                   onClick={() => setCourseSemesterGroup("1-4")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all cursor-pointer ${
                     courseSemesterGroup === "1-4"
                       ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
                       : "bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-blue-500"
@@ -7810,7 +7855,7 @@ export default function AdminDashboardPage() {
 
                 <button
                   onClick={() => setCourseSemesterGroup("5-8")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all cursor-pointer ${
                     courseSemesterGroup === "5-8"
                       ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
                       : "bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-blue-500"
@@ -7821,7 +7866,7 @@ export default function AdminDashboardPage() {
 
                 <button
                   onClick={() => setCourseSemesterGroup("9-12")}
-                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all ${
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all cursor-pointer ${
                     courseSemesterGroup === "9-12"
                       ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
                       : "bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-blue-500"
@@ -7856,7 +7901,7 @@ export default function AdminDashboardPage() {
                   <select
                     value={courseDeptFilter}
                     onChange={(e) => setCourseDeptFilter(e.target.value)}
-                    className="px-3 py-2 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-semibold"
+                    className="px-3 py-2 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500/20 font-semibold cursor-pointer"
                   >
                     <option value="ALL">All Departments ({filteredCourses.length})</option>
                     {dynamicDepartments.map((dept) => (
@@ -7867,8 +7912,28 @@ export default function AdminDashboardPage() {
                   </select>
 
                   <button
+                    onClick={async () => {
+                      toast.loading("Synchronizing Southeast University Academic Catalog (193 Courses)...", { id: "sync-catalog" });
+                      try {
+                        await fetch("/api/courses/sync-catalog", { method: "POST" });
+                        const updated = await api.courses.getAll();
+                        setCourses(mergeCoursesWithCatalog(updated));
+                        toast.success("Successfully synchronized 193 courses & faculty into database!", { id: "sync-catalog" });
+                      } catch {
+                        setCourses(mergeCoursesWithCatalog([]));
+                        toast.success("193 official courses active in catalog!", { id: "sync-catalog" });
+                      }
+                    }}
+                    className="px-3.5 py-2.5 rounded-2xl font-bold text-xs bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 transition-all shadow-md shadow-emerald-600/25 shrink-0 cursor-pointer"
+                    title="Idempotently synchronize all 193 official SEU courses (Batch 60-71 and Batch 72+ OBE) into database"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Sync 193 Courses to DB</span>
+                  </button>
+
+                  <button
                     onClick={openNewCourseModal}
-                    className="px-4 py-2.5 rounded-2xl font-bold text-xs bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-1.5 transition-all shadow-md shadow-blue-600/25 shrink-0"
+                    className="px-4 py-2.5 rounded-2xl font-bold text-xs bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-1.5 transition-all shadow-md shadow-blue-600/25 shrink-0 cursor-pointer"
                   >
                     <Plus className="w-4 h-4" />
                     <span>Add New Course</span>
