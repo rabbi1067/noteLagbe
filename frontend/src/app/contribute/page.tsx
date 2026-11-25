@@ -49,7 +49,7 @@ import MultiPageUploader from "@/components/MultiPageUploader";
 import { useDataSync, notifyDataChanged } from "@/lib/sync";
 import { useDuplicateResourceCheck, invalidateDuplicateSlotCache } from "@/hooks/useDuplicateResourceCheck";
 import { DuplicateWarningBanner } from "@/components/DuplicateWarningBanner";
-import { safeStorageGet, safeStorageSet, safeStorageRemove } from "@/lib/inAppBrowser";
+import { safeStorageRemove } from "@/lib/inAppBrowser";
 
 const DEPARTMENTS = [
   { id: "CSE", code: "CSE", name: "Computer Science & Engineering", icon: "💻", badge: "Active" },
@@ -227,7 +227,6 @@ export default function ContributePage() {
   } | null>(null);
 
   const CONTRIBUTE_DRAFT_KEY = "notelagbe_contribute_draft_v1";
-  const [draftHydrated, setDraftHydrated] = useState(false);
 
   const handleResetForm = () => {
     safeStorageRemove("session", CONTRIBUTE_DRAFT_KEY);
@@ -611,105 +610,10 @@ export default function ContributePage() {
     }
   }, [isAuthenticated]);
 
-  // Restore saved contribution draft (prevents losing Step 1/2 entries across guest sign-in or reload)
+  // Always start fresh on page reload or route revisit; sweep any legacy draft key
   useEffect(() => {
-    try {
-      const raw = safeStorageGet("session", CONTRIBUTE_DRAFT_KEY);
-      if (raw) {
-        const d = JSON.parse(raw);
-        if (d && typeof d === "object") {
-          if (d.selectedDepartment === "CSE") setSelectedDepartment("CSE");
-          if (typeof d.resourceType === "string") setResourceType(d.resourceType);
-          if (typeof d.courseCode === "string") setCourseCode(d.courseCode);
-          if (d.selectedTeacherId !== undefined && d.selectedTeacherId !== "") setSelectedTeacherId(d.selectedTeacherId);
-          if (typeof d.title === "string") setTitle(d.title);
-          if (typeof d.isTitleCustomized === "boolean") setIsTitleCustomized(d.isTitleCustomized);
-          if (typeof d.semester === "string") setSemester(d.semester);
-          if (d.uploadMode === "DEVICE" || d.uploadMode === "DRIVE") setUploadMode(d.uploadMode);
-          if (typeof d.fileUrl === "string") setFileUrl(d.fileUrl);
-          if (typeof d.previewUrl === "string") setPreviewUrl(d.previewUrl);
-          if (typeof d.uploadedFileName === "string") setUploadedFileName(d.uploadedFileName);
-          if (typeof d.uploadedFileSize === "string") setUploadedFileSize(d.uploadedFileSize);
-          if (d.rewardOption === "instant_2_courses" || d.rewardOption === "wallet_10_credits") setRewardOption(d.rewardOption);
-          if (typeof d.requestedCourseCode1 === "string") setRequestedCourseCode1(d.requestedCourseCode1);
-          if (d.requestedTeacherId1 !== undefined && d.requestedTeacherId1 !== "") setRequestedTeacherId1(d.requestedTeacherId1);
-          if (typeof d.requestedCourseCode2 === "string") setRequestedCourseCode2(d.requestedCourseCode2);
-          if (d.requestedTeacherId2 !== undefined && d.requestedTeacherId2 !== "") setRequestedTeacherId2(d.requestedTeacherId2);
-          if (d.formStep === 2 && (d.fileUrl || d.uploadMode === "DRIVE")) setFormStep(2);
-        }
-      }
-    } catch {
-      // Ignore malformed draft gracefully
-    } finally {
-      setDraftHydrated(true);
-    }
+    safeStorageRemove("session", CONTRIBUTE_DRAFT_KEY);
   }, []);
-
-  // Auto-persist active draft safely to sessionStorage
-  useEffect(() => {
-    if (!draftHydrated || submissionSuccessData) return;
-    const hasAnyInput = Boolean(
-      resourceType ||
-      courseCode ||
-      selectedTeacherId ||
-      title ||
-      semester ||
-      fileUrl ||
-      requestedCourseCode1 ||
-      requestedCourseCode2
-    );
-    if (!hasAnyInput) {
-      safeStorageRemove("session", CONTRIBUTE_DRAFT_KEY);
-      return;
-    }
-    try {
-      safeStorageSet(
-        "session",
-        CONTRIBUTE_DRAFT_KEY,
-        JSON.stringify({
-          selectedDepartment,
-          formStep,
-          rewardOption,
-          title,
-          isTitleCustomized,
-          resourceType,
-          fileUrl,
-          previewUrl,
-          uploadedFileName,
-          uploadedFileSize,
-          courseCode,
-          requestedCourseCode1,
-          requestedTeacherId1,
-          requestedCourseCode2,
-          requestedTeacherId2,
-          semester,
-          selectedTeacherId,
-          uploadMode,
-        })
-      );
-    } catch {}
-  }, [
-    draftHydrated,
-    submissionSuccessData,
-    selectedDepartment,
-    formStep,
-    rewardOption,
-    title,
-    isTitleCustomized,
-    resourceType,
-    fileUrl,
-    previewUrl,
-    uploadedFileName,
-    uploadedFileSize,
-    courseCode,
-    requestedCourseCode1,
-    requestedTeacherId1,
-    requestedCourseCode2,
-    requestedTeacherId2,
-    semester,
-    selectedTeacherId,
-    uploadMode,
-  ]);
 
   // Universal Live Sync: instantly update student's submission history and unlocked courses
   useDataSync((payload) => {
@@ -1476,13 +1380,13 @@ export default function ContributePage() {
                 <div className="space-y-0.5">
                   <p className="text-xs font-extrabold text-white">
                     {language === "bn"
-                      ? "গেস্ট মোড চালু আছে — আপনার সব তথ্য অটো-সেভ হচ্ছে"
-                      : "Guest Mode Active — Your Form Draft Auto-Saves"}
+                      ? "গেস্ট মোড চালু আছে — যেকোনো সময় সাইন ইন করতে পারবেন"
+                      : "Guest Mode Active — Sign In Without Leaving This Page"}
                   </p>
                   <p className="text-[11px] text-slate-300 leading-snug">
                     {language === "bn"
-                      ? "ড্রাইভ লিংক দিয়ে ধাপ ১ ও ২ পূরণ করতে পারবেন। ডিভাইস থেকে ফাইল আপলোড বা চূড়ান্ত সাবমিটের সময় সাইন ইন করলেও আপনার লেখা তথ্য মুছবে না।"
-                      : "Preview Step 1 & Step 2 with a Drive link anytime. Signing in before device upload or final submit preserves your entire draft."}
+                      ? "ড্রাইভ লিংক দিয়ে ধাপ ১ ও ২ পূরণ করতে পারবেন। পেজে থাকা অবস্থায় সাইন ইন করলে তথ্য অক্ষুণ্ণ থাকবে; পেজ রিফ্রেশ বা অন্য পেজে গেলে ফর্ম নতুন করে শুরু হবে।"
+                      : "Fill Step 1 & Step 2 with a Drive link and sign in seamlessly in-place without losing inputs. Refreshing or leaving clears the form."}
                   </p>
                 </div>
               </div>
