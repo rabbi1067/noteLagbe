@@ -400,22 +400,9 @@ export default function AdminSectionGroupsManager({ onCountChange }: AdminSectio
   return (
     <div className="space-y-6">
       {/* ========================================================================= */}
-      {/* 1. HEADER & OVERVIEW STATS */}
+      {/* 1. OVERVIEW STATS (4 KPIS) */}
       {/* ========================================================================= */}
       <div className="space-y-4">
-        <div>
-          <h2 className="text-xl sm:text-2xl font-black text-slate-900 dark:text-white tracking-tight">
-            {isBn
-              ? "ওপেন ক্রেডিট সেকশন গ্রুপ ম্যানেজমেন্ট ও মডারেশন"
-              : "Open Credit Section Groups Management & Moderation"}
-          </h2>
-          <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 font-medium pt-1">
-            {isBn
-              ? "শিক্ষার্থীদের হোয়াটসঅ্যাপ ও মেসেঞ্জার সেকশন গ্রুপ মডারেশন, ক্লিক ট্র্যাকিং, রিটেনশন অটো-ডিলিট এবং তথ্য আপডেট।"
-              : "Moderate student classroom & WhatsApp/Messenger section groups, track join clicks, configure retention auto-expiry, and manage updates."}
-          </p>
-        </div>
-
         {/* 4 KPI Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
           {/* Card 1: Active Groups */}
