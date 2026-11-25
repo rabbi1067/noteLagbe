@@ -2,6 +2,7 @@
 
 import AdminAnalyticsView from "@/components/AdminAnalyticsView";
 import AdminAdvisingManager from "@/components/AdminAdvisingManager";
+import AdminSectionGroupsManager from "@/components/AdminSectionGroupsManager";
 import { getCurrentAcademicSemester, buildConciseAcademicTitle, formatSemesterDisplay } from "@/lib/academicSemester";
 import { formatDhaka12HourDateTime, formatDhakaDate } from "@/lib/dateTime";
 
@@ -433,6 +434,7 @@ export default function AdminDashboardPage() {
     | "chat"
     | "activityLogs"
     | "advising"
+    | "sectionGroups"
   >("overview");
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
@@ -5295,6 +5297,8 @@ export default function AdminDashboardPage() {
                 ? "User Accounts & RBAC"
                 : activeTab === "activityLogs"
                 ? "Security & Activity Logs"
+                : activeTab === "sectionGroups"
+                ? "Open Credit Section Groups Hub"
                 : "System Settings"}
             </span>
           </div>
@@ -5830,6 +5834,26 @@ export default function AdminDashboardPage() {
                     SEU
                   </span>
                 </button>
+
+                <button
+                  onClick={() => {
+                    setActiveTab("sectionGroups");
+                    setMobileSidebarOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl transition-all ${
+                    activeTab === "sectionGroups"
+                      ? "bg-blue-600 text-white font-bold shadow-md shadow-blue-600/25"
+                      : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800/60"
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <Users className="w-4 h-4 text-cyan-400" />
+                    <span>{language === "bn" ? "সেকশন গ্রুপ হাব" : "Section Groups Hub"}</span>
+                  </div>
+                  <span className="font-mono text-[10px] px-2 py-0.5 rounded-lg bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 font-bold border border-cyan-500/20">
+                    Hub
+                  </span>
+                </button>
               </div>
             </div>
 
@@ -6145,6 +6169,7 @@ export default function AdminDashboardPage() {
               {activeTab === "staff" && "User Directory & Access Control (RBAC)"}
               {activeTab === "settings" && "Platform Configuration & SMTP Notifications"}
               {activeTab === "advising" && "Southeast University Advising Table & Routine Catalog"}
+              {activeTab === "sectionGroups" && "Open Credit Section Groups Management & Moderation"}
             </h1>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               {activeTab === "overview" && "Real-time key performance indicators and university operational metrics."}
@@ -6165,6 +6190,7 @@ export default function AdminDashboardPage() {
                   : "Manage university student profiles, access statuses, and verified academic credentials.")}
               {activeTab === "settings" && "Configure university system alerts, SMTP server, and platform policies."}
               {activeTab === "advising" && "Import official SEU UMS advising schedule HTML (up to 10MB) and manage course sections."}
+              {activeTab === "sectionGroups" && "Moderate student classroom & WhatsApp/Messenger section groups, track join clicks, configure retention auto-expiry, and manage section updates."}
             </p>
           </div>
         </div>
@@ -7577,6 +7603,11 @@ export default function AdminDashboardPage() {
           {/* TAB: UMS ADVISING MANAGEMENT                                              */}
           {/* ========================================================================= */}
           {activeTab === "advising" && <AdminAdvisingManager />}
+
+          {/* ========================================================================= */}
+          {/* TAB: SECTION GROUPS HUB MANAGEMENT                                        */}
+          {/* ========================================================================= */}
+          {activeTab === "sectionGroups" && <AdminSectionGroupsManager />}
 
           {/* ========================================================================= */}
           {/* TAB: COURSES MANAGEMENT (FULL CRUD)                                       */}

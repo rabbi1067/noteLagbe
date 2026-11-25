@@ -399,6 +399,31 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
     }
   };
 
+  // Real Click Tracker when student clicks Join Group
+  const handleJoinClick = (group: SectionGroupItem) => {
+    // 1. Fire-and-forget background click increment on server
+    fetch(`/api/section-groups?action=click&id=${group.id}`, { method: "PATCH" }).catch(() => {});
+
+    // 2. Instant real-time UI state update
+    setGroups((prev) =>
+      prev.map((g) => (g.id === group.id ? { ...g, memberCount: (g.memberCount || 0) + 1 } : g))
+    );
+
+    // 3. Update local storage
+    try {
+      const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) {
+          const updated = parsed.map((g: any) =>
+            g.id === group.id ? { ...g, memberCount: (g.memberCount || 0) + 1 } : g
+          );
+          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
+        }
+      }
+    } catch {}
+  };
+
   // Copy Link with Toast
   const handleCopyLink = (link: string, code: string) => {
     navigator.clipboard.writeText(link);
@@ -531,7 +556,7 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
               className="w-full sm:w-auto inline-flex items-center justify-center gap-2.5 px-6 py-3.5 rounded-2xl bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white font-extrabold text-sm shadow-lg shadow-blue-600/25 hover:shadow-blue-600/40 hover:scale-[1.02] active:scale-[0.98] transition-all duration-200 cursor-pointer"
             >
               <Plus className="w-5 h-5" />
-              <span>{language === "bn" ? "+ নতুন সেকশন গ্রুপ যোগ করুন" : "+ Add Section Group"}</span>
+              <span>{language === "bn" ? "নতুন সেকশন গ্রুপ যোগ করুন" : "Add Section Group"}</span>
             </button>
           </div>
         </div>
@@ -670,7 +695,7 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
               className="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs shadow-md transition-all cursor-pointer"
             >
               <Plus className="w-4 h-4" />
-              <span>{language === "bn" ? "+ এই সেকশন গ্রুপটি যোগ করুন" : "+ Add this section group"}</span>
+              <span>{language === "bn" ? "এই সেকশন গ্রুপটি যোগ করুন" : "Add this section group"}</span>
             </button>
           </div>
         ) : (
@@ -755,11 +780,11 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                       </div>
                     </div>
 
-                    {group.memberCount && (
-                      <span className="text-[10px] font-mono text-slate-400 shrink-0">
-                        👥 {group.memberCount}
-                      </span>
-                    )}
+                    <span className="text-[10px] font-mono text-slate-400 shrink-0 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800/80 border border-slate-200/50 dark:border-slate-700/50 flex items-center gap-1">
+                      <span>👥</span>
+                      <span className="font-bold text-slate-700 dark:text-slate-300">{group.memberCount || 0}</span>
+                      <span className="text-[9px] text-slate-400">{language === "bn" ? "ক্লিক" : "clicks"}</span>
+                    </span>
                   </div>
 
                   {/* Card Description (Always uniform height & styled) */}
@@ -780,6 +805,7 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                       href={group.groupLink}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={() => handleJoinClick(group)}
                       className={`flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-2xl font-extrabold text-xs shadow-md transition-all duration-200 cursor-pointer ${platform.buttonClass}`}
                     >
                       {platform.icon}
