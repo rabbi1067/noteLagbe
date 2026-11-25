@@ -1,48 +1,9 @@
 {
-  "groups": [
-    {
-      "id": "sec-1795608797841-50f5s",
-      "department": "CSE",
-      "courseCode": "CSE141",
-      "sectionNumber": "6",
-      "fullSectionCode": "CSE141.6",
-      "courseTitle": "Computer Fundamentals",
-      "semester": "Fall 2026",
-      "facultyInitial": "YMI",
-      "facultyName": "Prof. Yusuf Mahbubul Islam PhD",
-      "facultyEmail": "vc@seu.edu.bd",
-      "groupPlatform": "whatsapp",
-      "groupLink": "https://chat.whatsapp.com/test141",
-      "description": "Project collaboration & assignment study group for CSE141 Section 6 (Fall 2026) with [YMI] Prof. Yusuf Mahbubul Islam PhD.",
-      "memberCount": 0,
-      "isVerified": true,
-      "expiresAt": "2027-03-25T12:13:17.841Z",
-      "createdAt": "2026-11-25T12:13:17.841Z"
-    },
-    {
-      "id": "sec-1795608797825-xf0uz",
-      "department": "CSE",
-      "courseCode": "CSE161",
-      "sectionNumber": "5",
-      "fullSectionCode": "CSE161.5",
-      "courseTitle": "Programming Language I (C)",
-      "semester": "Fall 2026",
-      "facultyInitial": "DAKM",
-      "facultyName": "Prof. Dr. Abdul Kadar Muhammad Masum",
-      "facultyEmail": "director.iqac@seu.edu.bd",
-      "groupPlatform": "whatsapp",
-      "groupLink": "https://chat.whatsapp.com/test161",
-      "description": "Verified classroom portal for CSE161.5 (Programming Language I (C)) Fall 2026. Real-time announcements, routine changes & alert updates.",
-      "memberCount": 0,
-      "isVerified": true,
-      "expiresAt": "2027-03-25T12:13:17.825Z",
-      "createdAt": "2026-11-25T12:13:17.825Z"
-    }
-  ],
+  "groups": [],
   "config": {
     "policy": "1_SEMESTER",
     "manualMonths": 5,
     "manualExpiryDate": "2026-12-31"
   },
-  "updatedAt": "2026-11-25T12:13:17.841Z"
+  "updatedAt": "2026-11-25T12:20:00.000Z"
 }
