@@ -2846,9 +2846,6 @@ export default function StudentToolsPage() {
                 <div className="w-12 h-12 rounded-full bg-blue-50 dark:bg-blue-950/50 border border-blue-100 dark:border-blue-900/40 flex items-center justify-center shrink-0">
                   <CalendarDays className="w-6 h-6 text-blue-600 dark:text-blue-400" />
                 </div>
-                <span className="text-[10px] font-bold tracking-tight px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30 shrink-0">
-                  {language === "bn" ? "লগইন ছাড়াই" : "Free • No Login"}
-                </span>
               </div>
 
               <div className="pt-2">
