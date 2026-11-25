@@ -60,6 +60,7 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
 
   // Form State
   const [formDept, setFormDept] = useState("CSE");
+  const isCseDepartment = formDept === "CSE";
   const [formCourseSearch, setFormCourseSearch] = useState("");
   const [formCourseCode, setFormCourseCode] = useState("");
   const [formCourseTitle, setFormCourseTitle] = useState("");
@@ -906,7 +907,21 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                     <button
                       type="button"
                       key={dept.code}
-                      onClick={() => setFormDept(dept.code)}
+                      onClick={() => {
+                        if (formDept !== dept.code) {
+                          setFormDept(dept.code);
+                          setFormCourseCode("");
+                          setFormCourseTitle("");
+                          setFormCourseSearch("");
+                          setFormFacultyInitial("");
+                          setFormFacultyName("");
+                          setFormFacultyEmail("");
+                          setFormFacultyAvatar("");
+                          setFormFacultySearch("");
+                          setIsCourseDropdownOpen(false);
+                          setIsFacultyDropdownOpen(false);
+                        }
+                      }}
                       className={`py-2 px-1 text-center rounded-xl text-xs font-extrabold transition-all cursor-pointer ${
                         formDept === dept.code
                           ? "bg-blue-600 text-white shadow-md shadow-blue-600/30 ring-2 ring-blue-500/50"
@@ -919,71 +934,117 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                 </div>
               </div>
 
-              {/* Course Selection (Searchable official courses) */}
-              <div className="space-y-1.5 relative">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                  {language === "bn" ? "কোর্স নির্বাচন করুন *" : "Select Course *"}
-                </label>
-                <div className="relative">
-                  <BookOpen className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                  <input
-                    type="text"
-                    value={formCourseSearch || (formCourseCode ? `${formCourseCode} - ${formCourseTitle}` : "")}
-                    onChange={(e) => {
-                      setFormCourseSearch(e.target.value);
-                      setIsCourseDropdownOpen(true);
-                    }}
-                    onFocus={() => setIsCourseDropdownOpen(true)}
-                    placeholder={
-                      language === "bn"
-                        ? "কোর্স কোড বা নাম লিখুন (যেমন: CSE382 বা Embedded)..."
-                        : "Type course code or title (e.g. CSE382 or Embedded)..."
-                    }
-                    className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-                  />
-                  {formCourseCode && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormCourseCode("");
-                        setFormCourseTitle("");
-                        setFormCourseSearch("");
+              {/* Course Selection: CSE has official searchable catalog, Non-CSE has manual inputs with NO dropdowns */}
+              {isCseDepartment ? (
+                <div className="space-y-1.5 relative">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    {language === "bn" ? "কোর্স নির্বাচন করুন *" : "Select Course *"}
+                  </label>
+                  <div className="relative">
+                    <BookOpen className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <input
+                      type="text"
+                      value={formCourseSearch || (formCourseCode ? `${formCourseCode} - ${formCourseTitle}` : "")}
+                      onChange={(e) => {
+                        setFormCourseSearch(e.target.value);
+                        setIsCourseDropdownOpen(true);
                       }}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {/* Course Suggestions Dropdown */}
-                {isCourseDropdownOpen && (
-                  <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-48 overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-1.5 space-y-1">
-                    {filteredCourses.map((c) => (
+                      onFocus={() => setIsCourseDropdownOpen(true)}
+                      placeholder={
+                        language === "bn"
+                          ? "কোর্স কোড বা নাম লিখুন (যেমন: CSE382 বা Embedded)..."
+                          : "Type course code or title (e.g. CSE382 or Embedded)..."
+                      }
+                      className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                    />
+                    {formCourseCode && (
                       <button
                         type="button"
-                        key={c.code}
                         onClick={() => {
-                          setFormCourseCode(c.code);
-                          setFormCourseTitle(c.title);
+                          setFormCourseCode("");
+                          setFormCourseTitle("");
                           setFormCourseSearch("");
-                          setIsCourseDropdownOpen(false);
                         }}
-                        className="w-full text-left p-2 rounded-xl hover:bg-blue-50 dark:hover:bg-blue-950/50 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600"
                       >
-                        <div className="min-w-0">
-                          <span className="font-mono font-black text-blue-600 dark:text-blue-400">
-                            {c.code}
-                          </span>
-                          <span className="text-slate-600 dark:text-slate-300 ml-2 truncate">
-                            {c.title}
-                          </span>
-                        </div>
+                        <X className="w-3.5 h-3.5" />
                       </button>
-                    ))}
+                    )}
                   </div>
-                )}
-              </div>
+
+                  {/* Course Suggestions Dropdown */}
+                  {isCourseDropdownOpen && (
+                    <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-48 overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-1.5 space-y-1">
+                      {filteredCourses.map((c) => (
+                        <button
+                          type="button"
+                          key={c.code}
+                          onClick={() => {
+                            setFormCourseCode(c.code);
+                            setFormCourseTitle(c.title);
+                            setFormCourseSearch("");
+                            setIsCourseDropdownOpen(false);
+                          }}
+                          className="w-full text-left p-2 rounded-xl hover:bg-blue-50 dark:hover:bg-blue-950/50 flex items-center justify-between gap-2 text-xs transition-colors cursor-pointer"
+                        >
+                          <div className="min-w-0">
+                            <span className="font-mono font-black text-blue-600 dark:text-blue-400">
+                              {c.code}
+                            </span>
+                            <span className="text-slate-600 dark:text-slate-300 ml-2 truncate">
+                              {c.title}
+                            </span>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {/* Course Code (Manual) */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                        {language === "bn" ? "কোর্স কোড *" : "Course Code *"}
+                      </label>
+                      <span className="text-[10px] text-blue-600 dark:text-blue-400 font-mono font-bold">
+                        {formDept}
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <BookOpen className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                      <input
+                        type="text"
+                        maxLength={10}
+                        value={formCourseCode}
+                        onChange={(e) => setFormCourseCode(e.target.value.toUpperCase().replace(/\s+/g, ""))}
+                        placeholder={language === "bn" ? `যেমন: ${formDept}101` : `e.g. ${formDept}101`}
+                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-bold font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Course Title (Manual) */}
+                  <div className="sm:col-span-2 space-y-1.5">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      {language === "bn" ? "কোর্সের নাম *" : "Course Title *"}
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={80}
+                      value={formCourseTitle}
+                      onChange={(e) => setFormCourseTitle(e.target.value)}
+                      placeholder={
+                        language === "bn"
+                          ? `${formDept} কোর্সের পুরো নাম লিখুন...`
+                          : `Enter full title of ${formDept} course...`
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* Section Number & Semester Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1057,91 +1118,141 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                 </div>
               )}
 
-              {/* Faculty Selection (Matches Screenshot 3: Avatar, [INITIAL] Name, Email) */}
-              <div className="space-y-1.5 relative">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                  {language === "bn" ? "ফ্যাকাল্টি ইনিশিয়াল ও নাম *" : "Faculty Initial & Name *"}
-                </label>
-                <div className="relative">
-                  <GraduationCap className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
-                  <input
-                    type="text"
-                    value={
-                      formFacultySearch ||
-                      (formFacultyInitial ? `[${formFacultyInitial}] ${formFacultyName}` : "")
-                    }
-                    onChange={(e) => {
-                      setFormFacultySearch(e.target.value);
-                      setIsFacultyDropdownOpen(true);
-                    }}
-                    onFocus={() => setIsFacultyDropdownOpen(true)}
-                    placeholder={
-                      language === "bn"
-                        ? "ফ্যাকাল্টির ইনিশিয়াল (NAAO) বা নাম লিখে সার্চ করুন..."
-                        : "Search by faculty initial (NAAO) or name..."
-                    }
-                    className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/50"
-                  />
-                  {formFacultyInitial && (
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFormFacultyInitial("");
-                        setFormFacultyName("");
-                        setFormFacultyEmail("");
-                        setFormFacultyAvatar("");
-                        setFormFacultySearch("");
+              {/* Faculty Selection: CSE has searchable directory dropdown, Non-CSE has manual initial & name inputs */}
+              {isCseDepartment ? (
+                <div className="space-y-1.5 relative">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    {language === "bn" ? "ফ্যাকাল্টি ইনিশিয়াল ও নাম *" : "Faculty Initial & Name *"}
+                  </label>
+                  <div className="relative">
+                    <GraduationCap className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                    <input
+                      type="text"
+                      value={
+                        formFacultySearch ||
+                        (formFacultyInitial ? `[${formFacultyInitial}] ${formFacultyName}` : "")
+                      }
+                      onChange={(e) => {
+                        setFormFacultySearch(e.target.value);
+                        setIsFacultyDropdownOpen(true);
                       }}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-
-                {/* Faculty Suggestions Dropdown (Direct from Faculty Directory) */}
-                {isFacultyDropdownOpen && (
-                  <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-56 overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-1.5 space-y-1">
-                    {filteredTeachers.map((t) => (
+                      onFocus={() => setIsFacultyDropdownOpen(true)}
+                      placeholder={
+                        language === "bn"
+                          ? "ফ্যাকাল্টির ইনিশিয়াল (NAAO) বা নাম লিখে সার্চ করুন..."
+                          : "Search by faculty initial (NAAO) or name..."
+                      }
+                      className="w-full pl-10 pr-9 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                    />
+                    {formFacultyInitial && (
                       <button
                         type="button"
-                        key={`${t.id}-${t.initial}`}
                         onClick={() => {
-                          setFormFacultyInitial(t.initial || "FAC");
-                          setFormFacultyName(t.name);
-                          setFormFacultyEmail(t.email ? t.email.split(",")[0].trim() : "");
-                          setFormFacultyAvatar(t.image || "");
+                          setFormFacultyInitial("");
+                          setFormFacultyName("");
+                          setFormFacultyEmail("");
+                          setFormFacultyAvatar("");
                           setFormFacultySearch("");
-                          setIsFacultyDropdownOpen(false);
                         }}
-                        className="w-full text-left p-2.5 rounded-xl hover:bg-blue-50 dark:hover:bg-blue-950/50 flex items-center gap-3 text-xs transition-colors cursor-pointer"
+                        className="absolute right-3 top-1/2 -translate-y-1/2 p-0.5 text-slate-400 hover:text-slate-600"
                       >
-                        <FacultyAvatar
-                          image={t.image}
-                          name={t.name}
-                          initial={t.initial}
-                          size="sm"
-                          className="w-9 h-9 rounded-full ring-2 ring-blue-500/20 shrink-0"
-                        />
-                        <div className="min-w-0 flex flex-col">
-                          <span className="font-bold text-slate-900 dark:text-white truncate">
-                            <span className="text-blue-600 dark:text-blue-400 font-mono mr-1">
-                              [{t.initial || "SEU"}]
-                            </span>
-                            {t.name}
-                          </span>
-                          {t.email && (
-                            <span className="text-[10px] text-slate-400 truncate flex items-center gap-1">
-                              <Mail className="w-2.5 h-2.5 shrink-0" />
-                              {t.email.split(",")[0]}
-                            </span>
-                          )}
-                        </div>
+                        <X className="w-3.5 h-3.5" />
                       </button>
-                    ))}
+                    )}
                   </div>
-                )}
-              </div>
+
+                  {/* Faculty Suggestions Dropdown (Direct from Faculty Directory) */}
+                  {isFacultyDropdownOpen && (
+                    <div className="absolute left-0 right-0 top-full mt-1 z-30 max-h-56 overflow-y-auto rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl p-1.5 space-y-1">
+                      {filteredTeachers.map((t) => (
+                        <button
+                          type="button"
+                          key={`${t.id}-${t.initial}`}
+                          onClick={() => {
+                            setFormFacultyInitial(t.initial || "FAC");
+                            setFormFacultyName(t.name);
+                            setFormFacultyEmail(t.email ? t.email.split(",")[0].trim() : "");
+                            setFormFacultyAvatar(t.image || "");
+                            setFormFacultySearch("");
+                            setIsFacultyDropdownOpen(false);
+                          }}
+                          className="w-full text-left p-2.5 rounded-xl hover:bg-blue-50 dark:hover:bg-blue-950/50 flex items-center gap-3 text-xs transition-colors cursor-pointer"
+                        >
+                          <FacultyAvatar
+                            image={t.image}
+                            name={t.name}
+                            initial={t.initial}
+                            size="sm"
+                            className="w-9 h-9 rounded-full ring-2 ring-blue-500/20 shrink-0"
+                          />
+                          <div className="min-w-0 flex flex-col">
+                            <span className="font-bold text-slate-900 dark:text-white truncate">
+                              <span className="text-blue-600 dark:text-blue-400 font-mono mr-1">
+                                [{t.initial || "SEU"}]
+                              </span>
+                              {t.name}
+                            </span>
+                            {t.email && (
+                              <span className="text-[10px] text-slate-400 truncate flex items-center gap-1">
+                                <Mail className="w-2.5 h-2.5 shrink-0" />
+                                {t.email.split(",")[0]}
+                              </span>
+                            )}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {/* Faculty Initial (Manual) */}
+                  <div className="space-y-1.5">
+                    <div className="flex items-center justify-between">
+                      <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                        {language === "bn" ? "ফ্যাকাল্টি ইনিশিয়াল *" : "Faculty Initial *"}
+                      </label>
+                      <span className="text-[10px] text-slate-400 font-mono">
+                        2-6 letters
+                      </span>
+                    </div>
+                    <div className="relative">
+                      <GraduationCap className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-400" />
+                      <input
+                        type="text"
+                        maxLength={6}
+                        value={formFacultyInitial}
+                        onChange={(e) =>
+                          setFormFacultyInitial(
+                            e.target.value.toUpperCase().replace(/[^A-Z]/g, "").slice(0, 6)
+                          )
+                        }
+                        placeholder="e.g. NAAO"
+                        className="w-full pl-10 pr-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-bold font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                      />
+                    </div>
+                  </div>
+
+                  {/* Faculty Full Name (Manual) */}
+                  <div className="sm:col-span-2 space-y-1.5">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      {language === "bn" ? "শিক্ষক / অনুষদের পুরো নাম *" : "Faculty Full Name *"}
+                    </label>
+                    <input
+                      type="text"
+                      maxLength={60}
+                      value={formFacultyName}
+                      onChange={(e) => setFormFacultyName(e.target.value)}
+                      placeholder={
+                        language === "bn"
+                          ? "শিক্ষক / প্রভাষকের পুরো নাম লিখুন..."
+                          : "Enter full faculty name..."
+                      }
+                      className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-semibold focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                    />
+                  </div>
+                </div>
+              )}
 
               {/* Group Invite Link (Real-time auto-platform detection & limit) */}
               <div className="space-y-1.5">
