@@ -38,7 +38,7 @@ Reading this `README.md` alone gives a complete blueprint of every feature, data
 
 | Domain | Verified Scale & Capabilities | Primary Source |
 | :--- | :--- | :--- |
-| **Curriculum Catalog** | **85 CSE Courses** (Semesters 1–12 + Elective Groups A/B) across **11 Departments & 19 Programs** | [`courses_catalog.json`](./frontend/src/data/courses_catalog.json), [`seu_programs.json`](./frontend/src/data/seu_programs.json) |
+| **Curriculum Catalog** | **193 CSE Courses** (Batch 60–71 Legacy & Batch 72+ OBE Framework, Semesters 1–12 + Elective Groups) across **11 Departments & 19 Programs** | [`courses_catalog.json`](./frontend/src/data/courses_catalog.json), [`seu_programs.json`](./frontend/src/data/seu_programs.json) |
 | **Faculty Directory** | **397 SEU Instructors & Staff** indexed with room, designation, initials, avatars & course mappings | [`teachers_directory.json`](./frontend/src/data/teachers_directory.json) |
 | **Study Material Vault** | **14 `ResourceType` Categories** (Hand Notes, Mid/Final/CT Questions, Lab Reports, Syllabi, Projects) + Multi-page PDF & ZIP export | [`ResourceType.java`](./backend/src/main/java/com/notelagbe/entity/ResourceType.java) |
 | **Anonymous Reviews** | **5-Axis Ratings** (`Overall`, `Personality`, `Marking`, `Difficulty`, `Comment`) with architectural identity separation (`NULL user_id`) | [`ArchitecturalAnonymityHandler.java`](./backend/src/main/java/com/notelagbe/service/review/impl/ArchitecturalAnonymityHandler.java) |
@@ -466,7 +466,7 @@ Configure via Render / Vercel environment settings (never commit `.env*` or `*.y
 | :--- | :--- | :--- |
 | **Server & DB** | `PORT`, `SPRING_DATASOURCE_URL`, `SPRING_DATASOURCE_USERNAME`, `SPRING_DATASOURCE_PASSWORD`, `SPRING_DATASOURCE_DRIVER_CLASS_NAME`, `SPRING_JPA_DATABASE_PLATFORM`, `SPRING_JPA_HIBERNATE_DDL_AUTO`, `HIKARI_MAX_POOL_SIZE` | Defaults to `8888`, H2 in-memory locally, `max-pool-size=5` for TiDB/MySQL SSL |
 | **Security & OAuth** | `JWT_SECRET`, `JWT_EXPIRATION`, `JWT_REFRESH_EXPIRATION`, `GOOGLE_CLIENT_ID`, `CORS_ALLOWED_ORIGINS` | 24h access (`86400000ms`), 7d refresh (`604800000ms`), Google ID token validation |
-| **Admin & Safety** | `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_PASSWORD`, `APP_OWNER_EMAIL`, `APP_DEMO_ENABLED`, `APP_CATALOG_INIT` | `APP_DEMO_ENABLED=false`, `APP_CATALOG_INIT=true` |
+| **Admin & Safety** | `INITIAL_ADMIN_EMAIL`, `INITIAL_ADMIN_PASSWORD`, `APP_OWNER_EMAIL`, `APP_CATALOG_INIT` | `APP_CATALOG_INIT=true` |
 | **Cloudinary CDN** | `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET` | Enables HTTPS CDN uploads for standard images and files <= 10MB; falls back to `./uploads` disk when blank |
 | **Cloudflare R2** | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET_NAME`, `R2_PUBLIC_URL` | High-speed S3 storage for files > 10MB, large handwritten notes & PDFs up to 100MB with zero egress bandwidth charges |
 | **Email Relay** | `EMAIL_ENABLED`, `EMAIL_PROVIDER`, `EMAIL_FROM`, `EMAIL_FROM_NAME`, `EMAIL_FRONTEND_URL`, `EMAIL_VERCEL_RELAY_AUTO_FALLBACK`, `EMAIL_WEBHOOK_URL`, `EMAIL_WEBHOOK_SECRET`, `BREVO_API_KEY`, `RESEND_API_KEY`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASS` | Multi-provider OTP delivery & Vercel `/api/mail-relay` fallback |

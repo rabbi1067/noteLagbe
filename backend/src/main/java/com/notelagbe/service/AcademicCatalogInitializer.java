@@ -87,29 +87,22 @@ public class AcademicCatalogInitializer implements CommandLineRunner {
 
     @Override
     public void run(String... args) {
-        log.info(">>> Checking Southeast University Academic Catalog in database...");
-        long existingCourses = courseRepository.count();
-        long existingTeachers = teacherRepository.count();
-
-        if (existingCourses == 0) {
-            seedCoursesIfEmpty();
-        }
-        if (existingTeachers == 0) {
-            seedTeachersIfEmpty();
-        }
+        log.info(">>> Checking and synchronizing Southeast University Academic Catalog in database...");
 
         // Always sync the Super Admin record synchronously before accepting traffic.
         ensureSuperAdminUser();
 
-        if (existingCourses > 0 && existingTeachers > 0) {
-            // Defer catalog hygiene off the cold-start critical path so Render boots and passes health checks quickly.
-            log.info(">>> Southeast University Academic Catalog verified ({} courses, {} teachers). Running consistency check asynchronously.",
-                    existingCourses, existingTeachers);
-            CompletableFuture.runAsync(this::runCatalogConsistencyMaintenanceSafe);
-        } else {
-            runCatalogConsistencyMaintenanceSafe();
-            log.info(">>> Southeast University Academic Catalog verified in database.");
-        }
+        // Synchronize all official courses (Batch 60-71 and Batch 72+ OBE) into database
+        syncCoursesToDatabase();
+
+        // Synchronize all official faculty into database
+        syncTeachersToDatabase();
+
+        // Catalog consistency maintenance
+        runCatalogConsistencyMaintenanceSafe();
+
+        log.info(">>> Southeast University Academic Catalog verified in database ({} courses, {} faculty).",
+                courseRepository.count(), teacherRepository.count());
     }
 
     private void runCatalogConsistencyMaintenanceSafe() {
@@ -180,7 +173,7 @@ public class AcademicCatalogInitializer implements CommandLineRunner {
         }
     }
 
-    private void seedCoursesIfEmpty() {
+    private void syncCoursesToDatabase() {
         try {
             ClassPathResource res = new ClassPathResource("data/courses_curriculum.json");
             if (res.exists()) {
@@ -223,12 +216,7 @@ public class AcademicCatalogInitializer implements CommandLineRunner {
         }
     }
 
-    private void seedTeachersIfEmpty() {
-        if (teacherRepository.count() > 0) {
-            log.info("Teachers table already populated ({} teachers found).", teacherRepository.count());
-            return;
-        }
-
+    private void syncTeachersToDatabase() {
         loadTeachersFromJson("data/full_time_faculty.json", FacultyCategory.FULL_TIME_FACULTY);
         loadTeachersFromJson("data/adjunct_faculty.json", FacultyCategory.ADJUNCT_FACULTY);
         loadTeachersFromJson("data/officers_staff.json", FacultyCategory.OFFICERS_AND_STAFF);
