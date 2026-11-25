@@ -108,7 +108,6 @@ import SearchableCourseSelect, { sortCoursesNaturally } from "@/components/Searc
 import SearchableTeacherSelect from "@/components/SearchableTeacherSelect";
 import SearchableDepartmentSelect, { type DeptStatCount } from "@/components/SearchableDepartmentSelect";
 import SearchableResourceTypeSelect from "@/components/SearchableResourceTypeSelect";
-import SearchableSemesterSelect from "@/components/SearchableSemesterSelect";
 import FacultyAvatar from "@/components/FacultyAvatar";
 import { DeleteConfirmationModal, DeleteSuccessModal } from "@/components/DeleteConfirmationModal";
 import MultiPageUploader from "@/components/MultiPageUploader";
@@ -6829,7 +6828,7 @@ export default function AdminDashboardPage() {
                       {totalMaterialsCount}
                     </div>
                     <p className="text-[10px] sm:text-[11px] text-blue-600 dark:text-blue-400 mt-0.5 sm:mt-1 font-semibold flex items-center gap-1 truncate">
-                      <span>Across {dynamicDepartments.length} Depts</span>
+                      <span>Across {dynamicDepartments.length} <span className="sm:hidden">Depts</span><span className="hidden sm:inline">Departments</span></span>
                     </p>
                   </div>
                   <div className="w-9 h-9 sm:w-12 sm:h-12 rounded-xl sm:rounded-2xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
@@ -6843,12 +6842,16 @@ export default function AdminDashboardPage() {
                   className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shadow-sm cursor-pointer hover:border-emerald-500/40 transition-all group"
                 >
                   <div className="min-w-0">
-                    <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">Handnotes</p>
+                    <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
+                      <span className="sm:hidden">Handnotes</span>
+                      <span className="hidden sm:inline">Lecture Handnotes</span>
+                    </p>
                     <div className="text-xl sm:text-3xl font-black text-slate-900 dark:text-white mt-0.5 sm:mt-1">
                       {lectureNotesCount}
                     </div>
                     <p className="text-[10px] sm:text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5 sm:mt-1 font-semibold flex items-center gap-1 truncate">
-                      <span className="truncate">Slides & Notes</span>
+                      <span className="truncate sm:hidden">Slides &amp; Notes</span>
+                      <span className="truncate hidden sm:inline">Slides &amp; Student Notes</span>
                       <ArrowUpRight className="w-3 h-3 hidden sm:inline opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                     </p>
                   </div>
@@ -6863,12 +6866,15 @@ export default function AdminDashboardPage() {
                   className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shadow-sm cursor-pointer hover:border-purple-500/40 transition-all group"
                 >
                   <div className="min-w-0">
-                    <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">Exam Papers</p>
+                    <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">
+                      <span className="sm:hidden">Exam Papers</span>
+                      <span className="hidden sm:inline">Exam Questions</span>
+                    </p>
                     <div className="text-xl sm:text-3xl font-black text-slate-900 dark:text-white mt-0.5 sm:mt-1">
                       {examQuestionsCount}
                     </div>
                     <p className="text-[10px] sm:text-[11px] text-purple-600 dark:text-purple-400 mt-0.5 sm:mt-1 font-semibold flex items-center gap-1 truncate">
-                      <span className="truncate">{midQuestionsCount} Mid • {finalQuestionsCount} Final</span>
+                      <span className="truncate">{midQuestionsCount} <span className="sm:hidden">Mid</span><span className="hidden sm:inline">Midterm</span> • {finalQuestionsCount} Final</span>
                       <ArrowUpRight className="w-3 h-3 hidden sm:inline opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                     </p>
                   </div>
@@ -6883,12 +6889,12 @@ export default function AdminDashboardPage() {
                   className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shadow-sm cursor-pointer hover:border-cyan-500/40 transition-all group"
                 >
                   <div className="min-w-0">
-                    <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">Labs & Quizzes</p>
+                    <p className="text-[10px] sm:text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider truncate">Labs &amp; Quizzes</p>
                     <div className="text-xl sm:text-3xl font-black text-slate-900 dark:text-white mt-0.5 sm:mt-1">
                       {labAssetsCount + quizCtCount}
                     </div>
                     <p className="text-[10px] sm:text-[11px] text-cyan-600 dark:text-cyan-400 mt-0.5 sm:mt-1 font-semibold flex items-center gap-1 truncate">
-                      <span className="truncate">{labAssetsCount} Lab • {quizCtCount} CT/Quiz</span>
+                      <span className="truncate">{labAssetsCount} Lab • {quizCtCount} <span className="sm:hidden">CT/Quiz</span><span className="hidden sm:inline">Quizzes/CT</span></span>
                       <ArrowUpRight className="w-3 h-3 hidden sm:inline opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
                     </p>
                   </div>
@@ -7011,10 +7017,11 @@ export default function AdminDashboardPage() {
 
                 {/* Row 2: Filters & Action Buttons */}
                 <div className="flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 pt-3 border-t border-slate-100 dark:border-slate-800/80">
-                  {/* Left Side: Custom Responsive Filters (Zero native full-screen OS selects!) */}
+                  {/* Left Side: Mobile Custom Pickers (< sm) + Classic Desktop Filters (sm+) */}
                   <div className="flex flex-col sm:flex-row sm:items-center sm:flex-wrap gap-2 w-full lg:w-auto min-w-0">
-                    <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 w-full sm:w-auto">
-                      <div className="w-full sm:w-48 min-w-0">
+                    {/* Mobile (< sm): Compact Custom Department & Type Pickers (Zero full-screen native popup) */}
+                    <div className="grid grid-cols-2 sm:hidden gap-2 w-full">
+                      <div className="w-full min-w-0">
                         <SearchableDepartmentSelect
                           value={departmentFilter}
                           onChange={setDepartmentFilter}
@@ -7029,7 +7036,7 @@ export default function AdminDashboardPage() {
                         />
                       </div>
 
-                      <div className="w-full sm:w-48 min-w-0">
+                      <div className="w-full min-w-0">
                         <SearchableResourceTypeSelect
                           value={resourceTypeFilter}
                           onChange={setResourceTypeFilter}
@@ -7041,6 +7048,40 @@ export default function AdminDashboardPage() {
                           language={language}
                         />
                       </div>
+                    </div>
+
+                    {/* Desktop & Tablet (sm+): Exact Classic Filter Selects Preserved Intact */}
+                    <div className="hidden sm:flex items-center gap-2 flex-wrap">
+                      <select
+                        value={departmentFilter}
+                        onChange={(e) => setDepartmentFilter(e.target.value)}
+                        className="px-3 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-200 font-semibold focus:outline-none cursor-pointer"
+                      >
+                        <option value="ALL">All Departments ({filteredResources.length})</option>
+                        {dynamicDepartments.map((dept) => (
+                          <option key={dept} value={dept}>
+                            {dept} Department
+                          </option>
+                        ))}
+                      </select>
+
+                      <select
+                        value={resourceTypeFilter}
+                        onChange={(e) => setResourceTypeFilter(e.target.value)}
+                        className="px-3 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-200 font-semibold focus:outline-none cursor-pointer"
+                      >
+                        <option value="ALL">All Material Types</option>
+                        <option value="NOTE">Lecture Notes</option>
+                        <option value="MID_QUESTION">Midterm Exams</option>
+                        <option value="FINAL_QUESTION">Final Exams</option>
+                        <option value="QUIZ_CT">Quiz &amp; Class Tests</option>
+                        <option value="LABS">All Lab Assets</option>
+                        <option value="LAB_MANUAL">Lab Manuals</option>
+                        <option value="LAB_QUIZ">Lab Quizzes</option>
+                        <option value="LAB_FINAL">Lab Finals</option>
+                        <option value="LAB_REPORT">Lab Reports</option>
+                        <option value="LAB_HAND_NOTE">Lab Hand Notes</option>
+                      </select>
                     </div>
 
                     {/* SUPER ADMIN EXCLUSIVE: Searchable Faculty Selector & 1-Click Material ZIP Archive Download (Stacks cleanly on mobile!) */}
@@ -7081,8 +7122,8 @@ export default function AdminDashboardPage() {
                           disabled={facultyFilterForMaterials === "ALL" || !facultyFilterForMaterials || downloadingFacultyZipId !== null}
                           className={`w-full sm:w-auto justify-center px-3 py-2 rounded-xl font-black text-xs flex items-center gap-1.5 transition-all shadow-md shrink-0 ${
                             facultyFilterForMaterials !== "ALL" && facultyFilterForMaterials
-                              ? "bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-emerald-600/30 cursor-pointer hover:scale-[1.02] active:scale-95"
-                              : "bg-slate-800 text-slate-400 border border-slate-700/60 cursor-not-allowed opacity-60"
+                              ? "bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white shadow-emerald-600/30 cursor-pointer hover:scale-[1.02] sm:hover:scale-105 active:scale-95"
+                              : "bg-slate-800 text-slate-400 sm:text-slate-500 border border-slate-700/60 cursor-not-allowed opacity-60 sm:opacity-50"
                           }`}
                           title={
                             facultyFilterForMaterials !== "ALL" && facultyFilterForMaterials
@@ -7091,11 +7132,11 @@ export default function AdminDashboardPage() {
                           }
                         >
                           <Download className={`w-3.5 h-3.5 shrink-0 ${downloadingFacultyZipId ? "animate-bounce" : ""}`} />
-                          <span className="truncate">
+                          <span className="truncate whitespace-nowrap">
                             {downloadingFacultyZipId
                               ? "Zipping..."
                               : facultyFilterForMaterials !== "ALL" && facultyFilterForMaterials
-                              ? `Download ZIP (${filteredResources.length})`
+                              ? `Download Faculty ZIP (${filteredResources.length})`
                               : "Download Faculty ZIP"}
                           </span>
                           <span className="text-[10px] bg-white/20 px-1 py-0.2 rounded font-black shrink-0">👑</span>
@@ -13138,19 +13179,15 @@ export default function AdminDashboardPage() {
       {showResourceModal && (
         <div
           onClick={closeResourceModal}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/75 backdrop-blur-sm animate-in fade-in"
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/70 backdrop-blur-sm animate-in fade-in"
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className="w-full sm:max-w-lg rounded-t-3xl sm:rounded-3xl bg-white dark:bg-[#0d1527] border-t sm:border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col max-h-[92dvh] sm:max-h-[90vh] overflow-hidden"
+            className="w-full max-w-lg rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 p-5 sm:p-8 shadow-2xl space-y-5 sm:space-y-6 max-h-[90dvh] overflow-y-auto"
           >
-            {/* Mobile Drag Handle Pill */}
-            <div className="sm:hidden w-10 h-1 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto mt-2.5 shrink-0" />
-
-            {/* Sticky Modal Header */}
-            <div className="px-4 py-3.5 sm:px-7 sm:py-5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0 bg-white/95 dark:bg-[#0d1527]/95 backdrop-blur-md">
+            <div className="flex items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="p-2 rounded-xl bg-blue-500/15 text-blue-500 shrink-0">
+                <div className="p-2 rounded-xl bg-blue-500/20 text-blue-500 shrink-0">
                   <FolderOpen className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
@@ -13165,289 +13202,299 @@ export default function AdminDashboardPage() {
               <button
                 type="button"
                 onClick={closeResourceModal}
-                className="p-2 rounded-xl text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 cursor-pointer"
+                className="p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors shrink-0 cursor-pointer"
                 aria-label="Close modal"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            <form onSubmit={handleSaveResource} className="flex flex-col flex-1 min-h-0 text-xs">
-              <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-7 sm:py-5 space-y-4">
-                {/* Target Department Selector (Custom Glassmorphism Picker — Zero native fullscreen OS popup) */}
-                <div>
-                  <div className="flex items-center justify-between gap-2 mb-1.5">
-                    <label className="font-bold text-slate-700 dark:text-slate-300">Target Department</label>
-                    <span className="text-[10px] text-blue-600 dark:text-blue-400 font-semibold truncate">
-                      {resDeptFilter === "ALL" ? "All Departments active" : `Filters ${resDeptFilter} courses & faculty`}
-                    </span>
-                  </div>
-                  <SearchableDepartmentSelect
-                    value={resDeptFilter}
-                    onChange={(nextDept) => {
-                      setResDeptFilter(nextDept);
-                      const matchingCourses =
-                        nextDept === "ALL"
-                          ? courses
-                          : courses.filter(
-                              (c) => (c.department || "CSE").trim().toUpperCase() === nextDept.trim().toUpperCase()
-                            );
-                      if (matchingCourses.length === 0) {
-                        setResCourseCode("");
-                      } else if (!resCourseCode || !matchingCourses.some((c) => c.code === resCourseCode)) {
-                        setResCourseCode(matchingCourses[0].code);
-                      }
-                      if (nextDept !== "ALL" && resTeacherId) {
-                        const teacher = teachers.find((t) => Number(t.id) === Number(resTeacherId));
-                        if (teacher && (teacher.department || "CSE").trim().toUpperCase() !== nextDept.trim().toUpperCase()) {
-                          setResTeacherId("");
-                        }
-                      }
-                    }}
-                    departments={dynamicDepartments}
-                    statsMap={departmentStatsMap}
-                    totalCoursesCount={courses.length}
-                    totalTeachersCount={teachers.length}
-                    mode="catalog"
-                    accentColor="blue"
-                    language={language}
-                  />
+            <form onSubmit={handleSaveResource} className="space-y-4 text-xs">
+              {/* Target Department Selector (Sleek inline picker — never overflows mobile or desktop) */}
+              <div>
+                <div className="flex items-center justify-between gap-2 mb-1">
+                  <label className="font-bold text-slate-700 dark:text-slate-300">Target Department</label>
+                  <span className="text-[10px] text-blue-600 dark:text-blue-400 font-semibold truncate">
+                    {resDeptFilter === "ALL" ? "All Departments active" : `Filters ${resDeptFilter} courses & faculty`}
+                  </span>
                 </div>
-
-                <div>
-                  <label className="font-bold text-slate-700 dark:text-slate-300 mb-1.5 block">Target Course *</label>
-                  <SearchableCourseSelect
-                    value={resCourseCode}
-                    onChange={setResCourseCode}
-                    courses={filteredModalCourses}
-                    placeholder={
-                      resDeptFilter === "ALL"
-                        ? `Search course across all departments (${courses.length} courses)...`
-                        : filteredModalCourses.length === 0
-                        ? `No courses found in ${resDeptFilter} department`
-                        : `Select ${resDeptFilter} course (${filteredModalCourses.length} available)...`
+                <SearchableDepartmentSelect
+                  value={resDeptFilter}
+                  onChange={(nextDept) => {
+                    setResDeptFilter(nextDept);
+                    const matchingCourses =
+                      nextDept === "ALL"
+                        ? courses
+                        : courses.filter(
+                            (c) => (c.department || "CSE").trim().toUpperCase() === nextDept.trim().toUpperCase()
+                          );
+                    if (matchingCourses.length === 0) {
+                      setResCourseCode("");
+                    } else if (!resCourseCode || !matchingCourses.some((c) => c.code === resCourseCode)) {
+                      setResCourseCode(matchingCourses[0].code);
                     }
-                  />
-                </div>
-
-                <div>
-                  <label className="font-bold text-slate-700 dark:text-slate-300 mb-1.5 block">Course Instructor / Faculty</label>
-                  <SearchableTeacherSelect
-                    value={resTeacherId}
-                    onChange={setResTeacherId}
-                    teachers={filteredModalTeachers}
-                    placeholder={
-                      resDeptFilter === "ALL"
-                        ? `Search faculty across all departments (${teachers.length} faculty)...`
-                        : filteredModalTeachers.length === 0
-                        ? `No faculty found in ${resDeptFilter} department (or select General)`
-                        : `Select ${resDeptFilter} faculty (${filteredModalTeachers.length} available) or general...`
+                    if (nextDept !== "ALL" && resTeacherId) {
+                      const teacher = teachers.find((t) => Number(t.id) === Number(resTeacherId));
+                      if (teacher && (teacher.department || "CSE").trim().toUpperCase() !== nextDept.trim().toUpperCase()) {
+                        setResTeacherId("");
+                      }
                     }
-                  />
+                  }}
+                  departments={dynamicDepartments}
+                  statsMap={departmentStatsMap}
+                  totalCoursesCount={courses.length}
+                  totalTeachersCount={teachers.length}
+                  mode="catalog"
+                  variant="classic"
+                  accentColor="blue"
+                  language={language}
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 mb-1 block">Target Course *</label>
+                <SearchableCourseSelect
+                  value={resCourseCode}
+                  onChange={setResCourseCode}
+                  courses={filteredModalCourses}
+                  placeholder={
+                    resDeptFilter === "ALL"
+                      ? `Search course across all departments (${courses.length} courses)...`
+                      : filteredModalCourses.length === 0
+                      ? `No courses found in ${resDeptFilter} department`
+                      : `Select ${resDeptFilter} course (${filteredModalCourses.length} available)...`
+                  }
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 mb-1 block">Course Instructor / Faculty</label>
+                <SearchableTeacherSelect
+                  value={resTeacherId}
+                  onChange={setResTeacherId}
+                  teachers={filteredModalTeachers}
+                  placeholder={
+                    resDeptFilter === "ALL"
+                      ? `Search faculty across all departments (${teachers.length} faculty)...`
+                      : filteredModalTeachers.length === 0
+                      ? `No faculty found in ${resDeptFilter} department (or select General)`
+                      : `Select ${resDeptFilter} faculty (${filteredModalTeachers.length} available) or general...`
+                  }
+                />
+              </div>
+
+              <div>
+                <label className="font-bold text-slate-700 dark:text-slate-300 mb-1 block">Material Title *</label>
+                <input
+                  type="text"
+                  required
+                  value={resTitle}
+                  onChange={(e) => setResTitle(e.target.value)}
+                  placeholder={
+                    resType === "QUIZ_CT" || resType === "LAB_QUIZ"
+                      ? `e.g. ${resCourseCode || "CSE"} Quiz & CT Question 1 (or CT-1, CT-2, Section A)`
+                      : "e.g. Lecture Slides - Graph BFS & DFS Traversal"
+                  }
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-blue-500 font-medium"
+                />
+              </div>
+
+              {/* Clean 1-col on mobile, aligned 2-col on desktop with guaranteed single-line labels & matching control heights */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                <div className="min-w-0">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center h-4 whitespace-nowrap">
+                    Material Type *
+                  </label>
+                  <select
+                    value={resType}
+                    onChange={(e) => setResType(e.target.value)}
+                    className="w-full h-[38px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-blue-500 font-medium"
+                  >
+                    <option value="NOTE">Lecture Hand Note / Slides</option>
+                    <option value="MID_QUESTION">Midterm Question Paper</option>
+                    <option value="FINAL_QUESTION">Final Exam Paper</option>
+                    <option value="QUIZ_CT">Quiz / Class Test (CT)</option>
+                    <option value="LAB_MANUAL">Lab Manual / Experiment Sheet</option>
+                    <option value="LAB_QUIZ">Lab Quiz Paper</option>
+                    <option value="LAB_FINAL">Lab Final Examination</option>
+                    <option value="LAB_REPORT">Lab Report Sample</option>
+                    <option value="LAB_HAND_NOTE">Lab Hand Note</option>
+                  </select>
                 </div>
 
-                <div>
-                  <label className="font-bold text-slate-700 dark:text-slate-300 mb-1.5 block">Material Title *</label>
+                <div className="min-w-0">
+                  <label className="font-bold text-slate-700 dark:text-slate-300 mb-1 flex items-center justify-between gap-1 h-4 whitespace-nowrap">
+                    <span>Semester *</span>
+                    <span className="text-[10px] font-medium text-slate-400">(e.g. Fall 2026)</span>
+                  </label>
                   <input
                     type="text"
                     required
-                    value={resTitle}
-                    onChange={(e) => setResTitle(e.target.value)}
-                    placeholder={
-                      resType === "QUIZ_CT" || resType === "LAB_QUIZ"
-                        ? `e.g. ${resCourseCode || "CSE"} Quiz & CT Question 1 (or CT-1, CT-2, Section A)`
-                        : "e.g. Lecture Slides - Graph BFS & DFS Traversal"
-                    }
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-blue-500 font-medium text-xs sm:text-sm"
-                  />
-                </div>
-
-                {/* Stacked on Mobile (grid-cols-1) so never misaligned; aligned 2-col on Desktop (sm:grid-cols-2) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 sm:gap-3 items-start">
-                  <div>
-                    <label className="font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center h-4">
-                      <span>Material Type *</span>
-                    </label>
-                    <SearchableResourceTypeSelect
-                      value={resType}
-                      onChange={setResType}
-                      allowClear={false}
-                      accentColor="blue"
-                      language={language}
-                    />
-                  </div>
-
-                  <div>
-                    <label className="font-bold text-slate-700 dark:text-slate-300 mb-1.5 flex items-center justify-between gap-1 h-4">
-                      <span className="truncate">Semester *</span>
-                      <span className="text-[10px] font-medium text-slate-400 shrink-0">e.g. Fall 2026</span>
-                    </label>
-                    <SearchableSemesterSelect
-                      required
-                      value={resSemester}
-                      onChange={(sem) => {
-                        setResSemester(sem);
-                        const m = sem.match(/(20\d\d)/);
-                        if (m) setResYear(parseInt(m[1], 10));
-                      }}
-                      placeholder="e.g. Fall 2026"
-                      error={resourceDupCheck.isDuplicate}
-                      language={language}
-                    />
-                  </div>
-                </div>
-
-                {/* If editing an existing resource, allow viewing / editing the course video lecture link right here */}
-                {editingResource && (
-                  <div>
-                    <label className="font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between gap-2 mb-1.5 flex-wrap">
-                      <span className="flex items-center gap-1.5">
-                        <span className="px-1.5 py-0.5 rounded bg-red-600 text-white font-black text-[9px] tracking-wide inline-flex items-center gap-1 shadow-2xs">
-                          ▶ YouTube
-                        </span>
-                        <span>Course Video Lecture / Walkthrough (Optional)</span>
-                      </span>
-                      {resCourseVideoUrl && (
-                        <a
-                          href={resCourseVideoUrl}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="text-[10px] text-red-500 font-bold hover:underline flex items-center gap-1"
-                        >
-                          <span>Preview Link</span>
-                          <ExternalLink className="w-3 h-3" />
-                        </a>
-                      )}
-                    </label>
-                    <div className="relative">
-                      <input
-                        type="url"
-                        value={resCourseVideoUrl}
-                        onChange={(e) => setResCourseVideoUrl(e.target.value)}
-                        placeholder="https://www.youtube.com/playlist?list=... or video link"
-                        className="w-full pl-9 pr-8 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-red-500 font-medium text-xs font-mono transition-colors"
-                      />
-                      <div className="absolute left-3 top-1/2 -translate-y-1/2 text-red-500 pointer-events-none">
-                        <Video className="w-4 h-4" />
-                      </div>
-                      {resCourseVideoUrl && (
-                        <button
-                          type="button"
-                          onClick={() => setResCourseVideoUrl("")}
-                          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
-                          title="Clear video link"
-                        >
-                          <X className="w-3.5 h-3.5" />
-                        </button>
-                      )}
-                    </div>
-                    <p className="text-[10px] text-slate-400 mt-1">
-                      YouTube playlist or lecture video for {resCourseCode}.
-                    </p>
-                  </div>
-                )}
-
-                {(resType === "QUIZ_CT" || resType === "LAB_QUIZ") && (
-                  <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
-                    <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
-                    <span>
-                      {language === "bn"
-                        ? "একই সেমিস্টারে একাধিক কুইজ / সিটি প্রশ্ন আপলোড অনুমোদিত (যেমন: CT 1, CT 2, CT 3, Section A/B)।"
-                        : "Supported: Multiple Quiz & CT questions can be uploaded for the same semester (e.g. CT 1, CT 2, CT 3, Section A/B)."}
-                    </span>
-                  </div>
-                )}
-
-                <DuplicateWarningBanner
-                  checking={resourceDupCheck.checkingDuplicate}
-                  duplicateInfo={resourceDupCheck.duplicateInfo}
-                  language={language}
-                />
-
-                {/* Direct Multi-Page / Device File Upload with Auto-Merge to 1 PDF */}
-                <div>
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-2">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <label className="font-bold text-slate-700 dark:text-slate-300">
-                        Attach Material / Examination File *
-                      </label>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold border border-emerald-500/20 shrink-0">
-                        Multi-Page Auto-Merge
-                      </span>
-                    </div>
-                    <span className="text-[10px] text-blue-600 dark:text-blue-400 font-medium">
-                      Question Paper Page 1 &amp; 2 Auto-Merge into 1 PDF
-                    </span>
-                  </div>
-
-                  <MultiPageUploader
-                    key={editingResource?.id ? `edit-res-${editingResource.id}-${resFileUrl}` : `new-res-${resFileUrl}`}
-                    uploadFn={api.admin.uploadMaterialFile}
-                    maxFileSizeMb={0}
-                    onUploadSuccess={(res) => {
-                      setResFileUrl(res.url);
-                      setResFileName(res.fileName || "");
-                      setResFileSize(res.fileSize || "");
-                      const isGenericTitle =
-                        !resTitle.trim() ||
-                        resTitle.toLowerCase().startsWith("whatsapp") ||
-                        resTitle.toLowerCase().startsWith("img_") ||
-                        resTitle.toLowerCase().startsWith("screenshot") ||
-                        resTitle.toLowerCase().startsWith("document") ||
-                        resTitle.toLowerCase().startsWith("file");
-
-                      if (isGenericTitle) {
-                        setResTitle(smartModalUploadMeta.smartBaseTitle);
-                      }
+                    value={resSemester}
+                    onChange={(e) => {
+                      setResSemester(e.target.value);
+                      const m = e.target.value.match(/(20\d\d)/);
+                      if (m) setResYear(parseInt(m[1], 10));
                     }}
-                    onClear={() => {
-                      setResFileUrl("");
-                      setResFileName("");
-                      setResFileSize("");
-                    }}
-                    onInspectExisting={
-                      editingResource && resFileUrl
-                        ? () =>
-                            setViewingResource({
-                              ...editingResource,
-                              fileUrl: resFileUrl,
-                              title: resTitle || editingResource.title,
-                              type: resType,
-                              semesterName: resSemester,
-                              courseCode: resCourseCode || editingResource.course?.code,
-                            })
-                        : undefined
-                    }
-                    initialUrl={resFileUrl}
-                    initialFileName={resFileName}
-                    initialFileSize={resFileSize}
-                    titleHint={
-                      resTitle.trim() &&
-                      !resTitle.toLowerCase().startsWith("whatsapp") &&
-                      !resTitle.toLowerCase().startsWith("img_") &&
-                      !resTitle.toLowerCase().startsWith("screenshot")
-                        ? resTitle
-                        : smartModalUploadMeta.smartFileName
-                    }
-                    language="en"
-                    accentColor="blue"
+                    placeholder="e.g. Fall 2026"
+                    className={`w-full h-[38px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-blue-500 font-medium ${
+                      resourceDupCheck.isDuplicate
+                        ? "border-red-500 ring-2 ring-red-500/20"
+                        : "border-slate-200 dark:border-slate-800"
+                    }`}
                   />
                 </div>
               </div>
 
-              {/* Sticky Modal Footer */}
-              <div className="px-4 py-3.5 sm:px-7 sm:py-4 border-t border-slate-200 dark:border-slate-800 bg-white/95 dark:bg-[#0d1527]/95 backdrop-blur-md flex items-center gap-2.5 sm:justify-end shrink-0">
+              {/* If editing an existing resource, allow viewing / editing the course video lecture link right here */}
+              {editingResource && (
+                <div>
+                  <label className="font-bold text-slate-700 dark:text-slate-300 flex items-center justify-between gap-2 mb-1 flex-wrap">
+                    <span className="flex items-center gap-1.5">
+                      <span className="px-1.5 py-0.5 rounded bg-red-600 text-white font-black text-[9px] tracking-wide inline-flex items-center gap-1 shadow-2xs">
+                        ▶ YouTube
+                      </span>
+                      <span>Course Video Lecture / Walkthrough (Optional)</span>
+                    </span>
+                    {resCourseVideoUrl && (
+                      <a
+                        href={resCourseVideoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="text-[10px] text-red-500 font-bold hover:underline flex items-center gap-1"
+                      >
+                        <span>Preview Link</span>
+                        <ExternalLink className="w-3 h-3" />
+                      </a>
+                    )}
+                  </label>
+                  <div className="relative">
+                    <input
+                      type="url"
+                      value={resCourseVideoUrl}
+                      onChange={(e) => setResCourseVideoUrl(e.target.value)}
+                      placeholder="https://www.youtube.com/playlist?list=... or video link"
+                      className="w-full pl-9 pr-8 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-500 focus:outline-none focus:border-red-500 font-medium text-xs font-mono transition-colors"
+                    />
+                    <div className="absolute left-3 top-1/2 -translate-y-1/2 text-red-500 pointer-events-none">
+                      <Video className="w-4 h-4" />
+                    </div>
+                    {resCourseVideoUrl && (
+                      <button
+                        type="button"
+                        onClick={() => setResCourseVideoUrl("")}
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
+                        title="Clear video link"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                  <p className="text-[10px] text-slate-400 mt-1">
+                    YouTube playlist or lecture video for {resCourseCode}.
+                  </p>
+                </div>
+              )}
+
+              {(resType === "QUIZ_CT" || resType === "LAB_QUIZ") && (
+                <div className="flex items-center gap-2 px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 text-[11px] font-semibold">
+                  <span className="flex h-2 w-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                  <span>
+                    {language === "bn"
+                      ? "একই সেমিস্টারে একাধিক কুইজ / সিটি প্রশ্ন আপলোড অনুমোদিত (যেমন: CT 1, CT 2, CT 3, Section A/B)।"
+                      : "Supported: Multiple Quiz & CT questions can be uploaded for the same semester (e.g. CT 1, CT 2, CT 3, Section A/B)."}
+                  </span>
+                </div>
+              )}
+
+              <DuplicateWarningBanner
+                checking={resourceDupCheck.checkingDuplicate}
+                duplicateInfo={resourceDupCheck.duplicateInfo}
+                language={language}
+              />
+
+              {/* Direct Multi-Page / Device File Upload with Auto-Merge to 1 PDF */}
+              <div>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1 mb-1.5">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <label className="font-bold text-slate-700 dark:text-slate-300">
+                      Attach Material / Examination File *
+                    </label>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 font-semibold border border-emerald-500/20 shrink-0">
+                      Multi-Page Auto-Merge
+                    </span>
+                  </div>
+                  <span className="text-[10px] text-blue-600 dark:text-blue-400 font-medium">
+                    Question Paper Page 1 &amp; 2 Auto-Merge into 1 PDF
+                  </span>
+                </div>
+
+                <MultiPageUploader
+                  key={editingResource?.id ? `edit-res-${editingResource.id}-${resFileUrl}` : `new-res-${resFileUrl}`}
+                  uploadFn={api.admin.uploadMaterialFile}
+                  maxFileSizeMb={0}
+                  onUploadSuccess={(res) => {
+                    setResFileUrl(res.url);
+                    setResFileName(res.fileName || "");
+                    setResFileSize(res.fileSize || "");
+                    const isGenericTitle =
+                      !resTitle.trim() ||
+                      resTitle.toLowerCase().startsWith("whatsapp") ||
+                      resTitle.toLowerCase().startsWith("img_") ||
+                      resTitle.toLowerCase().startsWith("screenshot") ||
+                      resTitle.toLowerCase().startsWith("document") ||
+                      resTitle.toLowerCase().startsWith("file");
+
+                    if (isGenericTitle) {
+                      setResTitle(smartModalUploadMeta.smartBaseTitle);
+                    }
+                  }}
+                  onClear={() => {
+                    setResFileUrl("");
+                    setResFileName("");
+                    setResFileSize("");
+                  }}
+                  onInspectExisting={
+                    editingResource && resFileUrl
+                      ? () =>
+                          setViewingResource({
+                            ...editingResource,
+                            fileUrl: resFileUrl,
+                            title: resTitle || editingResource.title,
+                            type: resType,
+                            semesterName: resSemester,
+                            courseCode: resCourseCode || editingResource.course?.code,
+                          })
+                      : undefined
+                  }
+                  initialUrl={resFileUrl}
+                  initialFileName={resFileName}
+                  initialFileSize={resFileSize}
+                  titleHint={
+                    resTitle.trim() &&
+                    !resTitle.toLowerCase().startsWith("whatsapp") &&
+                    !resTitle.toLowerCase().startsWith("img_") &&
+                    !resTitle.toLowerCase().startsWith("screenshot")
+                      ? resTitle
+                      : smartModalUploadMeta.smartFileName
+                  }
+                  language="en"
+                  accentColor="blue"
+                />
+              </div>
+
+              <div className="pt-4 flex items-center justify-end gap-3 border-t border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
                   onClick={closeResourceModal}
-                  className="px-4 py-3 sm:py-2.5 rounded-xl font-bold text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white bg-slate-100 dark:bg-slate-800/80 sm:bg-transparent transition-colors cursor-pointer"
+                  className="px-4 py-2.5 rounded-xl font-bold text-xs text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={savingResource || resourceDupCheck.isDuplicate}
-                  className="flex-1 sm:flex-none px-5 py-3 sm:py-2.5 rounded-xl font-extrabold text-xs bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-md shadow-blue-600/25 disabled:opacity-50 transition-all cursor-pointer active:scale-[0.98]"
+                  className="px-5 py-2.5 rounded-xl font-bold text-xs bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-md shadow-blue-600/25 disabled:opacity-50 transition-all cursor-pointer"
                 >
                   {savingResource ? "Saving..." : editingResource ? "Update Resource" : "Upload Material"}
                 </button>

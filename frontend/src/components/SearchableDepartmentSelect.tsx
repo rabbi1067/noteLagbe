@@ -21,6 +21,7 @@ interface SearchableDepartmentSelectProps {
   allLabel?: string;
   mode?: "resources" | "catalog";
   compact?: boolean;
+  variant?: "card" | "classic";
   accentColor?: "blue" | "emerald";
   language?: "en" | "bn";
 }
@@ -53,6 +54,7 @@ export default function SearchableDepartmentSelect({
   allLabel,
   mode = "catalog",
   compact = false,
+  variant = "card",
   accentColor = "blue",
   language = "en",
 }: SearchableDepartmentSelectProps) {
@@ -132,63 +134,88 @@ export default function SearchableDepartmentSelect({
   };
 
   const resolvedAllLabel = allLabel || (isBn ? "সকল ডিপার্টমেন্ট" : "All Departments");
-  const triggerPrimary =
-    value === "ALL"
-      ? resolvedAllLabel
-      : `${value} Department`;
+  const isClassic = variant === "classic";
+  const triggerPrimary = isClassic
+    ? value === "ALL"
+      ? `${resolvedAllLabel} (${totalCoursesCount} ${isBn ? "কোর্স" : "Courses"}, ${totalTeachersCount} ${isBn ? "শিক্ষক" : "Faculty"})`
+      : `${value} Department (${selectedStats?.courses ?? 0} ${isBn ? "কোর্স" : "courses"}, ${selectedStats?.teachers ?? 0} ${isBn ? "শিক্ষক" : "faculty"})`
+    : value === "ALL"
+    ? resolvedAllLabel
+    : `${value} Department`;
   const triggerSecondary = getSummaryText(value, selectedStats);
 
   return (
     <div ref={containerRef} className="relative w-full">
-      <button
-        type="button"
-        onClick={() => setIsOpen((prev) => !prev)}
-        className={`w-full ${
-          compact ? "px-3 py-2 sm:py-2.5 rounded-2xl" : "px-3.5 py-2.5 rounded-xl"
-        } text-left transition-all flex items-center justify-between gap-2 cursor-pointer border ${
-          isOpen
-            ? isBlue
-              ? "border-blue-500 ring-2 ring-blue-500/20 bg-white dark:bg-slate-900 shadow-sm"
-              : "border-emerald-500 ring-2 ring-emerald-500/20 bg-white dark:bg-slate-900 shadow-sm"
-            : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700"
-        }`}
-      >
-        <div className="flex items-center gap-2 min-w-0 flex-1">
-          <div
-            className={`${
-              compact ? "w-6 h-6 rounded-lg" : "w-7 h-7 rounded-lg"
-            } flex items-center justify-center shrink-0 ${
-              value !== "ALL"
-                ? isBlue
-                  ? "bg-blue-500/15 text-blue-600 dark:text-blue-400"
-                  : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
-                : "bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
-            }`}
-          >
-            <Building2 className="w-3.5 h-3.5" />
-          </div>
-
-          <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
-            <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
-              {triggerPrimary}
-            </span>
-            {!compact && (
-              <span className="hidden xs:inline-block sm:inline-block text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0 font-mono">
-                {triggerSecondary}
-              </span>
-            )}
-          </div>
-        </div>
-
-        <ChevronDown
-          className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 ${
-            isOpen ? (isBlue ? "rotate-180 text-blue-500" : "rotate-180 text-emerald-500") : ""
+      {isClassic ? (
+        <button
+          type="button"
+          onClick={() => setIsOpen((prev) => !prev)}
+          className={`w-full h-[38px] px-3.5 rounded-xl bg-slate-50 dark:bg-slate-900 border text-left transition-all flex items-center justify-between gap-2 cursor-pointer text-xs font-semibold ${
+            isOpen
+              ? isBlue
+                ? "border-blue-500 ring-2 ring-blue-500/20 text-slate-900 dark:text-white"
+                : "border-emerald-500 ring-2 ring-emerald-500/20 text-slate-900 dark:text-white"
+              : "border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white hover:border-slate-300 dark:hover:border-slate-700"
           }`}
-        />
-      </button>
+        >
+          <span className="truncate min-w-0 flex-1">{triggerPrimary}</span>
+          <ChevronDown
+            className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 ${
+              isOpen ? (isBlue ? "rotate-180 text-blue-500" : "rotate-180 text-emerald-500") : ""
+            }`}
+          />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setIsOpen((prev) => !prev)}
+          className={`w-full ${
+            compact ? "px-3 py-2 sm:py-2.5 rounded-2xl" : "px-3.5 py-2.5 rounded-xl"
+          } text-left transition-all flex items-center justify-between gap-2 cursor-pointer border ${
+            isOpen
+              ? isBlue
+                ? "border-blue-500 ring-2 ring-blue-500/20 bg-white dark:bg-slate-900 shadow-sm"
+                : "border-emerald-500 ring-2 ring-emerald-500/20 bg-white dark:bg-slate-900 shadow-sm"
+              : "border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 hover:border-slate-300 dark:hover:border-slate-700"
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0 flex-1">
+            <div
+              className={`${
+                compact ? "w-6 h-6 rounded-lg" : "w-7 h-7 rounded-lg"
+              } flex items-center justify-center shrink-0 ${
+                value !== "ALL"
+                  ? isBlue
+                    ? "bg-blue-500/15 text-blue-600 dark:text-blue-400"
+                    : "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                  : "bg-slate-200/70 dark:bg-slate-800 text-slate-500 dark:text-slate-400"
+              }`}
+            >
+              <Building2 className="w-3.5 h-3.5" />
+            </div>
+
+            <div className="min-w-0 flex-1 flex items-center justify-between gap-2">
+              <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                {triggerPrimary}
+              </span>
+              {!compact && (
+                <span className="hidden xs:inline-block sm:inline-block text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-200/70 dark:bg-slate-800 text-slate-600 dark:text-slate-300 shrink-0 font-mono">
+                  {triggerSecondary}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <ChevronDown
+            className={`w-4 h-4 text-slate-400 shrink-0 transition-transform duration-200 ${
+              isOpen ? (isBlue ? "rotate-180 text-blue-500" : "rotate-180 text-emerald-500") : ""
+            }`}
+          />
+        </button>
+      )}
 
       {isOpen && (
-        <div className="absolute z-50 left-0 right-0 mt-1.5 p-2 rounded-2xl bg-white dark:bg-[#0b1324] border border-slate-200 dark:border-slate-700/90 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 space-y-2 min-w-[230px]">
+        <div className="absolute z-50 left-0 right-0 mt-1.5 p-2 rounded-2xl bg-white dark:bg-[#0b1324] border border-slate-200 dark:border-slate-700/90 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150 space-y-2 w-full">
           {departments.length > 5 && (
             <div className="relative flex items-center">
               <Search className="w-3.5 h-3.5 absolute left-3 text-slate-400 pointer-events-none" />

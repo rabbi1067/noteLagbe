@@ -793,7 +793,7 @@ export default function MultiPageUploader({
               <span>Camera Scan</span>
             </span>
             <span className="text-[10px] text-slate-400 font-semibold ml-1">
-              (Max {maxFileSizeMb} MB • Large Notes & Slides Supported)
+              ({maxFileSizeMb > 0 ? `Max ${maxFileSizeMb} MB` : "Unlimited Size"} • Large Notes & Slides Supported)
             </span>
           </div>
 
