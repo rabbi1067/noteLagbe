@@ -23,8 +23,8 @@ export interface SectionGroupItem {
   createdAt: string;
 }
 
-// In-memory cache for ultra-fast response and server-side state persistence
-let inMemorySectionGroups: SectionGroupItem[] = [...(defaultGroups as SectionGroupItem[])];
+// In-memory cache for ultra-fast response and server-side state persistence (starts clean, zero demo data)
+let inMemorySectionGroups: SectionGroupItem[] = [];
 
 export function detectPlatform(url: string): SectionGroupItem["groupPlatform"] {
   const clean = (url || "").toLowerCase().trim();
@@ -120,13 +120,43 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // 2. Normalization
-    const cleanCode = courseCode.toUpperCase().replace(/\s+/g, "").trim();
-    const cleanSection = String(sectionNumber).trim().replace(/^\.+/, "");
+    // 2. Normalization & Constraints
+    const cleanCode = courseCode.toUpperCase().replace(/\s+/g, "").trim().slice(0, 15);
+    const cleanSection = String(sectionNumber).trim().replace(/^\.+/, "").slice(0, 3);
     const cleanSem = semester.trim();
-    const cleanInitial = facultyInitial.toUpperCase().replace(/[\[\]]/g, "").trim();
-    const cleanLink = groupLink.trim();
+    const cleanInitial = facultyInitial.toUpperCase().replace(/[\[\]]/g, "").trim().slice(0, 10);
+    const cleanFacultyName = facultyName.trim().slice(0, 80);
+    const cleanCourseTitle = courseTitle.trim().slice(0, 120);
+    const cleanLink = groupLink.trim().slice(0, 300);
     const fullSectionCode = `${cleanCode}.${cleanSection}`;
+
+    // 2a. Strict Numeric & Format Validation
+    if (!/^\d{1,3}$/.test(cleanSection)) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "INVALID_SECTION",
+          message: "Section number must be a valid number up to 3 digits (e.g. 1 to 999).",
+        },
+        { status: 400 }
+      );
+    }
+
+    if (!/^https?:\/\//i.test(cleanLink) || cleanLink.length < 10) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "INVALID_LINK",
+          message: "Please enter a valid URL (starting with http:// or https://, minimum 10 characters).",
+        },
+        { status: 400 }
+      );
+    }
+
+    // 2b. Default Initial Description if user didn't provide one
+    const finalDescription = description && description.trim().length > 0
+      ? description.trim().slice(0, 180)
+      : `Official classroom discussion, study materials & announcements for ${cleanSem} Section ${cleanSection}.`;
 
     // 3. Strict Duplicate Prevention (courseCode + sectionNumber + semester)
     const existingIndex = inMemorySectionGroups.findIndex(
@@ -162,15 +192,15 @@ export async function POST(request: NextRequest) {
       courseCode: cleanCode,
       sectionNumber: cleanSection,
       fullSectionCode,
-      courseTitle: courseTitle.trim(),
+      courseTitle: cleanCourseTitle,
       semester: cleanSem,
       facultyInitial: cleanInitial,
-      facultyName: facultyName.trim(),
+      facultyName: cleanFacultyName,
       facultyEmail: facultyEmail?.trim() || undefined,
       facultyAvatar: facultyAvatar?.trim() || undefined,
       groupPlatform: detectedPlatform,
       groupLink: cleanLink,
-      description: description?.trim() || undefined,
+      description: finalDescription,
       memberCount: 1,
       isVerified: true,
       createdAt: new Date().toISOString(),

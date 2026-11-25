@@ -44,10 +44,8 @@ const LOCAL_STORAGE_KEY = "notelagbe_section_groups_custom";
 
 export default function FindSectionGroupTool({ language }: FindSectionGroupToolProps) {
   const { departments: liveDepartments, loading: deptsLoading } = useSeuDepartments();
-  const [groups, setGroups] = useState<SectionGroupItem[]>(() => {
-    // 1. Initial hydration: Default verified SEU groups + client additions
-    return (defaultGroups as SectionGroupItem[]) || [];
-  });
+  // Starts completely clean (zero demo data)
+  const [groups, setGroups] = useState<SectionGroupItem[]>([]);
   const [loading, setLoading] = useState(false);
 
   // Filters & Universal Live Search
@@ -85,7 +83,7 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
     return getRollingAcademicSemesters(new Date(), 2);
   }, []);
 
-  // Sync with API and LocalStorage on mount
+  // Sync with API and LocalStorage on mount (Cleans all demo data)
   useEffect(() => {
     async function loadSectionGroups() {
       setLoading(true);
@@ -94,16 +92,36 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
         if (res.ok) {
           const json = await res.json();
           if (json.groups && Array.isArray(json.groups)) {
-            // Also merge any local-only groups saved by user
+            // Also merge any clean custom user groups from localStorage
             let savedLocal: SectionGroupItem[] = [];
             try {
               const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-              if (raw) savedLocal = JSON.parse(raw);
+              if (raw) {
+                const parsed = JSON.parse(raw);
+                // Wipe any old seed/demo items
+                savedLocal = Array.isArray(parsed)
+                  ? parsed.filter((m: any) => !m.id?.startsWith("sec-seu-") && !m.groupLink?.includes("sample-"))
+                  : [];
+                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(savedLocal));
+              }
             } catch {}
 
-            const merged = [...json.groups];
+            // Filter out any demo data from API response as well
+            const cleanApiGroups = json.groups.filter(
+              (m: any) => !m.id?.startsWith("sec-seu-") && !m.groupLink?.includes("sample-")
+            );
+
+            const merged = [...cleanApiGroups];
             for (const item of savedLocal) {
-              if (!merged.some((m) => m.id === item.id || (m.courseCode === item.courseCode && m.sectionNumber === item.sectionNumber && m.semester === item.semester))) {
+              if (
+                !merged.some(
+                  (m) =>
+                    m.id === item.id ||
+                    (m.courseCode === item.courseCode &&
+                      m.sectionNumber === item.sectionNumber &&
+                      m.semester === item.semester)
+                )
+              ) {
                 merged.unshift(item);
               }
             }
@@ -230,11 +248,11 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
     }
 
     const cleanSection = formSectionNumber.trim().replace(/^\.+/, "");
-    if (!cleanSection) {
+    if (!cleanSection || !/^\d{1,3}$/.test(cleanSection)) {
       toast.error(
         language === "bn"
-          ? "অনুগ্রহ করে সেকশন নম্বর ইনপুট দিন (যেমন: 8 বা 12)।"
-          : "Please enter a section number (e.g. 8 or 12)."
+          ? "অনুগ্রহ করে ১ থেকে ৩ সংখ্যার মধ্যে একটি সঠিক সেকশন নম্বর দিন (যেমন: 8 বা 12)।"
+          : "Please enter a valid section number between 1 and 3 digits (e.g. 8 or 12)."
       );
       return;
     }
@@ -266,11 +284,21 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
       return;
     }
 
-    if (!formGroupLink.trim()) {
+    const cleanLink = formGroupLink.trim();
+    if (!cleanLink || !/^https?:\/\//i.test(cleanLink) || cleanLink.length < 10) {
       toast.error(
         language === "bn"
-          ? "অনুগ্রহ করে হোয়াটসঅ্যাপ বা মেসেঞ্জার গ্রুপ ইনভাইট লিংক দিন।"
-          : "Please provide a valid group invite link."
+          ? "অনুগ্রহ করে একটি সঠিক ও কার্যকর লিংক দিন (যেমন: https://chat.whatsapp.com/... বা https://m.me/j/...)"
+          : "Please provide a valid group invite URL starting with http:// or https://"
+      );
+      return;
+    }
+
+    if (cleanLink.length > 300) {
+      toast.error(
+        language === "bn"
+          ? "গ্রুপ লিংক সর্বোচ্চ ৩০০ অক্ষরের মধ্যে হতে হবে।"
+          : "Group link cannot exceed 300 characters."
       );
       return;
     }
@@ -285,6 +313,13 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
       return;
     }
 
+    // 3. Smart Initial Description (if empty, generates balanced standard description)
+    const initialDefaultDesc =
+      language === "bn"
+        ? `${formSemester} সেকশন ${cleanSection} এর অফিসিয়াল ক্লাসরুম আলোচনা, লেকচার নোট ও নোটিশ গ্রুপ।`
+        : `Official classroom discussion, study materials & announcements for ${formSemester} Section ${cleanSection}.`;
+    const finalDescription = formDescription.trim() ? formDescription.trim().slice(0, 180) : initialDefaultDesc;
+
     setIsSubmitting(true);
 
     const payload = {
@@ -297,9 +332,9 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
       facultyName: formFacultyName.trim(),
       facultyEmail: formFacultyEmail.trim() || undefined,
       facultyAvatar: formFacultyAvatar || undefined,
-      groupLink: formGroupLink.trim(),
+      groupLink: cleanLink,
       groupPlatform: detectedPlatform,
-      description: formDescription.trim() || undefined,
+      description: finalDescription,
     };
 
     try {
@@ -727,12 +762,17 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                     )}
                   </div>
 
-                  {/* Description if provided */}
-                  {group.description && (
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 italic line-clamp-2 bg-slate-50 dark:bg-slate-950/50 p-2 rounded-xl border border-slate-100 dark:border-slate-800/60">
-                      &ldquo;{group.description}&rdquo;
+                  {/* Card Description (Always uniform height & styled) */}
+                  <div className="bg-slate-50 dark:bg-slate-950/50 p-2.5 rounded-xl border border-slate-100 dark:border-slate-800/60 min-h-[46px] flex items-center">
+                    <p className="text-[11px] text-slate-500 dark:text-slate-400 italic line-clamp-2 leading-relaxed">
+                      &ldquo;
+                      {group.description ||
+                        (language === "bn"
+                          ? `${group.semester} সেকশন ${group.sectionNumber} এর অফিসিয়াল ক্লাসরুম আলোচনা, লেকচার ও নোটিশ গ্রুপ।`
+                          : `Official classroom discussion, study materials & announcements for ${group.semester} Section ${group.sectionNumber}.`)}
+                      &rdquo;
                     </p>
-                  )}
+                  </div>
 
                   {/* Bottom Actions: 1-Click Join & Copy Link */}
                   <div className="pt-2 flex items-center gap-2">
@@ -893,16 +933,22 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
 
               {/* Section Number & Semester Grid */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {/* Section Number */}
+                {/* Section Number (Max 3 Digits) */}
                 <div className="space-y-1.5">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    {language === "bn" ? "সেকশন নম্বর *" : "Section Number *"}
-                  </label>
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                      {language === "bn" ? "সেকশন নম্বর *" : "Section Number *"}
+                    </label>
+                    <span className="text-[10px] text-slate-400 font-mono">
+                      {language === "bn" ? "সর্বোচ্চ ৩ সংখ্যা" : "Max 3 digits"}
+                    </span>
+                  </div>
                   <input
                     type="text"
+                    maxLength={3}
                     value={formSectionNumber}
-                    onChange={(e) => setFormSectionNumber(e.target.value.replace(/[^0-9]/g, ""))}
-                    placeholder="e.g. 8 or 12"
+                    onChange={(e) => setFormSectionNumber(e.target.value.replace(/[^0-9]/g, "").slice(0, 3))}
+                    placeholder="e.g. 8, 12"
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-bold font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                   />
                 </div>
@@ -1043,7 +1089,7 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                 )}
               </div>
 
-              {/* Group Invite Link (Real-time auto-platform detection) */}
+              {/* Group Invite Link (Real-time auto-platform detection & limit) */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
                   <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
@@ -1057,29 +1103,46 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                 </div>
                 <input
                   type="url"
+                  maxLength={300}
                   value={formGroupLink}
-                  onChange={(e) => setFormGroupLink(e.target.value)}
+                  onChange={(e) => setFormGroupLink(e.target.value.slice(0, 300))}
                   placeholder="https://chat.whatsapp.com/... or https://m.me/j/..."
                   className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs font-mono focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                 />
+                <p className="text-[10px] text-slate-400">
+                  {language === "bn"
+                    ? "🔗 সঠিক WhatsApp, Messenger বা Telegram ইনভাইট লিংক দিন (সর্বোচ্চ ৩০০ অক্ষর)।"
+                    : "🔗 Provide a valid WhatsApp, Messenger, or Telegram invite URL (max 300 characters)."}
+                </p>
               </div>
 
-              {/* Optional Short Description */}
+              {/* Optional Short Description (with Character Counter & Auto-Default info) */}
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                  {language === "bn" ? "অতিরিক্ত বিবরণ (ঐচ্ছিক)" : "Short Description (Optional)"}
-                </label>
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                    {language === "bn" ? "শর্ট ডেসক্রিপশন (ঐচ্ছিক)" : "Short Description (Optional)"}
+                  </label>
+                  <span className="text-[10px] text-slate-400 font-mono">
+                    {formDescription.length}/180
+                  </span>
+                </div>
                 <input
                   type="text"
+                  maxLength={180}
                   value={formDescription}
-                  onChange={(e) => setFormDescription(e.target.value)}
+                  onChange={(e) => setFormDescription(e.target.value.slice(0, 180))}
                   placeholder={
                     language === "bn"
-                      ? "যেমন: অফিশিয়াল সিআর গ্রুপ, ল্যাব গ্রুপ ইত্যাদি..."
-                      : "e.g. Official CR-led classroom & lab queries group..."
+                      ? "ফাঁকা রাখলে স্বয়ংক্রিয়ভাবে প্রাথমিক বিবরণ যুক্ত হবে..."
+                      : "Leave blank to automatically apply a standard description..."
                   }
                   className="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/50"
                 />
+                <p className="text-[10px] text-slate-400">
+                  {language === "bn"
+                    ? "💡 ফাঁকা রাখলে স্বয়ংক্রিয়ভাবে একটি প্রাথমিক ডেসক্রিপশন সেট হয়ে যাবে।"
+                    : "💡 If left blank, a clean default description will be automatically set."}
+                </p>
               </div>
 
               {/* Modal Actions */}
