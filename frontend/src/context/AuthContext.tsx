@@ -50,6 +50,7 @@ export interface UserProfile {
   activeAccessSource?: string;
   chatBlocked?: boolean;
   creditBalance?: number;
+  chatLastReadMessageId?: number;
 }
 
 interface AuthContextType {
@@ -65,6 +66,7 @@ interface AuthContextType {
   register: (name: string, email: string, pass: string, studentId?: string, phone?: string) => Promise<void>;
   logout: (showToast?: boolean) => void;
   refreshProfile: () => Promise<void>;
+  updateChatLastRead: (lastReadId: number) => void;
   hasUnlocked: (courseCode: string) => boolean;
   hasUnlockedForTeacher: (courseCode: string, teacherId?: number | null) => boolean;
   showAuthModal: boolean;
@@ -145,16 +147,63 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [clearLocalSession, router]
   );
 
+  const getHighestKnownChatRead = useCallback((userId: number, serverVal?: number): number | undefined => {
+    const currentVal =
+      userRef.current?.id === userId ? userRef.current.chatLastReadMessageId : undefined;
+    let localVal: number | undefined;
+    if (typeof window !== "undefined") {
+      try {
+        const raw = localStorage.getItem(`notelagbe_chat_read_${userId}`);
+        if (raw !== null) {
+          const parsed = Number(raw);
+          if (Number.isFinite(parsed) && parsed > 0) {
+            localVal = parsed;
+          }
+        }
+      } catch {}
+    }
+    const candidates = [serverVal, currentVal, localVal].filter(
+      (v): v is number => typeof v === "number" && Number.isFinite(v)
+    );
+    if (candidates.length === 0) return undefined;
+    return Math.max(...candidates);
+  }, []);
+
+  const updateChatLastRead = useCallback((lastReadId: number) => {
+    if (!Number.isFinite(lastReadId) || lastReadId <= 0) return;
+    setUser((prev) => {
+      if (!prev) return prev;
+      const currentRead = prev.chatLastReadMessageId ?? 0;
+      if (lastReadId <= currentRead) return prev;
+      const updated: UserProfile = { ...prev, chatLastReadMessageId: lastReadId };
+      userRef.current = updated;
+      if (typeof window !== "undefined") {
+        try {
+          localStorage.setItem("notelagbe_user", JSON.stringify(updated));
+        } catch {}
+      }
+      return updated;
+    });
+  }, []);
+
   const refreshProfile = useCallback(async () => {
     if (!getToken()) return;
     lastProfileCheckRef.current = Date.now();
     try {
       const profile = await api.auth.getMe();
-      setUser(profile);
-      userRef.current = profile;
+      const mergedChatRead = getHighestKnownChatRead(profile.id, profile.chatLastReadMessageId);
+      const mergedProfile: UserProfile =
+        typeof mergedChatRead === "number"
+          ? { ...profile, chatLastReadMessageId: mergedChatRead }
+          : profile;
+      setUser(mergedProfile);
+      userRef.current = mergedProfile;
       if (typeof window !== "undefined") {
         try {
-          localStorage.setItem("notelagbe_user", JSON.stringify(profile));
+          localStorage.setItem("notelagbe_user", JSON.stringify(mergedProfile));
+          if (typeof mergedChatRead === "number" && mergedChatRead > 0) {
+            localStorage.setItem(`notelagbe_chat_read_${profile.id}`, String(mergedChatRead));
+          }
         } catch {}
       }
     } catch (err: any) {
@@ -403,7 +452,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       avatarUrl?: string;
       profile?: UserProfile;
     }) => {
-      const nextProfile: UserProfile = res.profile
+      const baseProfile: UserProfile = res.profile
         ? res.profile
         : {
             id: res.id,
@@ -420,11 +469,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             unlimited: false,
             unlockedCourseCodes: [],
           };
+      const mergedChatRead = getHighestKnownChatRead(
+        baseProfile.id,
+        baseProfile.chatLastReadMessageId
+      );
+      const nextProfile: UserProfile =
+        typeof mergedChatRead === "number"
+          ? { ...baseProfile, chatLastReadMessageId: mergedChatRead }
+          : baseProfile;
       setUser(nextProfile);
       userRef.current = nextProfile;
       if (typeof window !== "undefined") {
         try {
           localStorage.setItem("notelagbe_user", JSON.stringify(nextProfile));
+          if (typeof mergedChatRead === "number" && mergedChatRead > 0) {
+            localStorage.setItem(`notelagbe_chat_read_${nextProfile.id}`, String(mergedChatRead));
+          }
         } catch {}
       }
       if (!res.profile) {
@@ -432,7 +492,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         void refreshProfile();
       }
     },
-    [refreshProfile]
+    [getHighestKnownChatRead, refreshProfile]
   );
 
   const shouldStayOnCurrentRoute = useCallback((role?: UserProfile["role"]) => {
@@ -585,6 +645,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         register,
         logout,
         refreshProfile,
+        updateChatLastRead,
         hasUnlocked,
         hasUnlockedForTeacher,
         showAuthModal,

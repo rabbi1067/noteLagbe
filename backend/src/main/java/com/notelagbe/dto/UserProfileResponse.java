@@ -13,6 +13,7 @@ public class UserProfileResponse {
     private String role;
     private String avatarUrl;
     private boolean chatBlocked;
+    private Long chatLastReadMessageId;
 
     // Subscription Info
     private boolean hasActiveSubscription;
@@ -170,6 +171,9 @@ public class UserProfileResponse {
 
     public boolean isChatBlocked() { return chatBlocked; }
     public void setChatBlocked(boolean chatBlocked) { this.chatBlocked = chatBlocked; }
+
+    public Long getChatLastReadMessageId() { return chatLastReadMessageId; }
+    public void setChatLastReadMessageId(Long chatLastReadMessageId) { this.chatLastReadMessageId = chatLastReadMessageId; }
 
     public List<String> getUnlockedCourseCodes() { return unlockedCourseCodes; }
     public void setUnlockedCourseCodes(List<String> unlockedCourseCodes) { this.unlockedCourseCodes = unlockedCourseCodes; }

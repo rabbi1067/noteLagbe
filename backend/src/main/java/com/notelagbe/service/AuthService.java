@@ -591,6 +591,7 @@ public class AuthService {
         response.setRole(safeRole.name());
         response.setAvatarUrl(user.getAvatarUrl());
         response.setChatBlocked(user.isChatBlocked());
+        response.setChatLastReadMessageId(user.getChatLastReadMessageId() != null ? user.getChatLastReadMessageId() : 0L);
         response.setPhone(user.getPhone() != null ? user.getPhone() : "");
         response.setAddress(user.getAddress() != null ? user.getAddress() : "");
         if (creditWalletService != null && user.getId() != null) {

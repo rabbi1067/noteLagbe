@@ -33,5 +33,7 @@ public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> 
 
     Optional<ChatMessage> findTop1ByDeletedFalseOrderByCreatedAtAsc();
 
+    Optional<ChatMessage> findTop1ByDeletedFalseOrderByIdDesc();
+
     List<ChatMessage> findAllByOrderByCreatedAtDesc();
 }

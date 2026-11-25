@@ -430,7 +430,7 @@ const format12HourDateTime = (dateVal: string | number | Date | null | undefined
 const globalTeacherCoursesCache = new Map<number, any[]>();
 
 export default function AdminDashboardPage() {
-  const { user, isAuthenticated, isLoading, logout, refreshProfile, setShowAuthModal } = useAuth();
+  const { user, isAuthenticated, isLoading, logout, refreshProfile, setShowAuthModal, updateChatLastRead } = useAuth();
   const { language, toggleLanguage } = useLanguage();
   const { theme, toggleTheme, isDark } = useTheme();
   const router = useRouter();
@@ -644,6 +644,36 @@ export default function AdminDashboardPage() {
   const [selectedChatRetentionDays, setSelectedChatRetentionDays] = useState<number>(30);
   const [savingChatRetention, setSavingChatRetention] = useState(false);
   const [purgingChatMessages, setPurgingChatMessages] = useState(false);
+  const lastAdminSyncedChatReadRef = useRef<Map<number, number>>(new Map());
+
+  // Sync admin read watermark when viewing Live Chatroom Moderation tab
+  useEffect(() => {
+    if (activeTab !== "chat" || !isAuthenticated || !user?.id || chatMessages.length === 0) return;
+    const maxId = Math.max(...chatMessages.map((m) => m.id));
+    if (!Number.isFinite(maxId) || maxId <= 0) return;
+
+    const userId = user.id;
+    const prevSynced = lastAdminSyncedChatReadRef.current.get(userId) ?? 0;
+    if (maxId <= prevSynced) return;
+
+    lastAdminSyncedChatReadRef.current.set(userId, maxId);
+    try {
+      localStorage.setItem(`notelagbe_chat_read_${userId}`, String(maxId));
+    } catch {}
+    updateChatLastRead(maxId);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(
+        new CustomEvent("notelagbe-chat-marked-read", {
+          detail: { userId, maxId },
+        })
+      );
+    }
+    api.chat.markRead(maxId).catch(() => {
+      if (lastAdminSyncedChatReadRef.current.get(userId) === maxId) {
+        lastAdminSyncedChatReadRef.current.set(userId, prevSynced);
+      }
+    });
+  }, [activeTab, isAuthenticated, user?.id, chatMessages, updateChatLastRead]);
 
   // Pure render clock snapshot & live queue synchronization refs
   const [renderNowMs, setRenderNowMs] = useState<number>(0);

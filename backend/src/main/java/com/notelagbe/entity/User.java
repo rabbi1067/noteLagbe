@@ -49,6 +49,8 @@ public class User {
     @Column(nullable = false)
     private boolean chatBlocked = false;
 
+    private Long chatLastReadMessageId;
+
     @JsonIgnore
     private String resetToken;
 
@@ -121,6 +123,9 @@ public class User {
 
     public boolean isChatBlocked() { return chatBlocked; }
     public void setChatBlocked(boolean chatBlocked) { this.chatBlocked = chatBlocked; }
+
+    public Long getChatLastReadMessageId() { return chatLastReadMessageId; }
+    public void setChatLastReadMessageId(Long chatLastReadMessageId) { this.chatLastReadMessageId = chatLastReadMessageId; }
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }

@@ -1368,6 +1368,12 @@ export const api = {
       request<ChatMessageDto>(`/chat/messages/${id}/dislike`, {
         method: "POST",
       }),
+    markRead: (lastMessageId?: number) =>
+      request<{ chatLastReadMessageId: number; status?: string }>("/chat/mark-read", {
+        method: "POST",
+        body: JSON.stringify(lastMessageId ? { lastMessageId } : {}),
+        keepalive: true,
+      }),
   },
 
   // Notifications API

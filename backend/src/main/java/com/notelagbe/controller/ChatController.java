@@ -46,6 +46,21 @@ public class ChatController {
         ));
     }
 
+    @PostMapping("/mark-read")
+    public ResponseEntity<Map<String, Object>> markChatAsRead(
+            @RequestBody(required = false) Map<String, Long> body,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        if (userDetails == null) {
+            return ResponseEntity.status(401).build();
+        }
+        Long lastMessageId = body != null ? body.get("lastMessageId") : null;
+        long updatedId = chatService.markMessagesAsRead(userDetails.getUser(), lastMessageId);
+        return ResponseEntity.ok(Map.of(
+                "chatLastReadMessageId", updatedId,
+                "status", "READ"
+        ));
+    }
+
     @PostMapping("/messages")
     public ResponseEntity<ChatMessageDto> sendTextMessage(
             @Valid @RequestBody ChatMessageRequest req,

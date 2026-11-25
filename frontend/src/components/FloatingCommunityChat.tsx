@@ -142,7 +142,7 @@ function CampusLiveLogo({ className = "w-full h-full" }: { className?: string })
 
 export default function FloatingCommunityChat() {
   const pathname = usePathname() || "";
-  const { user, isAuthenticated, isAdmin, isSuperAdmin, setShowAuthModal } = useAuth();
+  const { user, isAuthenticated, isAdmin, isSuperAdmin, setShowAuthModal, updateChatLastRead } = useAuth();
   const { language } = useLanguage();
   const { isDark } = useTheme();
   const isBn = language === "bn";
@@ -254,26 +254,81 @@ export default function FloatingCommunityChat() {
 
   // Per-student unseen messages count (strictly for authenticated students)
   const [unseenCount, setUnseenCount] = useState<number>(0);
+  const lastSyncedServerReadRef = useRef<Map<number, number>>(new Map());
 
-  // Read marker helper: update read status in localStorage for current student
+  const syncReadWatermark = useCallback(
+    (userId: number, maxId: number, syncServer: boolean = true) => {
+      if (typeof window === "undefined" || !Number.isFinite(maxId) || maxId <= 0) return;
+      const storageKey = `notelagbe_chat_read_${userId}`;
+      try {
+        const prevLocal = Number(localStorage.getItem(storageKey) || 0);
+        if (!Number.isFinite(prevLocal) || maxId > prevLocal) {
+          localStorage.setItem(storageKey, String(maxId));
+        }
+      } catch {}
+
+      updateChatLastRead(maxId);
+
+      const prevSynced = lastSyncedServerReadRef.current.get(userId) ?? 0;
+      if (!syncServer) {
+        if (maxId > prevSynced) {
+          lastSyncedServerReadRef.current.set(userId, maxId);
+        }
+        return;
+      }
+
+      if (maxId > prevSynced) {
+        lastSyncedServerReadRef.current.set(userId, maxId);
+        api.chat
+          .markRead(maxId)
+          .then((res) => {
+            const confirmedId = res?.chatLastReadMessageId;
+            if (typeof confirmedId === "number" && confirmedId > 0) {
+              const currentSynced = lastSyncedServerReadRef.current.get(userId) ?? 0;
+              if (confirmedId > currentSynced) {
+                lastSyncedServerReadRef.current.set(userId, confirmedId);
+              }
+              updateChatLastRead(confirmedId);
+              try {
+                const currentLocal = Number(localStorage.getItem(storageKey) || 0);
+                if (!Number.isFinite(currentLocal) || confirmedId > currentLocal) {
+                  localStorage.setItem(storageKey, String(confirmedId));
+                }
+              } catch {}
+            }
+          })
+          .catch(() => {
+            if (lastSyncedServerReadRef.current.get(userId) === maxId) {
+              lastSyncedServerReadRef.current.set(userId, prevSynced);
+            }
+          });
+      }
+    },
+    [updateChatLastRead]
+  );
+
+  // Read marker helper: update read status in localStorage & server DB for current user
   const markMessagesAsRead = useCallback(
-    (msgList: ChatMessageDto[]) => {
-      if (typeof window === "undefined" || msgList.length === 0) return;
+    (msgList: ChatMessageDto[], syncServer: boolean = true) => {
+      if (typeof window === "undefined") return;
       if (!isAuthenticated || !user?.id) {
         setUnseenCount(0);
         return;
       }
+      if (msgList.length === 0) {
+        setUnseenCount(0);
+        return;
+      }
       const maxId = Math.max(...msgList.map((m) => m.id));
-      const storageKey = `notelagbe_chat_read_${user.id}`;
-      try {
-        localStorage.setItem(storageKey, String(maxId));
-      } catch {}
+      if (Number.isFinite(maxId) && maxId > 0) {
+        syncReadWatermark(user.id, maxId, syncServer);
+      }
       setUnseenCount(0);
     },
-    [user?.id, isAuthenticated]
+    [user?.id, isAuthenticated, syncReadWatermark]
   );
 
-  // Calculate unseen count based on student's lastReadId (strictly authenticated)
+  // Calculate unseen count based on monotonic (server + localStorage) lastReadId
   const updateUnseenCount = useCallback(
     (msgList: ChatMessageDto[], chatIsOpen: boolean) => {
       if (typeof window === "undefined") return;
@@ -287,31 +342,69 @@ export default function FloatingCommunityChat() {
         return;
       }
       const storageKey = `notelagbe_chat_read_${user.id}`;
-      let savedLastRead: string | null = null;
+      let localLastRead = 0;
       try {
-        savedLastRead = localStorage.getItem(storageKey);
+        const raw = localStorage.getItem(storageKey);
+        if (raw !== null) {
+          const parsed = Number(raw);
+          if (Number.isFinite(parsed) && parsed > 0) {
+            localLastRead = parsed;
+          }
+        }
       } catch {}
 
-      // On first ever visit for a signed-in user, anchor baseline to latest message
-      // so historical messages don't overwhelm the student as "unseen"
-      if (savedLastRead === null) {
-        const maxId = msgList.length > 0 ? Math.max(...msgList.map((m) => m.id)) : 0;
-        try {
-          localStorage.setItem(storageKey, String(maxId));
-        } catch {}
+      const serverHasValue = typeof user.chatLastReadMessageId === "number";
+      const serverLastRead = serverHasValue ? (user.chatLastReadMessageId as number) : 0;
+
+      // Avoid counting/anchoring while profile is still hydrating and no positive local watermark exists
+      if (localLastRead <= 0 && !serverHasValue) {
         setUnseenCount(0);
         return;
       }
 
-      const lastReadId = Number(savedLastRead || 0);
-      // Count unseen messages that were NOT sent by the current user
+      const effectiveLastRead = Math.max(localLastRead, serverLastRead);
+
+      // Never persist a 0 baseline while messages have not loaded yet
+      if (msgList.length === 0) {
+        if (effectiveLastRead > 0 && effectiveLastRead > localLastRead) {
+          try {
+            localStorage.setItem(storageKey, String(effectiveLastRead));
+          } catch {}
+        }
+        setUnseenCount(0);
+        return;
+      }
+
+      // On first ever visit with no prior watermark anywhere, anchor baseline to latest message
+      // so historical messages don't overwhelm the student/admin as "unseen"
+      if (effectiveLastRead <= 0) {
+        const maxId = Math.max(...msgList.map((m) => m.id));
+        if (maxId > 0) {
+          syncReadWatermark(user.id, maxId, true);
+        }
+        setUnseenCount(0);
+        return;
+      }
+
+      if (effectiveLastRead > localLastRead) {
+        try {
+          localStorage.setItem(storageKey, String(effectiveLastRead));
+        } catch {}
+      }
+
+      // Count unseen messages created after effectiveLastRead that were NOT sent by current user
       const unseen = msgList.filter(
-        (m) => m.id > lastReadId && m.senderId !== user.id
+        (m) => m.id > effectiveLastRead && m.senderId !== user.id
       ).length;
       setUnseenCount(unseen);
     },
-    [user?.id, isAuthenticated, markMessagesAsRead]
+    [user?.id, user?.chatLastReadMessageId, isAuthenticated, markMessagesAsRead, syncReadWatermark]
   );
+
+  const updateUnseenCountRef = useRef(updateUnseenCount);
+  useEffect(() => {
+    updateUnseenCountRef.current = updateUnseenCount;
+  }, [updateUnseenCount]);
 
   // Voice playback state
   const [playingMessageId, setPlayingMessageId] = useState<number | null>(null);
@@ -736,12 +829,12 @@ export default function FloatingCommunityChat() {
           const newMsgs = msgs.filter(
             (m) =>
               m.id > (lastMessageIdRef.current ?? 0) &&
-              (!user || m.senderId !== user.id)
+              (!user?.id || m.senderId !== user.id)
           );
           if (newMsgs.length > 0) {
             const latest = newMsgs[newMsgs.length - 1];
             // Only play incoming chimes or show toast banners for authenticated community members
-            if (isAuthenticated && user && notificationsEnabled) {
+            if (isAuthenticated && user?.id && notificationsEnabled) {
               if (soundEnabled) playIncomingChime();
               // Show interactive popup notification on top if chat is closed
               if (!isOpen) {
@@ -805,7 +898,7 @@ export default function FloatingCommunityChat() {
         }
         prevMsgCountRef.current = msgs.length;
         setMessages(msgs);
-        updateUnseenCount(msgs, isOpen);
+        updateUnseenCountRef.current(msgs, isOpen);
       }
 
       setPinnedMessage(pinned || null);
@@ -817,7 +910,7 @@ export default function FloatingCommunityChat() {
     } finally {
       isFetchingRef.current = false;
     }
-  }, [soundEnabled, notificationsEnabled, user, isOpen, isBn]);
+  }, [soundEnabled, notificationsEnabled, user?.id, isAuthenticated, isOpen, isBn]);
 
   useEffect(() => {
     if (!mounted) return;
@@ -852,14 +945,31 @@ export default function FloatingCommunityChat() {
     };
   }, [mounted, fetchChatData, isOpen]);
 
-  // Sync unseen count when user logs in/out or messages update
+  // Sync unseen count when user logs in/out, server read watermark changes, or messages update
   useEffect(() => {
     if (!isAuthenticated || !user?.id) {
       setUnseenCount(0);
+      setIncomingBanner(null);
+      lastMessageIdRef.current = null;
       return;
     }
     updateUnseenCount(messages, isOpen);
-  }, [user?.id, isAuthenticated, updateUnseenCount, messages, isOpen]);
+  }, [user?.id, user?.chatLastReadMessageId, isAuthenticated, updateUnseenCount, messages, isOpen]);
+
+  // Keep read watermark synchronized when Admin views/marks messages inside Live Chat Moderation tab
+  useEffect(() => {
+    const handleExternalMarkedRead = (e: Event) => {
+      const detail = (e as CustomEvent<{ userId?: number; maxId?: number }>).detail;
+      if (!detail?.userId || !detail?.maxId || user?.id !== detail.userId) return;
+      const prevSynced = lastSyncedServerReadRef.current.get(detail.userId) ?? 0;
+      if (detail.maxId > prevSynced) {
+        lastSyncedServerReadRef.current.set(detail.userId, detail.maxId);
+      }
+      updateUnseenCount(messages, isOpen);
+    };
+    window.addEventListener("notelagbe-chat-marked-read", handleExternalMarkedRead);
+    return () => window.removeEventListener("notelagbe-chat-marked-read", handleExternalMarkedRead);
+  }, [user?.id, messages, isOpen, updateUnseenCount]);
 
   // Auto-scroll on new messages (only if user is already near bottom or just opened chat, and not navigating programmatically)
   useEffect(() => {
@@ -1003,7 +1113,7 @@ export default function FloatingCommunityChat() {
 
       const newMsg = await api.chat.sendImage(formData);
       setMessages((prev) => [...prev, newMsg]);
-      markMessagesAsRead([...messages, newMsg]);
+      markMessagesAsRead([...messages, newMsg], false);
       cancelImageAttachment();
       setInputText("");
       setReplyTo(null);
@@ -1082,7 +1192,7 @@ export default function FloatingCommunityChat() {
       });
 
       setMessages((prev) => [...prev, newMsg]);
-      markMessagesAsRead([...messages, newMsg]);
+      markMessagesAsRead([...messages, newMsg], false);
       setInputText("");
       setReplyTo(null);
       setProfanityWarning(false);
@@ -1254,7 +1364,7 @@ export default function FloatingCommunityChat() {
 
       const newMsg = await api.chat.sendVoice(formData);
       setMessages((prev) => [...prev, newMsg]);
-      markMessagesAsRead([...messages, newMsg]);
+      markMessagesAsRead([...messages, newMsg], false);
       setVoiceBlob(null);
       setVoiceDuration(0);
       setReplyTo(null);

@@ -132,6 +132,50 @@ public class ChatService {
                 .collect(Collectors.toList());
     }
 
+    private void markSenderReadUpTo(User user, Long messageId) {
+        if (user == null || user.getId() == null || messageId == null || messageId <= 0) {
+            return;
+        }
+        try {
+            User fresh = userRepository.findById(user.getId()).orElse(null);
+            if (fresh != null) {
+                long existing = fresh.getChatLastReadMessageId() != null ? fresh.getChatLastReadMessageId() : 0L;
+                if (messageId > existing) {
+                    fresh.setChatLastReadMessageId(messageId);
+                    userRepository.save(fresh);
+                    if (userDetailsServiceImpl != null && fresh.getEmail() != null) {
+                        userDetailsServiceImpl.evictUserCache(fresh.getEmail());
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Failed to update sender chatLastReadMessageId: {}", e.getMessage());
+        }
+    }
+
+    @Transactional
+    public long markMessagesAsRead(User actor, Long lastMessageId) {
+        if (actor == null || actor.getId() == null) {
+            return 0L;
+        }
+        User freshUser = userRepository.findById(actor.getId()).orElse(actor);
+        long targetId = (lastMessageId != null && lastMessageId > 0)
+                ? lastMessageId
+                : chatMessageRepository.findTop1ByDeletedFalseOrderByIdDesc()
+                        .map(ChatMessage::getId)
+                        .orElse(0L);
+        long existing = freshUser.getChatLastReadMessageId() != null ? freshUser.getChatLastReadMessageId() : 0L;
+        if (targetId > existing) {
+            freshUser.setChatLastReadMessageId(targetId);
+            userRepository.save(freshUser);
+            if (userDetailsServiceImpl != null && freshUser.getEmail() != null) {
+                userDetailsServiceImpl.evictUserCache(freshUser.getEmail());
+            }
+            return targetId;
+        }
+        return existing;
+    }
+
     @Transactional(readOnly = true)
     public ChatMessageDto getActivePinnedMessage(Long currentUserId) {
         long now = System.currentTimeMillis();
@@ -216,6 +260,7 @@ public class ChatService {
         }
 
         ChatMessage saved = chatMessageRepository.save(msg);
+        markSenderReadUpTo(sender, saved.getId());
         invalidateCache();
         liveSyncService.broadcast("chat", "message_created", saved.getId());
         return ChatMessageDto.fromEntity(saved, sender.getId());
@@ -287,6 +332,7 @@ public class ChatService {
         }
 
         ChatMessage saved = chatMessageRepository.save(msg);
+        markSenderReadUpTo(sender, saved.getId());
         invalidateCache();
         liveSyncService.broadcast("chat", "message_created", saved.getId());
         return ChatMessageDto.fromEntity(saved, sender.getId());
@@ -370,6 +416,7 @@ public class ChatService {
         }
 
         ChatMessage saved = chatMessageRepository.save(msg);
+        markSenderReadUpTo(sender, saved.getId());
         invalidateCache();
         liveSyncService.broadcast("chat", "message_created", saved.getId());
         return ChatMessageDto.fromEntity(saved, sender.getId());
