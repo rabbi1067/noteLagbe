@@ -431,12 +431,22 @@ export default function AdminSectionGroupsManager() {
                       </div>
                     </td>
 
-                    {/* Course Title & Dept */}
-                    <td className="py-3.5 px-4 min-w-[200px]">
+                    {/* Course Title, Dept & Description */}
+                    <td className="py-3.5 px-4 min-w-[220px]">
                       <div className="font-bold text-slate-900 dark:text-white leading-snug">{g.courseTitle}</div>
-                      <span className="inline-block mt-0.5 text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
-                        {g.department}
-                      </span>
+                      <div className="flex items-center gap-1.5 mt-1">
+                        <span className="text-[10px] font-black uppercase tracking-wider px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                          {g.department}
+                        </span>
+                        {g.description && (
+                          <span
+                            className="text-[11px] text-slate-600 dark:text-slate-300 truncate max-w-[280px]"
+                            title={g.description}
+                          >
+                            💬 {g.description}
+                          </span>
+                        )}
+                      </div>
                     </td>
 
                     {/* Faculty */}
@@ -597,17 +607,19 @@ export default function AdminSectionGroupsManager() {
                 />
               </div>
 
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">শর্ট ডেসক্রিপশন</label>
-                  <span className="text-[10px] text-slate-400 font-mono">{editDescription.length}/180</span>
+                  <label className="text-xs font-bold text-slate-800 dark:text-slate-200">শর্ট ডেসক্রিপশন</label>
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                    {editDescription.length}/180
+                  </span>
                 </div>
-                <input
-                  type="text"
+                <textarea
+                  rows={2}
                   maxLength={180}
                   value={editDescription}
-                  onChange={(e) => setEditDescription(e.target.value)}
-                  className="w-full px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs"
+                  onChange={(e) => setEditDescription(e.target.value.slice(0, 180))}
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-950 border border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white text-xs sm:text-sm font-medium focus:outline-none focus:border-blue-500 resize-none transition-all"
                 />
               </div>
 

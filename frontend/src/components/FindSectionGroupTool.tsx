@@ -23,6 +23,7 @@ import {
   Check,
   AlertCircle,
   MessageCircle,
+  MessageSquare,
   Send,
   Sparkles,
   X,
@@ -787,15 +788,24 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                     </span>
                   </div>
 
-                  {/* Card Description (Always uniform height & styled) */}
-                  <div className="bg-slate-50 dark:bg-slate-950/50 p-2.5 rounded-xl border border-slate-100 dark:border-slate-800/60 min-h-[46px] flex items-center">
-                    <p className="text-[11px] text-slate-500 dark:text-slate-400 italic line-clamp-2 leading-relaxed">
-                      &ldquo;
+                  {/* Card Description (Enhanced Day/Night High-Contrast Typography) */}
+                  <div
+                    className="p-3 rounded-2xl bg-slate-100/90 dark:bg-slate-950/80 border border-slate-200/90 dark:border-slate-800 shadow-[inset_0_1px_2px_rgba(0,0,0,0.02)] dark:shadow-[inset_0_1px_2px_rgba(0,0,0,0.25)] min-h-[58px] flex items-start gap-2.5 transition-colors group-hover:border-blue-300 dark:group-hover:border-blue-800/60"
+                    title={
+                      group.description ||
+                      (language === "bn"
+                        ? `${group.semester} সেকশন ${group.sectionNumber} এর অফিসিয়াল ক্লাসরুম আলোচনা, লেকচার ও নোটিশ গ্রুপ।`
+                        : `Official classroom discussion, study materials & announcements for ${group.semester} Section ${group.sectionNumber}.`)
+                    }
+                  >
+                    <div className="w-5 h-5 rounded-lg bg-blue-100 dark:bg-blue-950/70 border border-blue-200/60 dark:border-blue-900/50 flex items-center justify-center shrink-0 mt-0.5">
+                      <MessageSquare className="w-2.5 h-2.5 text-blue-600 dark:text-blue-400" />
+                    </div>
+                    <p className="text-xs text-slate-700 dark:text-slate-100 font-medium leading-relaxed line-clamp-2 select-text">
                       {group.description ||
                         (language === "bn"
                           ? `${group.semester} সেকশন ${group.sectionNumber} এর অফিসিয়াল ক্লাসরুম আলোচনা, লেকচার ও নোটিশ গ্রুপ।`
                           : `Official classroom discussion, study materials & announcements for ${group.semester} Section ${group.sectionNumber}.`)}
-                      &rdquo;
                     </p>
                   </div>
 
@@ -1142,33 +1152,68 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                 </p>
               </div>
 
-              {/* Optional Short Description (with Character Counter & Auto-Default info) */}
-              <div className="space-y-1.5">
+              {/* Optional Short Description (Day/Night Optimized UI with Preset Suggestions) */}
+              <div className="space-y-2 p-3.5 rounded-2xl bg-slate-50/70 dark:bg-slate-950/60 border border-slate-200/80 dark:border-slate-800">
                 <div className="flex items-center justify-between">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">
-                    {language === "bn" ? "শর্ট ডেসক্রিপশন (ঐচ্ছিক)" : "Short Description (Optional)"}
+                  <label className="text-xs font-extrabold text-slate-800 dark:text-slate-100 flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-blue-500" />
+                    <span>{language === "bn" ? "শর্ট ডেসক্রিপশন (ঐচ্ছিক)" : "Short Description (Optional)"}</span>
                   </label>
-                  <span className="text-[10px] text-slate-400 font-mono">
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-800 shadow-xs">
                     {formDescription.length}/180
                   </span>
                 </div>
-                <input
-                  type="text"
+
+                <textarea
+                  rows={2}
                   maxLength={180}
                   value={formDescription}
                   onChange={(e) => setFormDescription(e.target.value.slice(0, 180))}
                   placeholder={
                     language === "bn"
-                      ? "ফাঁকা রাখলে স্বয়ংক্রিয়ভাবে প্রাথমিক বিবরণ যুক্ত হবে..."
-                      : "Leave blank to automatically apply a standard description..."
+                      ? "যেমন: সেকশনের স্টাডি ম্যাটেরিয়ালস, ক্লাস টেস্ট ও ক্লাসরুম নোটিশ শেয়ার করার গ্রুপ..."
+                      : "e.g. Official section discussion, assignment updates & class notices..."
                   }
-                  className="w-full px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-950/80 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white text-xs focus:outline-none focus:ring-2 focus:ring-blue-500/50"
+                  className="w-full px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700/80 text-slate-900 dark:text-slate-100 placeholder:text-slate-400 dark:placeholder:text-slate-500 text-xs sm:text-sm font-medium focus:outline-none focus:border-blue-500 dark:focus:border-blue-400 focus:ring-4 focus:ring-blue-500/15 shadow-xs resize-none transition-all"
                 />
-                <p className="text-[10px] text-slate-400">
-                  {language === "bn"
-                    ? "💡 ফাঁকা রাখলে স্বয়ংক্রিয়ভাবে একটি প্রাথমিক ডেসক্রিপশন সেট হয়ে যাবে।"
-                    : "💡 If left blank, a clean default description will be automatically set."}
-                </p>
+
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const code = selectedCourse?.code || "এই কোর্স";
+                      const sec = formSectionNumber ? `সেকশন ${formSectionNumber}` : "আমাদের সেকশন";
+                      const text =
+                        language === "bn"
+                          ? `${code} ${sec} এর অফিসিয়াল ক্লাসরুম নোটস, অ্যাসাইনমেন্ট ও নোটিশ গ্রুপ।`
+                          : `Official classroom group for ${selectedCourse?.code || "this course"} ${formSectionNumber ? `Section ${formSectionNumber}` : "our section"} — notes & updates.`;
+                      setFormDescription(text.slice(0, 180));
+                    }}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 dark:hover:text-blue-300 transition-colors cursor-pointer"
+                  >
+                    <span>✨</span>
+                    <span>{language === "bn" ? "অটো-সাজেশন বিবরণ ব্যবহার করুন" : "Use suggested description"}</span>
+                  </button>
+
+                  {formDescription && (
+                    <button
+                      type="button"
+                      onClick={() => setFormDescription("")}
+                      className="text-[11px] font-semibold text-slate-400 hover:text-rose-500 dark:hover:text-rose-400 transition-colors cursor-pointer"
+                    >
+                      {language === "bn" ? "ক্লিয়ার করুন" : "Clear"}
+                    </button>
+                  )}
+                </div>
+
+                <div className="p-2 rounded-xl bg-blue-50/80 dark:bg-blue-950/40 border border-blue-100 dark:border-blue-900/50 flex items-start gap-2">
+                  <AlertCircle className="w-3.5 h-3.5 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5" />
+                  <p className="text-[11px] text-blue-800 dark:text-blue-200 font-medium leading-relaxed">
+                    {language === "bn"
+                      ? "ফাঁকা রাখলে কোর্সের নাম ও সেকশন অনুযায়ী একটি পরিচ্ছন্ন ডিফল্ট বিবরণ স্বয়ংক্রিয়ভাবে সেট হয়ে যাবে।"
+                      : "If left blank, a standard description matching the course and section will be set automatically."}
+                  </p>
+                </div>
               </div>
 
               {/* Modal Actions */}
