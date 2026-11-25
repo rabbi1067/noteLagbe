@@ -1564,8 +1564,25 @@ export default function AdminDashboardPage() {
           search: search.trim() || undefined,
           actionType: category !== "ALL" ? category : undefined,
         });
+        const isSuper =
+          (user?.role || "").toUpperCase() === "ROLE_SUPER_ADMIN" ||
+          (user?.role || "").toUpperCase() === "SUPER_ADMIN";
         if (res) {
-          setActivityLogsData(res);
+          if (!isSuper && Array.isArray(res.items)) {
+            const sanitized = res.items.filter(
+              (item: any) =>
+                item.actionType !== "BILLING" &&
+                !item.action?.startsWith("PAYMENT_") &&
+                !item.action?.startsWith("WAIVER_")
+            );
+            setActivityLogsData({
+              ...res,
+              items: sanitized,
+              totalItems: Math.min(res.totalItems, sanitized.length),
+            });
+          } else {
+            setActivityLogsData(res);
+          }
         }
       } catch (err: any) {
         console.error("Failed to load activity logs:", err);
@@ -12920,9 +12937,11 @@ export default function AdminDashboardPage() {
                         <option value="AUTH" className="bg-white dark:bg-[#0b132b] text-slate-900 dark:text-slate-100 font-semibold py-2">
                           🔐 Authentication & Logins (AUTH)
                         </option>
-                        <option value="BILLING" className="bg-white dark:bg-[#0b132b] text-slate-900 dark:text-slate-100 font-semibold py-2">
-                          💳 Subscriptions & Payments (BILLING)
-                        </option>
+                        {isSuperAdmin && (
+                          <option value="BILLING" className="bg-white dark:bg-[#0b132b] text-slate-900 dark:text-slate-100 font-semibold py-2">
+                            💳 Subscriptions & Payments (BILLING)
+                          </option>
+                        )}
                         <option value="CONTENT" className="bg-white dark:bg-[#0b132b] text-slate-900 dark:text-slate-100 font-semibold py-2">
                           📚 Materials & Course Unlocks (CONTENT)
                         </option>
@@ -12949,7 +12968,7 @@ export default function AdminDashboardPage() {
                   {[
                     { id: "ALL", label: "All Logs", icon: "🌐" },
                     { id: "AUTH", label: "Logins & Auth", icon: "🔐" },
-                    { id: "BILLING", label: "Payments & Waivers", icon: "💳" },
+                    ...(isSuperAdmin ? [{ id: "BILLING", label: "Payments & Waivers", icon: "💳" }] : []),
                     { id: "CONTENT", label: "Materials & Unlocks", icon: "📚" },
                     { id: "ACADEMIC", label: "Faculty & Courses", icon: "🎓" },
                     { id: "STAFF", label: "Staff & RBAC", icon: "🛡️" },
@@ -14745,7 +14764,7 @@ export default function AdminDashboardPage() {
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-purple-500"
                   >
                     <option value="ROLE_STUDENT">Student (Standard Academic Access)</option>
-                    <option value="ROLE_ADMIN">Administrator (Materials, Payments, Waivers)</option>
+                    <option value="ROLE_ADMIN">Administrator (Materials & Academic Operations)</option>
                     <option value="ROLE_MANAGER">Course Manager (Materials & Offerings)</option>
                     <option value="ROLE_SUPER_ADMIN">Super Administrator (Full System & Access)</option>
                   </select>
@@ -14877,7 +14896,7 @@ export default function AdminDashboardPage() {
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:border-purple-500"
                   >
                     <option value="ROLE_STUDENT">Student (Standard Academic Access)</option>
-                    <option value="ROLE_ADMIN">Administrator (Materials, Payments, Waivers)</option>
+                    <option value="ROLE_ADMIN">Administrator (Materials & Academic Operations)</option>
                     <option value="ROLE_MANAGER">Course Manager (Materials & Offerings)</option>
                     <option value="ROLE_SUPER_ADMIN">Super Administrator (Full System & Access)</option>
                   </select>

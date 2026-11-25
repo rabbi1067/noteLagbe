@@ -84,6 +84,13 @@ export default function AdminAnalyticsView({
     fetchAnalytics();
   }, [fetchAnalytics]);
 
+  // Fallback to "all" if non-super admin had financial filter active
+  useEffect(() => {
+    if (!isSuperAdmin && categoryFilter === "financial") {
+      setCategoryFilter("all");
+    }
+  }, [isSuperAdmin, categoryFilter]);
+
   // Active revenue dataset based on timeRange
   const activeRevenueTrend: Array<{ label: string; fullDate: string; value: number; secondaryValue: number }> =
     useMemo(() => {
@@ -138,17 +145,19 @@ export default function AdminAnalyticsView({
     // 1. Executive KPIs
     rows.push(["=== EXECUTIVE SUMMARY KPIS ==="]);
     rows.push(["Metric", "Value"]);
-    rows.push(["Total Platform Revenue (BDT)", `${data.totalRevenue} BDT`]);
-    rows.push(["Current Month Revenue (BDT)", `${data.monthlyRevenue} BDT`]);
-    rows.push(["Today's Revenue (BDT)", `${data.todayRevenue} BDT`]);
-    rows.push(["Total Transactions Recorded", `${data.totalPayments}`]);
-    rows.push(["Approved Transactions", `${data.approvedPaymentsCount}`]);
-    rows.push(["Pending Transactions", `${data.pendingPaymentsCount}`]);
-    rows.push(["Payment Approval Rate", `${data.paymentApprovalRate}%`]);
+    if (isSuperAdmin) {
+      rows.push(["Total Platform Revenue (BDT)", `${data.totalRevenue} BDT`]);
+      rows.push(["Current Month Revenue (BDT)", `${data.monthlyRevenue} BDT`]);
+      rows.push(["Today's Revenue (BDT)", `${data.todayRevenue} BDT`]);
+      rows.push(["Total Transactions Recorded", `${data.totalPayments}`]);
+      rows.push(["Approved Transactions", `${data.approvedPaymentsCount}`]);
+      rows.push(["Pending Transactions", `${data.pendingPaymentsCount}`]);
+      rows.push(["Payment Approval Rate", `${data.paymentApprovalRate}%`]);
+      rows.push(["Active Paid Subscribers", `${data.activeSubscribersCount}`]);
+      rows.push(["Subscriber Conversion Rate", `${data.subscriberConversionRate}%`]);
+    }
     rows.push(["Total Registered Accounts", `${data.totalUsers}`]);
     rows.push(["Total Students", `${data.totalStudents}`]);
-    rows.push(["Active Subscribers", `${data.activeSubscribersCount}`]);
-    rows.push(["Subscriber Conversion Rate", `${data.subscriberConversionRate}%`]);
     rows.push(["Total Academic Resources", `${data.totalResources}`]);
     rows.push(["Verified Lecture Notes", `${data.totalNotes}`]);
     rows.push(["Verified Exam Questions", `${data.totalQuestions}`]);
@@ -156,22 +165,22 @@ export default function AdminAnalyticsView({
     rows.push(["Total Faculty Members", `${data.totalTeachers}`]);
     rows.push([]);
 
-    // 2. Gateway Breakdown
-    rows.push(["=== PAYMENT GATEWAY PERFORMANCE ==="]);
-    rows.push(["Gateway", "Transactions Count", "Volume (BDT)"]);
-    if (data.paymentMethodBreakdown) {
+    // 2. Gateway Breakdown (Super Admin Only)
+    if (isSuperAdmin && data.paymentMethodBreakdown) {
+      rows.push(["=== PAYMENT GATEWAY PERFORMANCE ==="]);
+      rows.push(["Gateway", "Transactions Count", "Volume (BDT)"]);
       Object.keys(data.paymentMethodBreakdown).forEach((gw) => {
         const count = data.paymentMethodBreakdown[gw] || 0;
         const vol = (data.paymentMethodRevenue && data.paymentMethodRevenue[gw]) || 0;
         rows.push([gw, `${count}`, `${vol} BDT`]);
       });
+      rows.push([]);
     }
-    rows.push([]);
 
-    // 3. Recent Transactions
-    rows.push(["=== RECENT PAYMENT TRANSACTIONS AUDIT ==="]);
-    rows.push(["ID", "User Name", "Email", "Plan Package", "Gateway", "Amount (BDT)", "TrxID", "Status", "Timestamp"]);
-    if (data.recentTransactions) {
+    // 3. Recent Transactions (Super Admin Only)
+    if (isSuperAdmin && data.recentTransactions) {
+      rows.push(["=== RECENT PAYMENT TRANSACTIONS AUDIT ==="]);
+      rows.push(["ID", "User Name", "Email", "Plan Package", "Gateway", "Amount (BDT)", "TrxID", "Status", "Timestamp"]);
       data.recentTransactions.forEach((tx: any) => {
         rows.push([
           `${tx.id}`,
@@ -185,6 +194,7 @@ export default function AdminAnalyticsView({
           tx.createdAt,
         ]);
       });
+      rows.push([]);
     }
 
     const csvContent = "\uFEFF" + rows.map((r) => r.join(",")).join("\r\n");
@@ -290,8 +300,12 @@ export default function AdminAnalyticsView({
             </h1>
             <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm leading-relaxed">
               {language === "bn"
-                ? "সাউথইস্ট ইউনিভার্সিটি সিএসই প্ল্যাটফর্মের আর্থিক লেনদেন, ব্যবহারকারী বৃদ্ধি, সাবস্ক্রিপশন প্ল্যান ও একাডেমিক রিসোর্স বিতরণের রিয়েল-টাইম গ্রাফ ও রিপোর্ট।"
-                : "Real-time visual telemetry, financial velocity curves, subscription metrics, cohort acquisition, and academic asset distribution."}
+                ? isSuperAdmin
+                  ? "সাউথইস্ট ইউনিভার্সিটি প্ল্যাটফর্মের আর্থিক লেনদেন, রাজস্ব প্রবৃদ্ধি, সাবস্ক্রিপশন প্ল্যান ও একাডেমিক রিসোর্স বিতরণের রিয়েল-টাইম গ্রাফ ও রিপোর্ট।"
+                  : "সাউথইস্ট ইউনিভার্সিটি প্ল্যাটফর্মের ব্যবহারকারী বৃদ্ধি, নিবন্ধিত শিক্ষার্থী ও একাডেমিক রিসোর্স বিতরণের রিয়েল-টাইম গ্রাফ ও রিপোর্ট।"
+                : isSuperAdmin
+                ? "Real-time visual telemetry, financial velocity curves, subscription metrics, cohort acquisition, and academic asset distribution."
+                : "Real-time visual telemetry, cohort acquisition, and academic asset distribution."}
             </p>
           </div>
 
@@ -360,7 +374,9 @@ export default function AdminAnalyticsView({
         <div className="flex items-center gap-2 pt-6 mt-6 border-t border-slate-100 dark:border-slate-800 overflow-x-auto">
           {[
             { id: "all", label: language === "bn" ? "সকল অ্যানালিটিক্স" : "All Analytics" },
-            { id: "financial", label: language === "bn" ? "আর্থিক ও রাজস্ব" : "Financial & Revenue" },
+            ...(isSuperAdmin
+              ? [{ id: "financial", label: language === "bn" ? "আর্থিক ও রাজস্ব" : "Financial & Revenue" }]
+              : []),
             { id: "users", label: language === "bn" ? "ব্যবহারকারী ও বৃদ্ধি" : "Users & Growth" },
             { id: "academic", label: language === "bn" ? "একাডেমিক কনটেন্ট" : "Academic Content" },
           ].map((cat) => (
@@ -381,38 +397,74 @@ export default function AdminAnalyticsView({
 
       {/* 2. Top Executive Metric Cards (4 KPIs) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* KPI 1: Revenue */}
-        <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm relative overflow-hidden group hover:border-emerald-400 transition-all">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {language === "bn" ? "মোট প্ল্যাটফর্ম রাজস্ব" : "Total Platform Revenue"}
-            </span>
-            <div className="w-9 h-9 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/60 dark:border-emerald-900/40 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
-              <TrendingUp className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="space-y-1">
-            <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-              ৳ {data.totalRevenue.toLocaleString()}
-            </div>
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center">
-                +৳{data.todayRevenue}
+        {/* KPI 1: Revenue (Super Admin) OR Curricular Courses (Non-Super Admin) */}
+        {isSuperAdmin ? (
+          <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm relative overflow-hidden group hover:border-emerald-400 transition-all">
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {language === "bn" ? "মোট প্ল্যাটফর্ম রাজস্ব" : "Total Platform Revenue"}
               </span>
-              <span className="text-slate-400">today</span>
-              <span className="text-slate-300 dark:text-slate-700">•</span>
-              <span className="text-slate-500 dark:text-slate-400 font-medium">
-                ৳{data.monthlyRevenue} this month
+              <div className="w-9 h-9 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/60 dark:border-emerald-900/40 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
+                <TrendingUp className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+                ৳ {data.totalRevenue.toLocaleString()}
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-emerald-600 dark:text-emerald-400 font-bold flex items-center">
+                  +৳{data.todayRevenue}
+                </span>
+                <span className="text-slate-400">today</span>
+                <span className="text-slate-300 dark:text-slate-700">•</span>
+                <span className="text-slate-500 dark:text-slate-400 font-medium">
+                  ৳{data.monthlyRevenue} this month
+                </span>
+              </div>
+            </div>
+            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
+              <span>Approval Rate:</span>
+              <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                {data.paymentApprovalRate}% ({data.approvedPaymentsCount}/{data.totalPayments})
               </span>
             </div>
           </div>
-          <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
-            <span>Approval Rate:</span>
-            <span className="font-bold text-emerald-600 dark:text-emerald-400">
-              {data.paymentApprovalRate}% ({data.approvedPaymentsCount}/{data.totalPayments})
-            </span>
+        ) : (
+          <div
+            onClick={() => onNavigateTab?.("courses")}
+            className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm relative overflow-hidden group hover:border-indigo-400 transition-all cursor-pointer"
+          >
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {language === "bn" ? "অ্যাক্টিভ কোর্স ডিরেক্টরি" : "Curricular Courses"}
+              </span>
+              <div className="w-9 h-9 rounded-2xl bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200/60 dark:border-indigo-900/40 flex items-center justify-center text-indigo-600 dark:text-indigo-400">
+                <GraduationCap className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+                {data.totalCourses}
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-indigo-600 dark:text-indigo-400 font-bold">
+                  {language === "bn" ? "সম্পূর্ণ পাঠ্যক্রম" : "Full Curriculum"}
+                </span>
+                <span className="text-slate-300 dark:text-slate-700">•</span>
+                <span className="text-slate-500 dark:text-slate-400 font-medium">
+                  {language === "bn" ? "সকল ডিপার্টমেন্ট" : "All Departments"}
+                </span>
+              </div>
+            </div>
+            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
+              <span>Faculty Coverage:</span>
+              <span className="font-bold text-indigo-600 dark:text-indigo-400">
+                {data.totalTeachers} Profiled Faculty
+              </span>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* KPI 2: Total Registered Users */}
         <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm relative overflow-hidden group hover:border-blue-400 transition-all">
@@ -446,40 +498,79 @@ export default function AdminAnalyticsView({
           </div>
         </div>
 
-        {/* KPI 3: Active Paid Subscribers */}
-        <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm relative overflow-hidden group hover:border-amber-400 transition-all">
-          <div className="flex items-center justify-between mb-3">
-            <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-              {language === "bn" ? "সক্রিয় প্রিমিয়াম মেম্বার" : "Active Subscribers"}
-            </span>
-            <div className="w-9 h-9 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/60 dark:border-amber-900/40 flex items-center justify-center text-amber-600 dark:text-amber-400">
-              <CreditCard className="w-4 h-4" />
-            </div>
-          </div>
-          <div className="space-y-1">
-            <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-              {data.activeSubscribersCount}
-            </div>
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-amber-600 dark:text-amber-400 font-bold">
-                {data.subscriberConversionRate}% Conversion
+        {/* KPI 3: Active Paid Subscribers (Super Admin) OR Faculty Directory (Non-Super Admin) */}
+        {isSuperAdmin ? (
+          <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm relative overflow-hidden group hover:border-amber-400 transition-all">
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {language === "bn" ? "সক্রিয় প্রিমিয়াম মেম্বার" : "Active Subscribers"}
               </span>
-              <span className="text-slate-300 dark:text-slate-700">•</span>
-              <span className="text-slate-500 dark:text-slate-400 font-medium">
-                {data.pendingPaymentsCount} Pending
+              <div className="w-9 h-9 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-200/60 dark:border-amber-900/40 flex items-center justify-center text-amber-600 dark:text-amber-400">
+                <CreditCard className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+                {data.activeSubscribersCount}
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-amber-600 dark:text-amber-400 font-bold">
+                  {data.subscriberConversionRate}% Conversion
+                </span>
+                <span className="text-slate-300 dark:text-slate-700">•</span>
+                <span className="text-slate-500 dark:text-slate-400 font-medium">
+                  {data.pendingPaymentsCount} Pending
+                </span>
+              </div>
+            </div>
+            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
+              <span>Financial Waivers:</span>
+              <span className="font-bold text-purple-600 dark:text-purple-400">
+                {data.approvedWaiversCount} Approved (৳{data.totalWaivedAmount})
               </span>
             </div>
           </div>
-          <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
-            <span>Financial Waivers:</span>
-            <span className="font-bold text-purple-600 dark:text-purple-400">
-              {data.approvedWaiversCount} Approved (৳{data.totalWaivedAmount})
-            </span>
+        ) : (
+          <div
+            onClick={() => onNavigateTab?.("teachers")}
+            className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm relative overflow-hidden group hover:border-purple-400 transition-all cursor-pointer"
+          >
+            <div className="flex items-center justify-between mb-3">
+              <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
+                {language === "bn" ? "অনুষদ ও শিক্ষক ডিরেক্টরি" : "Faculty Directory"}
+              </span>
+              <div className="w-9 h-9 rounded-2xl bg-purple-50 dark:bg-purple-950/60 border border-purple-200/60 dark:border-purple-900/40 flex items-center justify-center text-purple-600 dark:text-purple-400">
+                <Users className="w-4 h-4" />
+              </div>
+            </div>
+            <div className="space-y-1">
+              <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
+                {data.totalTeachers}
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <span className="text-purple-600 dark:text-purple-400 font-bold">
+                  {language === "bn" ? "অনুষদ সদস্য" : "Faculty Members"}
+                </span>
+                <span className="text-slate-300 dark:text-slate-700">•</span>
+                <span className="text-slate-500 dark:text-slate-400 font-medium">
+                  {language === "bn" ? "প্রোফাইল ভেরিফাইড" : "Profile Verified"}
+                </span>
+              </div>
+            </div>
+            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between text-[11px] text-slate-500">
+              <span>Directory Status:</span>
+              <span className="font-bold text-purple-600 dark:text-purple-400">
+                100% Profiled &amp; Active
+              </span>
+            </div>
           </div>
-        </div>
+        )}
 
         {/* KPI 4: Academic Resources Vault */}
-        <div className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm relative overflow-hidden group hover:border-purple-400 transition-all">
+        <div
+          onClick={() => onNavigateTab?.("resources")}
+          className="p-5 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm relative overflow-hidden group hover:border-purple-400 transition-all cursor-pointer"
+        >
           <div className="flex items-center justify-between mb-3">
             <span className="text-xs font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               {language === "bn" ? "ভেরিফায়েড রিসোর্স ভল্ট" : "Verified Academic Vault"}
@@ -511,8 +602,8 @@ export default function AdminAnalyticsView({
         </div>
       </div>
 
-      {/* 3. PRIMARY GRAPHS ROW: Revenue Trend (Left 7 cols) + Payment Gateways (Right 5 cols) */}
-      {(categoryFilter === "all" || categoryFilter === "financial") && (
+      {/* 3. PRIMARY GRAPHS ROW: Revenue Trend (Left 7 cols) + Payment Gateways (Right 5 cols) - STRICTLY SUPER ADMIN */}
+      {isSuperAdmin && (categoryFilter === "all" || categoryFilter === "financial") && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
           {/* Chart 1: Financial Velocity Area Graph (7 cols) */}
           <div className="lg:col-span-7 p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
@@ -1065,7 +1156,9 @@ export default function AdminAnalyticsView({
                   color: "bg-rose-500",
                   textColor: "text-rose-600 dark:text-rose-400",
                   bgLight: "bg-rose-50 dark:bg-rose-950/40",
-                  desc: "Full root access: subscription payments & staff permissions",
+                  desc: isSuperAdmin
+                    ? "Full root access: subscription payments & staff permissions"
+                    : "Full root access: system administration & staff governance",
                 },
               ].map((r) => {
                 const pct =
@@ -1172,130 +1265,132 @@ export default function AdminAnalyticsView({
         </div>
       )}
 
-      {/* 6. RECENT TRANSACTIONS & REVENUE AUDIT TABLE */}
-      <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
-          <div>
-            <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-              <DollarSign className="w-4 h-4 text-emerald-500" />
-              <span>
-                {language === "bn" ? "সাম্প্রতিক পেমেন্ট অডিট লগ" : "Recent Payment Transactions Audit"}
-              </span>
-            </h3>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Top recorded subscription orders with real-time audit verification status.
-            </p>
-          </div>
+      {/* 6. RECENT TRANSACTIONS & REVENUE AUDIT TABLE (STRICTLY RESTRICTED TO SUPER ADMIN) */}
+      {isSuperAdmin && (
+        <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-4">
+            <div>
+              <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <DollarSign className="w-4 h-4 text-emerald-500" />
+                <span>
+                  {language === "bn" ? "সাম্প্রতিক পেমেন্ট অডিট লগ" : "Recent Payment Transactions Audit"}
+                </span>
+              </h3>
+              <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                Top recorded subscription orders with real-time audit verification status.
+              </p>
+            </div>
 
-          <div className="flex items-center gap-2 w-full sm:w-72">
-            <div className="relative w-full">
-              <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={transactionSearch}
-                onChange={(e) => setTransactionSearch(e.target.value)}
-                placeholder="Search by student, TrxID, gateway..."
-                className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
-              />
+            <div className="flex items-center gap-2 w-full sm:w-72">
+              <div className="relative w-full">
+                <Search className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <input
+                  type="text"
+                  value={transactionSearch}
+                  onChange={(e) => setTransactionSearch(e.target.value)}
+                  placeholder="Search by student, TrxID, gateway..."
+                  className="w-full pl-8 pr-3 py-1.5 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:border-blue-500"
+                />
+              </div>
             </div>
           </div>
-        </div>
 
-        {/* Transactions Table */}
-        <div className="overflow-x-auto rounded-2xl border border-slate-200/80 dark:border-slate-800">
-          <table className="w-full text-left text-xs">
-            <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider text-[10px] border-b border-slate-200/80 dark:border-slate-700/80">
-              <tr>
-                <th className="py-3 px-3.5">Student / User</th>
-                <th className="py-3 px-3">Plan Package</th>
-                <th className="py-3 px-3">Gateway</th>
-                <th className="py-3 px-3">Amount</th>
-                <th className="py-3 px-3">Transaction ID</th>
-                <th className="py-3 px-3">Status</th>
-                <th className="py-3 px-3.5">Date & Time</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
-              {filteredTransactions.length > 0 ? (
-                filteredTransactions.map((tx: any) => (
-                  <tr
-                    key={tx.id}
-                    className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
-                  >
-                    <td className="py-3 px-3.5">
-                      <div className="font-bold text-slate-900 dark:text-white leading-tight">
-                        {tx.userName}
-                      </div>
-                      <div className="text-[11px] text-slate-400 truncate max-w-44">{tx.userEmail}</div>
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className="font-semibold text-slate-700 dark:text-slate-300">
-                        {tx.planType === "SEMESTER_1"
-                          ? "1 Semester"
-                          : tx.planType === "SEMESTER_2"
-                          ? "2 Semesters"
-                          : "1 Year Unlimited"}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">
-                      <span
-                        className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-bold font-mono ${
-                          tx.paymentMethod === "BKASH"
-                            ? "bg-pink-500/10 text-pink-600 dark:text-pink-400 border border-pink-500/20"
-                            : tx.paymentMethod === "NAGAD"
-                            ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
-                            : "bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20"
-                        }`}
-                      >
-                        {tx.paymentMethod}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className="font-bold font-mono text-slate-900 dark:text-white">
-                        ৳ {tx.amount}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">
-                      <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
-                        {tx.transactionId}
-                      </span>
-                    </td>
-                    <td className="py-3 px-3">
-                      <span
-                        className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
-                          tx.status === "APPROVED"
-                            ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-900/40"
-                            : tx.status === "PENDING"
-                            ? "bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 border border-amber-200/60 dark:border-amber-900/40"
-                            : "bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200/60 dark:border-rose-900/40"
-                        }`}
-                      >
-                        {tx.status === "APPROVED" ? (
-                          <CheckCircle2 className="w-3 h-3" />
-                        ) : tx.status === "PENDING" ? (
-                          <Clock className="w-3 h-3" />
-                        ) : (
-                          <AlertCircle className="w-3 h-3" />
-                        )}
-                        <span>{tx.status}</span>
-                      </span>
-                    </td>
-                    <td className="py-3 px-3.5 text-slate-400 font-mono text-[11px] whitespace-nowrap">
-                      {tx.createdAt}
+          {/* Transactions Table */}
+          <div className="overflow-x-auto rounded-2xl border border-slate-200/80 dark:border-slate-800">
+            <table className="w-full text-left text-xs">
+              <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-500 dark:text-slate-400 font-bold uppercase tracking-wider text-[10px] border-b border-slate-200/80 dark:border-slate-700/80">
+                <tr>
+                  <th className="py-3 px-3.5">Student / User</th>
+                  <th className="py-3 px-3">Plan Package</th>
+                  <th className="py-3 px-3">Gateway</th>
+                  <th className="py-3 px-3">Amount</th>
+                  <th className="py-3 px-3">Transaction ID</th>
+                  <th className="py-3 px-3">Status</th>
+                  <th className="py-3 px-3.5">Date & Time</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
+                {filteredTransactions.length > 0 ? (
+                  filteredTransactions.map((tx: any) => (
+                    <tr
+                      key={tx.id}
+                      className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 transition-colors"
+                    >
+                      <td className="py-3 px-3.5">
+                        <div className="font-bold text-slate-900 dark:text-white leading-tight">
+                          {tx.userName}
+                        </div>
+                        <div className="text-[11px] text-slate-400 truncate max-w-44">{tx.userEmail}</div>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className="font-semibold text-slate-700 dark:text-slate-300">
+                          {tx.planType === "SEMESTER_1"
+                            ? "1 Semester"
+                            : tx.planType === "SEMESTER_2"
+                            ? "2 Semesters"
+                            : "1 Year Unlimited"}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span
+                          className={`inline-flex items-center px-2 py-0.5 rounded-lg text-[10px] font-bold font-mono ${
+                            tx.paymentMethod === "BKASH"
+                              ? "bg-pink-500/10 text-pink-600 dark:text-pink-400 border border-pink-500/20"
+                              : tx.paymentMethod === "NAGAD"
+                              ? "bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20"
+                              : "bg-purple-500/10 text-purple-600 dark:text-purple-400 border border-purple-500/20"
+                          }`}
+                        >
+                          {tx.paymentMethod}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className="font-bold font-mono text-slate-900 dark:text-white">
+                          ৳ {tx.amount}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300">
+                          {tx.transactionId}
+                        </span>
+                      </td>
+                      <td className="py-3 px-3">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            tx.status === "APPROVED"
+                              ? "bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/60 dark:border-emerald-900/40"
+                              : tx.status === "PENDING"
+                              ? "bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-400 border border-amber-200/60 dark:border-amber-900/40"
+                              : "bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 border border-rose-200/60 dark:border-rose-900/40"
+                          }`}
+                        >
+                          {tx.status === "APPROVED" ? (
+                            <CheckCircle2 className="w-3 h-3" />
+                          ) : tx.status === "PENDING" ? (
+                            <Clock className="w-3 h-3" />
+                          ) : (
+                            <AlertCircle className="w-3 h-3" />
+                          )}
+                          <span>{tx.status}</span>
+                        </span>
+                      </td>
+                      <td className="py-3 px-3.5 text-slate-400 font-mono text-[11px] whitespace-nowrap">
+                        {tx.createdAt}
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td colSpan={7} className="py-8 text-center text-slate-400">
+                      No transactions match your search filter.
                     </td>
                   </tr>
-                ))
-              ) : (
-                <tr>
-                  <td colSpan={7} className="py-8 text-center text-slate-400">
-                    No transactions match your search filter.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
+                )}
+              </tbody>
+            </table>
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }
