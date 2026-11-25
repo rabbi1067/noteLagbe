@@ -180,15 +180,77 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
     const code = formCourseCode.toUpperCase().replace(/\s+/g, "").trim();
     const sec = formSectionNumber.trim().replace(/^\.+/, "");
     const sem = formSemester.trim().toLowerCase();
-    if (!code || !sec || !sem) return null;
+    const facInit = formFacultyInitial.toUpperCase().trim();
+    const facName = formFacultyName.toLowerCase().trim();
+    const link = formGroupLink.trim().toLowerCase();
 
-    return groups.find(
-      (g) =>
-        g.courseCode.toUpperCase() === code &&
-        g.sectionNumber === sec &&
-        g.semester.toLowerCase() === sem
-    );
-  }, [formCourseCode, formSectionNumber, formSemester, groups]);
+    if (!code || !sec) return null;
+
+    // Check 1: Same Course + Same Section + Same Faculty (Regardless of semester)
+    if (facInit || facName) {
+      const matchFaculty = groups.find((g) => {
+        const gCode = (g.courseCode || "").toUpperCase().replace(/\s+/g, "").trim();
+        const gSec = String(g.sectionNumber || "").replace(/^\.+/, "").trim();
+        const gFacInit = (g.facultyInitial || "").toUpperCase().trim();
+        const gFacName = (g.facultyName || "").toLowerCase().trim();
+
+        const isSameCourseAndSec = gCode === code && gSec === sec;
+        const isSameFac =
+          (facInit && gFacInit === facInit) ||
+          (facName && gFacName === facName);
+        return isSameCourseAndSec && isSameFac;
+      });
+
+      if (matchFaculty) {
+        return {
+          type: "FACULTY_SECTION_EXISTS",
+          group: matchFaculty,
+          message:
+            language === "bn"
+              ? `⚠️ [${matchFaculty.facultyInitial}] ${matchFaculty.facultyName} শিক্ষকের জন্য ${code}.${sec} সেকশনটি ইতিমধ্যে বিদ্যমান! একই কোর্স, শিক্ষক ও সেকশন ডুপ্লিকেট করা যাবে না।`
+              : `⚠️ Section ${code}.${sec} already exists for faculty [${matchFaculty.facultyInitial}] ${matchFaculty.facultyName}! Same course, faculty & section cannot be duplicated.`,
+        };
+      }
+    }
+
+    // Check 2: Same Course + Same Section in the Same Semester
+    if (sem) {
+      const matchSem = groups.find((g) => {
+        const gCode = (g.courseCode || "").toUpperCase().replace(/\s+/g, "").trim();
+        const gSec = String(g.sectionNumber || "").replace(/^\.+/, "").trim();
+        const gSem = (g.semester || "").toLowerCase().trim();
+        return gCode === code && gSec === sec && gSem === sem;
+      });
+
+      if (matchSem) {
+        return {
+          type: "SEMESTER_SECTION_EXISTS",
+          group: matchSem,
+          message:
+            language === "bn"
+              ? `⚠️ ${matchSem.semester} সেমিস্টারে ${code}.${sec} সেকশন গ্রুপ ইতিমধ্যে বিদ্যমান!`
+              : `⚠️ Section group for ${code}.${sec} (${matchSem.semester}) already exists in this semester!`,
+        };
+      }
+    }
+
+    // Check 3: Exact Same Group Link
+    if (link && link.length > 15) {
+      const matchLink = groups.find((g) => (g.groupLink || "").trim().toLowerCase() === link);
+      if (matchLink) {
+        return {
+          type: "LINK_EXISTS",
+          group: matchLink,
+          message:
+            language === "bn"
+              ? `⚠️ এই ইনভাইট লিংকটি ইতিমধ্যে ${matchLink.fullSectionCode} গ্রুপের জন্য যুক্ত আছে!`
+              : `⚠️ This invite link is already registered for ${matchLink.fullSectionCode}!`,
+        };
+      }
+    }
+
+    return null;
+  }, [formCourseCode, formSectionNumber, formSemester, formFacultyInitial, formFacultyName, formGroupLink, groups, language]);
 
   // Reset Add Form
   const resetForm = () => {
@@ -332,11 +394,7 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
 
     // 2. Strict Duplicate Prevention
     if (duplicateMatch) {
-      toast.error(
-        language === "bn"
-          ? `⚠️ ${formattedPreviewCode} (${formSemester}) সেকশন গ্রুপ অলরেডি তৈরি করা আছে! ডুপ্লিকেট অ্যাড করা যাবে না।`
-          : `⚠️ Section group for ${formattedPreviewCode} (${formSemester}) already exists! Duplicate entry is not allowed.`
-      );
+      toast.error(duplicateMatch.message);
       return;
     }
 
@@ -374,12 +432,14 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
       const json = await res.json();
 
       if (!res.ok || !json.success) {
-        toast.error(
-          json.message ||
-            (language === "bn"
-              ? "সেকশন গ্রুপ যুক্ত করতে সমস্যা হয়েছে।"
-              : "Failed to add section group.")
-        );
+        const errorMsg =
+          language === "bn" && json.messageBn
+            ? json.messageBn
+            : json.message ||
+              (language === "bn"
+                ? "সেকশন গ্রুপ যুক্ত করতে সমস্যা হয়েছে।"
+                : "Failed to add section group.");
+        toast.error(errorMsg);
         return;
       }
 
@@ -1104,11 +1164,9 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                     )}
                     <div>
                       <span className="font-mono font-black">{formattedPreviewCode}</span>
-                      <span className="opacity-80 ml-2">
+                      <span className="opacity-95 ml-2 font-medium">
                         {duplicateMatch
-                          ? language === "bn"
-                            ? "⚠️ এই সেকশন গ্রুপটি অলরেডি রয়েছে (ডুপ্লিকেট নিষেধ)"
-                            : "⚠️ This section group already exists (Duplicate not allowed)"
+                          ? duplicateMatch.message
                           : language === "bn"
                           ? "✅ নতুন সেকশন হিসেবে উপলব্ধ"
                           : "✅ Available to add as new section"}

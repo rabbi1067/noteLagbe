@@ -25,6 +25,43 @@ function getLocalFilePath(): string {
   return path.join(process.cwd(), "src/data/persistedSectionGroups.json");
 }
 
+// Deduplicate in-memory / stored section groups:
+// Rule 1: Same Course + Same Section + Same Faculty is duplicate (across semesters)
+// Rule 2: Same Course + Same Section + Same Semester is duplicate
+function deduplicateGroups(groups: SectionGroupItem[]): SectionGroupItem[] {
+  if (!Array.isArray(groups)) return [];
+  const seenFaculty = new Set<string>();
+  const seenSemester = new Set<string>();
+  const deduped: SectionGroupItem[] = [];
+
+  for (const g of groups) {
+    const code = (g.courseCode || "").toUpperCase().replace(/\s+/g, "").trim();
+    const sec = String(g.sectionNumber || "").replace(/^\.+/, "").trim();
+    const fac = (g.facultyInitial || "").toUpperCase().trim();
+    const sem = (g.semester || "").toLowerCase().trim();
+
+    if (!code || !sec) continue;
+
+    // Key 1: Course + Section + Faculty (across semesters)
+    const facKey = fac ? `${code}__${sec}__${fac}` : null;
+    // Key 2: Course + Section + Semester
+    const semKey = sem ? `${code}__${sec}__${sem}` : null;
+
+    if (facKey && seenFaculty.has(facKey)) {
+      continue; // Skip duplicate!
+    }
+    if (semKey && seenSemester.has(semKey)) {
+      continue; // Skip duplicate!
+    }
+
+    if (facKey) seenFaculty.add(facKey);
+    if (semKey) seenSemester.add(semKey);
+    deduped.push(g);
+  }
+
+  return deduped;
+}
+
 function loadStorage(): { groups: SectionGroupItem[]; config: RetentionConfig } {
   try {
     const tmpPath = getTmpFilePath();
@@ -32,7 +69,7 @@ function loadStorage(): { groups: SectionGroupItem[]; config: RetentionConfig } 
       const parsed = JSON.parse(fs.readFileSync(tmpPath, "utf-8"));
       if (Array.isArray(parsed?.groups)) {
         return {
-          groups: parsed.groups,
+          groups: deduplicateGroups(parsed.groups),
           config: parsed.config || { policy: "1_YEAR" },
         };
       }
@@ -45,7 +82,7 @@ function loadStorage(): { groups: SectionGroupItem[]; config: RetentionConfig } 
       const parsed = JSON.parse(fs.readFileSync(localPath, "utf-8"));
       if (Array.isArray(parsed?.groups)) {
         return {
-          groups: parsed.groups,
+          groups: deduplicateGroups(parsed.groups),
           config: parsed.config || { policy: "1_YEAR" },
         };
       }
@@ -56,7 +93,8 @@ function loadStorage(): { groups: SectionGroupItem[]; config: RetentionConfig } 
 }
 
 function saveStorage(groups: SectionGroupItem[], config: RetentionConfig) {
-  const data = JSON.stringify({ groups, config, updatedAt: new Date().toISOString() }, null, 2);
+  const deduped = deduplicateGroups(groups);
+  const data = JSON.stringify({ groups: deduped, config, updatedAt: new Date().toISOString() }, null, 2);
   try {
     fs.writeFileSync(getTmpFilePath(), data, "utf-8");
   } catch {}
@@ -67,7 +105,7 @@ function saveStorage(groups: SectionGroupItem[], config: RetentionConfig) {
 
 // Global server memory state (hydrated on boot)
 const initialLoaded = loadStorage();
-let inMemorySectionGroups: SectionGroupItem[] = initialLoaded.groups;
+let inMemorySectionGroups: SectionGroupItem[] = deduplicateGroups(initialLoaded.groups);
 let activeRetentionConfig: RetentionConfig = initialLoaded.config;
 
 // Sanitize inputs
@@ -288,27 +326,75 @@ export async function POST(request: NextRequest) {
     const cleanSection = sanitizeText(String(sectionNumber)).replace(/^\.+/, "");
     const cleanSemester = sanitizeText(semester) || getCurrentAcademicSemester();
     const cleanDept = sanitizeText(department || "CSE").toUpperCase();
+    const cleanFacultyInit = sanitizeText(facultyInitial || "").toUpperCase().trim();
+    const cleanFacultyName = sanitizeText(facultyName || "").trim();
 
-    // Check duplicate
-    const existing = inMemorySectionGroups.find(
-      (g) =>
-        g.courseCode.toUpperCase() === cleanCode &&
-        g.sectionNumber === cleanSection &&
-        g.semester.toLowerCase() === cleanSemester.toLowerCase()
-    );
-    if (existing) {
+    // 1. Strict Duplicate Check: Same Course + Same Section + Same Faculty (across semesters)
+    if (cleanFacultyInit || cleanFacultyName) {
+      const facultyDup = inMemorySectionGroups.find((g) => {
+        const gCode = (g.courseCode || "").toUpperCase().replace(/\s+/g, "").trim();
+        const gSec = String(g.sectionNumber || "").replace(/^\.+/, "").trim();
+        const gFacInit = (g.facultyInitial || "").toUpperCase().trim();
+        const gFacName = (g.facultyName || "").toLowerCase().trim();
+
+        const isSameCourseAndSec = gCode === cleanCode && gSec === cleanSection;
+        const isSameFac =
+          (cleanFacultyInit && gFacInit === cleanFacultyInit) ||
+          (cleanFacultyName && gFacName === cleanFacultyName.toLowerCase());
+        return isSameCourseAndSec && isSameFac;
+      });
+
+      if (facultyDup) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "DUPLICATE_SECTION",
+            message: `Section ${cleanCode}.${cleanSection} already exists for faculty [${facultyDup.facultyInitial}] ${facultyDup.facultyName}! Same course, faculty & section cannot be duplicated.`,
+            messageBn: `[${facultyDup.facultyInitial}] ${facultyDup.facultyName} শিক্ষকের জন্য ${cleanCode}.${cleanSection} সেকশনটি ইতিমধ্যে বিদ্যমান! একই কোর্স, শিক্ষক ও সেকশন ডুপ্লিকেট করা যাবে না।`,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    // 2. Strict Duplicate Check: Same Course + Same Section in the Same Semester
+    const semDup = inMemorySectionGroups.find((g) => {
+      const gCode = (g.courseCode || "").toUpperCase().replace(/\s+/g, "").trim();
+      const gSec = String(g.sectionNumber || "").replace(/^\.+/, "").trim();
+      const gSem = (g.semester || "").toLowerCase().trim();
+      return gCode === cleanCode && gSec === cleanSection && gSem === cleanSemester.toLowerCase().trim();
+    });
+
+    if (semDup) {
       return NextResponse.json(
         {
           success: false,
           error: "DUPLICATE_SECTION",
-          message: `Section group for ${cleanCode}.${cleanSection} (${cleanSemester}) already exists!`,
+          message: `Section group for ${cleanCode}.${cleanSection} (${cleanSemester}) already exists in this semester!`,
+          messageBn: `${cleanSemester} সেমিস্টারে ${cleanCode}.${cleanSection} সেকশন গ্রুপটি ইতিমধ্যে বিদ্যমান!`,
         },
         { status: 409 }
       );
     }
 
-    // Link URL validation
+    // 3. Strict Duplicate Check: Same Invite Link
     const cleanLink = sanitizeText(groupLink);
+    if (cleanLink && cleanLink.length > 15) {
+      const linkDup = inMemorySectionGroups.find(
+        (g) => (g.groupLink || "").trim().toLowerCase() === cleanLink.toLowerCase()
+      );
+      if (linkDup) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "DUPLICATE_LINK",
+            message: `This group invite link is already registered for ${linkDup.fullSectionCode}!`,
+            messageBn: `এই গ্রুপ ইনভাইট লিংকটি ইতিমধ্যে ${linkDup.fullSectionCode} এর জন্য রেজিস্টার করা রয়েছে!`,
+          },
+          { status: 409 }
+        );
+      }
+    }
     try {
       const parsedUrl = new URL(cleanLink);
       if (parsedUrl.protocol !== "https:" && parsedUrl.protocol !== "http:") {
@@ -428,22 +514,51 @@ export async function PATCH(request: NextRequest) {
     const updatedCode = body.courseCode ? sanitizeText(body.courseCode).toUpperCase().replace(/\s+/g, "") : current.courseCode;
     const updatedSection = body.sectionNumber ? sanitizeText(String(body.sectionNumber)).replace(/^\.+/, "") : current.sectionNumber;
     const updatedSemester = body.semester ? sanitizeText(body.semester) : current.semester;
+    const updatedFacultyInit = body.facultyInitial !== undefined ? sanitizeText(body.facultyInitial).toUpperCase().trim() : current.facultyInitial;
+    const updatedFacultyName = body.facultyName !== undefined ? sanitizeText(body.facultyName).trim() : current.facultyName;
 
     // Check duplicate if key identifiers changed
-    if (updatedCode !== current.courseCode || updatedSection !== current.sectionNumber || updatedSemester !== current.semester) {
-      const dup = inMemorySectionGroups.find(
+    const keyChanged =
+      updatedCode !== current.courseCode ||
+      updatedSection !== current.sectionNumber ||
+      updatedSemester !== current.semester ||
+      updatedFacultyInit !== current.facultyInitial;
+
+    if (keyChanged) {
+      // 1. Same Course + Same Section + Same Faculty check (excluding self)
+      const facultyDup = inMemorySectionGroups.find(
         (g) =>
           g.id !== targetId &&
-          g.courseCode.toUpperCase() === updatedCode &&
-          g.sectionNumber === updatedSection &&
-          g.semester.toLowerCase() === updatedSemester.toLowerCase()
+          g.courseCode.toUpperCase().replace(/\s+/g, "").trim() === updatedCode &&
+          String(g.sectionNumber).replace(/^\.+/, "").trim() === updatedSection &&
+          ((updatedFacultyInit && (g.facultyInitial || "").toUpperCase().trim() === updatedFacultyInit) ||
+           (updatedFacultyName && (g.facultyName || "").toLowerCase().trim() === updatedFacultyName.toLowerCase()))
       );
-      if (dup) {
+      if (facultyDup) {
         return NextResponse.json(
           {
             success: false,
             error: "DUPLICATE_SECTION",
-            message: `Section ${updatedCode}.${updatedSection} (${updatedSemester}) already exists!`,
+            message: `Section ${updatedCode}.${updatedSection} already exists for faculty [${facultyDup.facultyInitial}] ${facultyDup.facultyName}!`,
+          },
+          { status: 409 }
+        );
+      }
+
+      // 2. Same Course + Same Section + Same Semester check (excluding self)
+      const semDup = inMemorySectionGroups.find(
+        (g) =>
+          g.id !== targetId &&
+          g.courseCode.toUpperCase().replace(/\s+/g, "").trim() === updatedCode &&
+          String(g.sectionNumber).replace(/^\.+/, "").trim() === updatedSection &&
+          (g.semester || "").toLowerCase().trim() === updatedSemester.toLowerCase().trim()
+      );
+      if (semDup) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: "DUPLICATE_SECTION",
+            message: `Section ${updatedCode}.${updatedSection} (${updatedSemester}) already exists in this semester!`,
           },
           { status: 409 }
         );
