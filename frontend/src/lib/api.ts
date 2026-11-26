@@ -1386,11 +1386,6 @@ export const api = {
     clearAll: () => request<{ success: boolean }>("/notifications/clear-all", { method: "DELETE" }),
   },
 
-  // Demo API
-  demo: {
-    getStatus: () => request<any>("/demo/status"),
-  },
-
   // Platform Public Stats & Visitor Tracking
   stats: {
     getPublic: () => request<{ totalViews: number; activeNow: number; status: string }>("/stats/public"),

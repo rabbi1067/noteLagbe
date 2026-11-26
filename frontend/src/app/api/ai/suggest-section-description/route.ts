@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import { verifyApiAuth } from "@/lib/authVerification";
+import { checkSlidingWindowRateLimit, getClientIdentifier } from "@/lib/rateLimit";
 
 // Fallback Model Candidates for Gemini API
 const CANDIDATE_MODELS = [
@@ -157,12 +159,26 @@ function generateDynamicFallback(params: {
 
 export async function POST(request: NextRequest) {
   try {
-    const ip =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      request.headers.get("x-real-ip") ||
-      "127.0.0.1";
+    const authCheck = await verifyApiAuth(request);
+    if (!authCheck.authenticated) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "UNAUTHORIZED",
+          message: authCheck.error || "Please sign in to generate AI descriptions.",
+        },
+        { status: 401 }
+      );
+    }
 
-    if (!checkAiRateLimit(ip)) {
+    const identifier = getClientIdentifier(request, authCheck.user?.id || authCheck.user?.email);
+    const rateCheck = checkSlidingWindowRateLimit(identifier, {
+      windowMs: 5 * 60 * 1000,
+      maxRequests: 35,
+      keyPrefix: "ai-section-desc",
+    });
+
+    if (!rateCheck.success || !checkAiRateLimit(identifier)) {
       return NextResponse.json(
         {
           success: false,

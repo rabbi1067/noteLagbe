@@ -142,7 +142,9 @@ function AuthModalContent() {
   const isForgot = authMode === "forgot";
 
   const loginWithGoogleRef = React.useRef(loginWithGoogle);
-  loginWithGoogleRef.current = loginWithGoogle;
+  useEffect(() => {
+    loginWithGoogleRef.current = loginWithGoogle;
+  }, [loginWithGoogle]);
 
   // Load Google Identity Services (GSI) Client SDK cleanly (skip in embedded Messenger/FB WebViews where OAuth popups turn white)
   useEffect(() => {

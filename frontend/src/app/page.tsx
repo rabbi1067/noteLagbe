@@ -86,7 +86,7 @@ export default function HomePage() {
   // Instant cache load on client mount without causing SSR hydration mismatch
   useEffect(() => {
     try {
-      const cachedCourses = localStorage.getItem("notelagbe_cached_courses_v7");
+      const cachedCourses = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
       if (cachedCourses) {
         const parsed = JSON.parse(cachedCourses);
         if (Array.isArray(parsed) && parsed.length > 0) {
@@ -170,7 +170,7 @@ export default function HomePage() {
         setAllCourses(enriched);
         if (typeof window !== "undefined") {
           try {
-            localStorage.setItem("notelagbe_cached_courses_v7", JSON.stringify(enriched));
+            localStorage.setItem("notelagbe_cached_courses_v8", JSON.stringify(enriched));
           } catch {}
         }
       }

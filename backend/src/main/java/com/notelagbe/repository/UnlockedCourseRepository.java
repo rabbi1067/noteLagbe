@@ -15,6 +15,13 @@ import java.util.Optional;
 public interface UnlockedCourseRepository extends JpaRepository<UnlockedCourse, Long> {
     @Query("SELECT uc FROM UnlockedCourse uc JOIN FETCH uc.course LEFT JOIN FETCH uc.teacher WHERE uc.user.id = :userId")
     List<UnlockedCourse> findByUserId(@Param("userId") Long userId);
+
+    @Query("SELECT uc FROM UnlockedCourse uc JOIN FETCH uc.course LEFT JOIN FETCH uc.teacher WHERE uc.user.id IN :userIds")
+    List<UnlockedCourse> findByUserIdIn(@Param("userIds") Collection<Long> userIds);
+
+    @Query("SELECT uc.course.id, COUNT(uc) FROM UnlockedCourse uc WHERE uc.course IS NOT NULL GROUP BY uc.course.id")
+    List<Object[]> countUnlocksGroupedByCourse();
+
     long countByCourseId(Long courseId);
     List<UnlockedCourse> findAllByUserIdAndCourseId(Long userId, Long courseId);
 

@@ -170,9 +170,9 @@ public class EmailService {
             emails.add(initialAdminEmail.trim().toLowerCase());
         }
 
-        // 3. Fallback safeguard if none found
+        // 3. Safeguard if no super-admin/owner recipients exist yet
         if (emails.isEmpty()) {
-            emails.add("fazlerabbicse65@gmail.com");
+            log.warn("[EmailService] No Super Admin, owner-email, or initial-admin-email configured for admin alert delivery.");
         }
 
         return new ArrayList<>(emails);

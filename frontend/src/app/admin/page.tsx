@@ -1,8 +1,9 @@
 "use client";
 
-import AdminAnalyticsView from "@/components/AdminAnalyticsView";
-import AdminAdvisingManager from "@/components/AdminAdvisingManager";
-import AdminSectionGroupsManager from "@/components/AdminSectionGroupsManager";
+import dynamic from "next/dynamic";
+const AdminAnalyticsView = dynamic(() => import("@/components/AdminAnalyticsView"), { ssr: false });
+const AdminAdvisingManager = dynamic(() => import("@/components/AdminAdvisingManager"), { ssr: false });
+const AdminSectionGroupsManager = dynamic(() => import("@/components/AdminSectionGroupsManager"), { ssr: false });
 import { getCurrentAcademicSemester, buildConciseAcademicTitle, formatSemesterDisplay } from "@/lib/academicSemester";
 import { formatDhaka12HourDateTime, formatDhakaDate } from "@/lib/dateTime";
 
@@ -112,10 +113,17 @@ import SearchableTeacherSelect from "@/components/SearchableTeacherSelect";
 import SearchableDepartmentSelect, { type DeptStatCount } from "@/components/SearchableDepartmentSelect";
 import SearchableResourceTypeSelect from "@/components/SearchableResourceTypeSelect";
 import FacultyAvatar from "@/components/FacultyAvatar";
-import { DeleteConfirmationModal, DeleteSuccessModal } from "@/components/DeleteConfirmationModal";
-import MultiPageUploader from "@/components/MultiPageUploader";
-import PDFViewerModal from "@/components/PDFViewerModal";
-import PaymentApproveModal from "@/components/PaymentApproveModal";
+const DeleteConfirmationModal = dynamic(
+  () => import("@/components/DeleteConfirmationModal").then((m) => m.DeleteConfirmationModal),
+  { ssr: false }
+);
+const DeleteSuccessModal = dynamic(
+  () => import("@/components/DeleteConfirmationModal").then((m) => m.DeleteSuccessModal),
+  { ssr: false }
+);
+const MultiPageUploader = dynamic(() => import("@/components/MultiPageUploader"), { ssr: false });
+const PDFViewerModal = dynamic(() => import("@/components/PDFViewerModal"), { ssr: false });
+const PaymentApproveModal = dynamic(() => import("@/components/PaymentApproveModal"), { ssr: false });
 import {
   useDuplicateResourceCheck,
   invalidateDuplicateSlotCache,
@@ -7915,7 +7923,11 @@ export default function AdminDashboardPage() {
                     onClick={async () => {
                       toast.loading("Synchronizing Southeast University Academic Catalog (193 Courses)...", { id: "sync-catalog" });
                       try {
-                        await fetch("/api/courses/sync-catalog", { method: "POST" });
+                        const token = getToken();
+                        await fetch("/api/courses/sync-catalog", {
+                          method: "POST",
+                          headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+                        });
                         const updated = await api.courses.getAll();
                         setCourses(mergeCoursesWithCatalog(updated));
                         toast.success("Successfully synchronized 193 courses & faculty into database!", { id: "sync-catalog" });

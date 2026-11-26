@@ -149,16 +149,30 @@ public class CloudinaryService {
         }
 
         try {
-            // Typical format: https://res.cloudinary.com/<cloud>/image/upload/v1234567890/<folder>/<public_id>.ext
-            String path = url.substring(url.indexOf("/upload/") + 8);
-            if (path.startsWith("v") && path.indexOf('/') != -1) {
-                path = path.substring(path.indexOf('/') + 1);
+            String cleanUrl = url.split("\\?")[0];
+            String resourceType = "image";
+            if (cleanUrl.contains("/raw/upload/")) {
+                resourceType = "raw";
+            } else if (cleanUrl.contains("/video/upload/")) {
+                resourceType = "video";
             }
-            if (path.contains(".")) {
-                path = path.substring(0, path.lastIndexOf('.'));
+
+            int uploadIdx = cleanUrl.indexOf("/upload/");
+            if (uploadIdx == -1) {
+                return;
             }
-            cloudinary.uploader().destroy(path, ObjectUtils.emptyMap());
-            log.info("Deleted asset from Cloudinary: {}", path);
+
+            String publicId = cleanUrl.substring(uploadIdx + 8);
+            if (publicId.matches("^v\\d+/.*")) {
+                publicId = publicId.substring(publicId.indexOf('/') + 1);
+            }
+            // Cloudinary keeps extensions inside public_id for "raw" assets (PDF/DOCX/ZIP),
+            // whereas "image" and "video" strip extensions.
+            if (!"raw".equals(resourceType) && publicId.contains(".")) {
+                publicId = publicId.substring(0, publicId.lastIndexOf('.'));
+            }
+            cloudinary.uploader().destroy(publicId, ObjectUtils.asMap("resource_type", resourceType));
+            log.info("Deleted {} asset from Cloudinary: {}", resourceType, publicId);
         } catch (Exception e) {
             log.warn("Could not delete file from Cloudinary: {}", e.getMessage());
         }

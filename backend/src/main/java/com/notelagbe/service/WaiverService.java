@@ -96,7 +96,8 @@ public class WaiverService {
     @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "admin_analytics", "admin_stats"}, allEntries = true)
     @Transactional
     public WaiverRequest approveWaiver(Long waiverId, int grantedCoursesCount, String notes) {
-        WaiverRequest wr = waiverRequestRepository.findById(waiverId)
+        WaiverRequest wr = waiverRequestRepository.findByIdForUpdate(waiverId)
+                .or(() -> waiverRequestRepository.findById(waiverId))
                 .orElseThrow(() -> new ResourceNotFoundException("Waiver request not found: " + waiverId));
 
         if (wr.getStatus() == PaymentStatus.APPROVED) {

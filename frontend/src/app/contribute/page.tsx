@@ -1905,13 +1905,16 @@ export default function ContributePage() {
                         );
                         setShowAuthModal(true);
                       }}
-                      uploadFn={async (file: File) => {
+                      uploadFn={async (
+                        file: File,
+                        onProgress?: (percent: number, loadedBytes: number, totalBytes: number) => void
+                      ) => {
                         if (!isAuthenticated) {
                           setShowAuthModal(true);
                           toast.error(language === "bn" ? "ফাইল আপলোড করতে অনুগ্রহ করে সাইন ইন করুন।" : "Please sign in to upload files.");
                           throw new Error(language === "bn" ? "সাইন ইন প্রয়োজন" : "Authentication required");
                         }
-                        return await api.contributions.uploadFile(file);
+                        return await api.contributions.uploadFile(file, onProgress);
                       }}
                       onUploadSuccess={(res, originalFiles) => {
                         setFileUrl(res.url);

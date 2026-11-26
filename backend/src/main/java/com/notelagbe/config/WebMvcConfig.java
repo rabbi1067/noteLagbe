@@ -56,13 +56,27 @@ public class WebMvcConfig implements WebMvcConfigurer {
     }
 
     /**
-     * Shallow ETag Header Filter generates MD5 hashes of HTTP responses.
-     * When clients send If-None-Match, server returns 304 Not Modified without resending payload,
-     * drastically reducing mobile data usage and accelerating client response times.
+     * Shallow ETag Header Filter generates MD5 hashes of standard JSON/static responses.
+     * Streaming file downloads, ZIP archives, and SSE event streams are explicitly excluded
+     * to prevent buffering large (up to 500MB) payloads into JVM heap memory.
      */
     @Bean
     public ShallowEtagHeaderFilter shallowEtagHeaderFilter() {
-        return new ShallowEtagHeaderFilter();
+        return new ShallowEtagHeaderFilter() {
+            @Override
+            protected boolean shouldNotFilter(HttpServletRequest request) throws ServletException {
+                String path = request.getRequestURI();
+                if (path != null && (
+                        path.endsWith("/file") ||
+                        path.endsWith("/download-zip") ||
+                        path.endsWith("/download-materials-zip") ||
+                        path.startsWith("/api/sync")
+                )) {
+                    return true;
+                }
+                return super.shouldNotFilter(request);
+            }
+        };
     }
 
     /**

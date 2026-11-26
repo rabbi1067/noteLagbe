@@ -271,4 +271,21 @@ class ChatRetentionAndOrderingTest {
                 eq(superAdmin),
                 eq(httpRequest));
     }
+
+    @Test
+    void chatMessageDtoMasksStudentEmailPubliclyAndExposesToStaffModeration() {
+        ChatMessage studentMsg = new ChatMessage();
+        studentMsg.setId(50L);
+        studentMsg.setSender(student);
+        studentMsg.setSenderName(student.getName());
+        studentMsg.setSenderEmail(student.getEmail());
+        studentMsg.setSenderRole(Role.ROLE_STUDENT);
+        studentMsg.setText("Hello SEU");
+
+        ChatMessageDto publicDto = ChatMessageDto.fromEntity(studentMsg, 999L, false);
+        assertNull(publicDto.getSenderEmail(), "Public chat stream must mask student email");
+
+        ChatMessageDto adminDto = ChatMessageDto.fromEntity(studentMsg, 1L, true);
+        assertEquals("2023200000686@seu.edu.bd", adminDto.getSenderEmail(), "Admin moderation should see student email");
+    }
 }

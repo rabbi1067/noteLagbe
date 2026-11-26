@@ -12,6 +12,7 @@ import { getRollingAcademicSemesters } from "@/lib/academicSemester";
 import FacultyAvatar from "@/components/FacultyAvatar";
 import { useLanguage } from "@/context/LanguageContext";
 import { toast } from "sonner";
+import { getToken } from "@/lib/api";
 import {
   Users,
   Search,
@@ -160,9 +161,13 @@ export default function AdminSectionGroupsManager({ onCountChange }: AdminSectio
 
     setIsUpdatingPolicy(true);
     try {
+      const token = getToken();
       const res = await fetch("/api/section-groups?action=retention", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({ policy: newPolicy }),
       });
       const json = await res.json();
@@ -188,9 +193,13 @@ export default function AdminSectionGroupsManager({ onCountChange }: AdminSectio
   const handleSaveManualPolicy = async () => {
     setIsUpdatingPolicy(true);
     try {
+      const token = getToken();
       const res = await fetch("/api/section-groups?action=retention", {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
           policy: "MANUAL",
           manualMonths: manualMonthsInput > 0 ? manualMonthsInput : undefined,
@@ -220,7 +229,11 @@ export default function AdminSectionGroupsManager({ onCountChange }: AdminSectio
   // Clean Expired Groups
   const handleCleanExpired = async () => {
     try {
-      const res = await fetch("/api/section-groups?action=clean_expired", { method: "DELETE" });
+      const token = getToken();
+      const res = await fetch("/api/section-groups?action=clean_expired", {
+        method: "DELETE",
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
       const json = await res.json();
       if (res.ok && json.success) {
         toast.success(
@@ -259,9 +272,13 @@ export default function AdminSectionGroupsManager({ onCountChange }: AdminSectio
     try {
       const nextCycle = adminAiCycle + 1;
       setAdminAiCycle(nextCycle);
+      const token = getToken();
       const res = await fetch("/api/ai/suggest-section-description", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
           courseCode: editCourseCode,
           courseTitle: editCourseTitle,
@@ -297,9 +314,13 @@ export default function AdminSectionGroupsManager({ onCountChange }: AdminSectio
 
     setIsSavingEdit(true);
     try {
+      const token = getToken();
       const res = await fetch(`/api/section-groups?id=${editingGroup.id}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
           courseCode: editCourseCode,
           sectionNumber: editSectionNumber,
@@ -339,7 +360,11 @@ export default function AdminSectionGroupsManager({ onCountChange }: AdminSectio
     if (!deletingGroup) return;
     setIsDeleting(true);
     try {
-      const res = await fetch(`/api/section-groups?id=${deletingGroup.id}`, { method: "DELETE" });
+      const token = getToken();
+      const res = await fetch(`/api/section-groups?id=${deletingGroup.id}`, {
+        method: "DELETE",
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+      });
       const json = await res.json();
       if (res.ok && json.success) {
         toast.success(

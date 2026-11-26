@@ -201,6 +201,7 @@ class ResourceDuplicateGuardTest {
         dupSubmit.setRequestedCourseCode2("CSE143");
 
         User student = new User("Student", "s@seu.edu.bd", "hash", "202300001", Role.ROLE_STUDENT);
+        student.setId(10L);
         ApiException submitConflict = assertThrows(ApiException.class, () -> contributionService.submitContribution(dupSubmit, student));
         assertEquals(HttpStatus.CONFLICT, submitConflict.getStatus());
 

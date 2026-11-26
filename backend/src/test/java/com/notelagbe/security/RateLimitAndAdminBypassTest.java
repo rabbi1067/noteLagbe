@@ -84,4 +84,19 @@ class RateLimitAndAdminBypassTest {
         rateLimitFilter.doFilter(request, response, filterChain);
         assertEquals(200, response.getStatus());
     }
+
+    @Test
+    void xForwardedForLeftmostSpoofingCannotBypassRapidMutationGuard() throws Exception {
+        MockHttpServletRequest req1 = new MockHttpServletRequest("POST", "/api/reviews");
+        req1.addHeader("X-Forwarded-For", "1.1.1.1, 203.0.113.77");
+        MockHttpServletResponse res1 = new MockHttpServletResponse();
+        rateLimitFilter.doFilter(req1, res1, new MockFilterChain());
+        assertEquals(200, res1.getStatus());
+
+        MockHttpServletRequest req2 = new MockHttpServletRequest("POST", "/api/reviews");
+        req2.addHeader("X-Forwarded-For", "8.8.8.8, 203.0.113.77");
+        MockHttpServletResponse res2 = new MockHttpServletResponse();
+        rateLimitFilter.doFilter(req2, res2, new MockFilterChain());
+        assertEquals(429, res2.getStatus(), "Spoofing leftmost X-Forwarded-For must not bypass rate limits");
+    }
 }

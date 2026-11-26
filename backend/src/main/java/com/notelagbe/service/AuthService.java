@@ -549,23 +549,19 @@ public class AuthService {
                     audObj = claims.get("issued_to");
                 }
                 String tokenAud = audObj != null ? String.valueOf(audObj).trim() : "";
-                String configuredId = googleClientId.trim().replaceAll("^[\"']+|[\"']+$", "").trim();
-
-                boolean match = tokenAud.equalsIgnoreCase(configuredId)
-                        || (configuredId.contains(tokenAud) && !tokenAud.isEmpty())
-                        || (tokenAud.contains(configuredId) && !configuredId.isEmpty());
-
-                if (!match) {
-                    // Check Google Cloud project number prefix (e.g. 101375932786)
-                    String configPrefix = configuredId.contains("-") ? configuredId.split("-")[0] : configuredId;
-                    String tokenPrefix = tokenAud.contains("-") ? tokenAud.split("-")[0] : tokenAud;
-                    if (!configPrefix.isEmpty() && configPrefix.equals(tokenPrefix)) {
-                        match = true;
+                boolean match = false;
+                if (!tokenAud.isEmpty()) {
+                    for (String rawAllowed : googleClientId.split(",")) {
+                        String configuredId = rawAllowed.trim().replaceAll("^[\"']+|[\"']+$", "").trim();
+                        if (!configuredId.isEmpty() && tokenAud.equalsIgnoreCase(configuredId)) {
+                            match = true;
+                            break;
+                        }
                     }
                 }
 
                 if (!match) {
-                    log.warn("Google token audience mismatch. Expected: '{}', Found in token: '{}'", configuredId, tokenAud);
+                    log.warn("Google token audience mismatch. Expected configured client ID, found: '{}'", tokenAud);
                     throw new ApiException("Google token audience mismatch.", org.springframework.http.HttpStatus.UNAUTHORIZED);
                 }
             }

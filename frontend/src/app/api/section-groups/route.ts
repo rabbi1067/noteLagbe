@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { checkSlidingWindowRateLimit, getClientIdentifier } from "@/lib/rateLimit";
+import { verifyApiAuth } from "@/lib/authVerification";
 import { getCurrentAcademicSemester } from "@/lib/academicSemester";
 import { resolveBackendBaseUrl } from "@/lib/backendUrl";
 import {
@@ -286,12 +287,29 @@ export async function GET(request: NextRequest) {
   });
 }
 
+function isStaffRole(role?: string): boolean {
+  const r = (role || "").toUpperCase();
+  return r === "ROLE_ADMIN" || r === "ROLE_SUPER_ADMIN" || r === "ROLE_MANAGER";
+}
+
 // =========================================================================
-// 2. POST: Add Section Group with Rate Limit & Validations
+// 2. POST: Add Section Group with Auth, Rate Limit & Validations
 // =========================================================================
 export async function POST(request: NextRequest) {
   try {
-    const clientIp = getClientIdentifier(request);
+    const authCheck = await verifyApiAuth(request);
+    if (!authCheck.authenticated) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: "UNAUTHORIZED",
+          message: authCheck.error || "Please sign in to share a section group.",
+        },
+        { status: 401 }
+      );
+    }
+
+    const clientIp = getClientIdentifier(request, authCheck.user?.id || authCheck.user?.email);
     const rateLimit = checkSlidingWindowRateLimit(clientIp, {
       keyPrefix: "section-groups-add",
       maxRequests: 30,
@@ -424,9 +442,13 @@ export async function POST(request: NextRequest) {
     // Sync to Spring Boot database in background
     try {
       const backendUrl = resolveBackendBaseUrl();
+      const authHeader = request.headers.get("authorization");
       fetch(`${backendUrl}/api/section-groups`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(authHeader ? { Authorization: authHeader } : {}),
+        },
         body: JSON.stringify(newGroup),
       }).catch(() => {});
     } catch {}
@@ -456,8 +478,17 @@ export async function PATCH(request: NextRequest) {
     const action = searchParams.get("action");
     const id = searchParams.get("id");
 
-    // Action A: Real Click Tracker
+    // Action A: Real Click Tracker (rate-limited, integer increment only)
     if (action === "click" && id) {
+      const clientIp = getClientIdentifier(request);
+      const clickLimit = checkSlidingWindowRateLimit(clientIp, {
+        keyPrefix: "section-groups-click",
+        maxRequests: 40,
+        windowMs: 60 * 1000,
+      });
+      if (!clickLimit.success) {
+        return NextResponse.json({ success: false, error: "RATE_LIMITED" }, { status: 429 });
+      }
       const idx = inMemorySectionGroups.findIndex((g) => g.id === id);
       if (idx !== -1) {
         inMemorySectionGroups[idx].memberCount = (inMemorySectionGroups[idx].memberCount || 0) + 1;
@@ -470,6 +501,14 @@ export async function PATCH(request: NextRequest) {
         });
       }
       return NextResponse.json({ success: false, error: "NOT_FOUND" }, { status: 404 });
+    }
+
+    const authCheck = await verifyApiAuth(request);
+    if (!authCheck.authenticated) {
+      return NextResponse.json({ success: false, error: "UNAUTHORIZED" }, { status: 401 });
+    }
+    if (!isStaffRole(authCheck.user?.role)) {
+      return NextResponse.json({ success: false, error: "FORBIDDEN" }, { status: 403 });
     }
 
     // Action B: Admin Retention Policy Update
@@ -573,9 +612,13 @@ export async function PATCH(request: NextRequest) {
     // Sync to Spring Boot database in background
     try {
       const backendUrl = resolveBackendBaseUrl();
-      fetch(`${backendUrl}/api/section-groups?action=${action || ""}&id=${targetId || ""}`, {
+      const authHeader = request.headers.get("authorization");
+      fetch(`${backendUrl}/api/section-groups?action=${encodeURIComponent(action || "")}&id=${encodeURIComponent(targetId || "")}`, {
         method: "PATCH",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(authHeader ? { Authorization: authHeader } : {}),
+        },
         body: JSON.stringify(body),
       }).catch(() => {});
     } catch {}
@@ -594,6 +637,14 @@ export async function PATCH(request: NextRequest) {
 // =========================================================================
 export async function DELETE(request: NextRequest) {
   try {
+    const authCheck = await verifyApiAuth(request);
+    if (!authCheck.authenticated) {
+      return NextResponse.json({ success: false, error: "UNAUTHORIZED" }, { status: 401 });
+    }
+    if (!isStaffRole(authCheck.user?.role)) {
+      return NextResponse.json({ success: false, error: "FORBIDDEN" }, { status: 403 });
+    }
+
     const { searchParams } = new URL(request.url);
     const action = searchParams.get("action");
     const id = searchParams.get("id");
@@ -624,8 +675,10 @@ export async function DELETE(request: NextRequest) {
     // Sync to Spring Boot database in background
     try {
       const backendUrl = resolveBackendBaseUrl();
-      fetch(`${backendUrl}/api/section-groups?id=${id}`, {
+      const authHeader = request.headers.get("authorization");
+      fetch(`${backendUrl}/api/section-groups?id=${encodeURIComponent(id)}`, {
         method: "DELETE",
+        headers: authHeader ? { Authorization: authHeader } : undefined,
       }).catch(() => {});
     } catch {}
 

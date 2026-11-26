@@ -1,11 +1,15 @@
 package com.notelagbe.controller;
 
+import com.notelagbe.entity.Role;
 import com.notelagbe.entity.SectionGroup;
 import com.notelagbe.repository.SectionGroupRepository;
+import com.notelagbe.security.CustomUserDetails;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
@@ -13,7 +17,6 @@ import java.util.*;
 
 @RestController
 @RequestMapping("/api/section-groups")
-@CrossOrigin(origins = "*", allowedHeaders = "*")
 public class SectionGroupController {
 
     private static final Logger log = LoggerFactory.getLogger(SectionGroupController.class);
@@ -65,13 +68,25 @@ public class SectionGroupController {
         return ResponseEntity.ok(response);
     }
 
-    // 2. POST: Add Section Group with Strict Duplicate Protections
+    // 2. POST: Add Section Group with Authentication & Strict Duplicate Protections
     @PostMapping
-    public ResponseEntity<?> addSectionGroup(@RequestBody Map<String, Object> body) {
+    public ResponseEntity<?> addSectionGroup(
+            @RequestBody Map<String, Object> body,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        if (userDetails == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(Map.of("success", false, "error", "UNAUTHORIZED", "message", "Please sign in to share a section group."));
+        }
         try {
             String courseCode = Optional.ofNullable(body.get("courseCode")).map(Object::toString).orElse("").trim().toUpperCase().replaceAll("\\s+", "");
             String sectionNumber = Optional.ofNullable(body.get("sectionNumber")).map(Object::toString).orElse("").trim().replaceAll("^\\.+", "");
             String groupLink = Optional.ofNullable(body.get("groupLink")).map(Object::toString).orElse("").trim();
+            if (!groupLink.toLowerCase(Locale.ROOT).startsWith("http://") && !groupLink.toLowerCase(Locale.ROOT).startsWith("https://")) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Group link must start with http:// or https://"));
+            }
+            if (groupLink.length() > 300) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Group link cannot exceed 300 characters."));
+            }
             String semester = Optional.ofNullable(body.get("semester")).map(Object::toString).orElse("Fall 2026").trim();
             String department = Optional.ofNullable(body.get("department")).map(Object::toString).orElse("CSE").trim().toUpperCase();
             String facultyInitial = Optional.ofNullable(body.get("facultyInitial")).map(Object::toString).orElse("SEU").trim().toUpperCase();
@@ -167,16 +182,17 @@ public class SectionGroupController {
         }
     }
 
-    // 3. PATCH: Update Group or Track Join Click
+    // 3. PATCH: Track Join Click (Public) or Admin Group Edit
     @PatchMapping
     public ResponseEntity<?> patchSectionGroup(
             @RequestParam(required = false) String action,
             @RequestParam(required = false) String id,
-            @RequestBody(required = false) Map<String, Object> body) {
+            @RequestBody(required = false) Map<String, Object> body,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
 
         String targetId = id != null ? id : (body != null && body.get("id") != null ? body.get("id").toString() : null);
 
-        // Click Tracking Action
+        // Click Tracking Action (Public counter increment only)
         if ("click".equalsIgnoreCase(action) && targetId != null) {
             Optional<SectionGroup> opt = sectionGroupRepository.findById(targetId);
             if (opt.isPresent()) {
@@ -186,6 +202,17 @@ public class SectionGroupController {
                 sectionGroupRepository.save(g);
                 return ResponseEntity.ok(Map.of("success", true, "memberCount", g.getMemberCount()));
             }
+            return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("success", false, "error", "GROUP_NOT_FOUND"));
+        }
+
+        boolean isStaff = userDetails != null && userDetails.getUser() != null && (
+                userDetails.getUser().getRole() == Role.ROLE_ADMIN ||
+                userDetails.getUser().getRole() == Role.ROLE_SUPER_ADMIN ||
+                userDetails.getUser().getRole() == Role.ROLE_MANAGER
+        );
+        if (!isStaff) {
+            return ResponseEntity.status(userDetails == null ? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN)
+                    .body(Map.of("success", false, "error", "FORBIDDEN", "message", "Administrator access required to modify section groups."));
         }
 
         // Edit Group Details
@@ -198,7 +225,13 @@ public class SectionGroupController {
             if (body.get("courseTitle") != null) current.setCourseTitle(body.get("courseTitle").toString().trim());
             if (body.get("facultyName") != null) current.setFacultyName(body.get("facultyName").toString().trim());
             if (body.get("facultyInitial") != null) current.setFacultyInitial(body.get("facultyInitial").toString().trim().toUpperCase());
-            if (body.get("groupLink") != null) current.setGroupLink(body.get("groupLink").toString().trim());
+            if (body.get("groupLink") != null) {
+                String cleanLink = body.get("groupLink").toString().trim();
+                if (!cleanLink.toLowerCase(Locale.ROOT).startsWith("http://") && !cleanLink.toLowerCase(Locale.ROOT).startsWith("https://")) {
+                    return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Invalid group link URL"));
+                }
+                current.setGroupLink(cleanLink);
+            }
             if (body.get("description") != null) current.setDescription(body.get("description").toString().trim());
             current.setUpdatedAt(LocalDateTime.now());
 
@@ -209,7 +242,8 @@ public class SectionGroupController {
         return ResponseEntity.ok(Map.of("success", true));
     }
 
-    // 4. DELETE: Delete Group
+    // 4. DELETE: Delete Group (Admin/Manager only)
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN', 'MANAGER')")
     @DeleteMapping
     public ResponseEntity<?> deleteSectionGroup(@RequestParam(required = false) String id) {
         if (id != null) {

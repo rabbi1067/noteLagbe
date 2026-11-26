@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import crypto from "crypto";
 
 export interface ApiAuthVerificationResult {
   authenticated: boolean;
@@ -71,33 +72,62 @@ export async function verifyApiAuth(req: NextRequest): Promise<ApiAuthVerificati
     // Backend may be sleeping or cold booting -> fallback to cryptographically inspecting JWT payload
   }
 
-  // Priority 2: Resilient JWT Payload Fallback (keeps service responsive during backend cold-starts)
-  try {
-    const parts = token.split(".");
-    if (parts.length === 3) {
-      const payloadJson = Buffer.from(parts[1], "base64url").toString("utf8");
-      const claims = JSON.parse(payloadJson);
-      const exp = claims.exp ? Number(claims.exp) * 1000 : 0;
-      if (exp > Date.now()) {
-        return {
-          authenticated: true,
-          user: {
-            id: claims.userId,
-            email: claims.sub,
-            role: claims.roles,
-            name: claims.name,
-          },
+  // Priority 2: Cryptographically verified HMAC JWT Fallback (ONLY when JWT_SECRET is configured)
+  const jwtSecret = process.env.JWT_SECRET?.trim();
+  if (jwtSecret && jwtSecret.length >= 32) {
+    try {
+      const parts = token.split(".");
+      if (parts.length === 3) {
+        const headerJson = Buffer.from(parts[0], "base64url").toString("utf8");
+        const header = JSON.parse(headerJson);
+        const algMap: Record<string, string> = {
+          HS256: "sha256",
+          HS384: "sha384",
+          HS512: "sha512",
         };
-      } else {
-        return {
-          authenticated: false,
-          error: "Session token expired. Please sign in again.",
-        };
+        const digestAlg = algMap[String(header?.alg || "")];
+        if (digestAlg) {
+          const signingInput = `${parts[0]}.${parts[1]}`;
+          const expectedSig = crypto
+            .createHmac(digestAlg, Buffer.from(jwtSecret, "utf8"))
+            .update(signingInput)
+            .digest();
+          const actualSig = Buffer.from(parts[2], "base64url");
+
+          if (
+            actualSig.length === expectedSig.length &&
+            crypto.timingSafeEqual(actualSig, expectedSig)
+          ) {
+            const payloadJson = Buffer.from(parts[1], "base64url").toString("utf8");
+            const claims = JSON.parse(payloadJson);
+            const exp = claims.exp ? Number(claims.exp) * 1000 : 0;
+            if (exp > Date.now()) {
+              return {
+                authenticated: true,
+                user: {
+                  id: claims.userId,
+                  email: claims.sub,
+                  role: claims.roles,
+                  name: claims.name,
+                },
+              };
+            }
+            return {
+              authenticated: false,
+              error: "Session token expired. Please sign in again.",
+            };
+          }
+        }
       }
+    } catch {
+      // Malformed or invalid signature
     }
-  } catch {
-    // Malformed token
   }
+
+  return {
+    authenticated: false,
+    error: "Could not verify session with authentication server. Please retry.",
+  };
 
   return {
     authenticated: false,

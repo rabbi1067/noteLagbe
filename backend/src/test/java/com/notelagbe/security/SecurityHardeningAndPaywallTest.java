@@ -527,4 +527,43 @@ class SecurityHardeningAndPaywallTest {
         assertNotNull(rejectWaiverAuth);
         assertEquals("hasRole('SUPER_ADMIN')", rejectWaiverAuth.value());
     }
+
+    @Test
+    void resourceSerializationMasksUploaderPiiAndRbacEnforced() throws Exception {
+        User contributor = new User("Md. Arif", "arif.secret@seu.edu.bd", "hash", "20231000999", Role.ROLE_STUDENT);
+        contributor.setId(88L);
+        contributor.setPhone("01711223344");
+        contributor.setAddress("House 45, Banani, Dhaka");
+
+        Resource r = new Resource();
+        r.setId(12L);
+        r.setTitle("CSE241 Notes");
+        r.setUploader(contributor);
+
+        String json = new ObjectMapper().registerModule(new com.fasterxml.jackson.datatype.jsr310.JavaTimeModule()).writeValueAsString(r);
+        assertFalse(json.contains("arif.secret@seu.edu.bd"), "Contributor email must never serialize in public Resource JSON");
+        assertFalse(json.contains("01711223344"), "Contributor phone must never serialize in public Resource JSON");
+        assertFalse(json.contains("Banani"), "Contributor address must never serialize in public Resource JSON");
+        assertFalse(json.contains("20231000999"), "Contributor studentId must not serialize publicly");
+        assertTrue(json.contains("\"name\":\"Md. Arif\""));
+        assertTrue(json.contains("\"id\":88"));
+
+        var syncAuth = com.notelagbe.controller.CourseController.class
+                .getMethod("syncAcademicCatalog")
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        assertNotNull(syncAuth);
+        assertTrue(syncAuth.value().contains("ADMIN"));
+
+        var emailToggleAuth = com.notelagbe.controller.AdminController.class
+                .getMethod("toggleEmailNotifications", Map.class, CustomUserDetails.class)
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        assertNotNull(emailToggleAuth);
+        assertEquals("hasRole('SUPER_ADMIN')", emailToggleAuth.value());
+
+        var rejectAiAuth = com.notelagbe.controller.AiReviewController.class
+                .getMethod("suggestRejectNote", Map.class)
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        assertNotNull(rejectAiAuth);
+        assertTrue(rejectAiAuth.value().contains("ADMIN"));
+    }
 }

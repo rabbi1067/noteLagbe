@@ -92,9 +92,15 @@ public class CourseService {
                 .filter(tc -> tc.getCourse() != null)
                 .collect(Collectors.groupingBy(tc -> tc.getCourse().getId()));
 
-        Map<Long, Long> unlockCounts = unlockedCourseRepository.findAll().stream()
-                .filter(u -> u.getCourse() != null)
-                .collect(Collectors.groupingBy(u -> u.getCourse().getId(), Collectors.counting()));
+        Map<Long, Long> unlockCounts = new HashMap<>();
+        List<Object[]> groupedCounts = unlockedCourseRepository.countUnlocksGroupedByCourse();
+        if (groupedCounts != null) {
+            for (Object[] row : groupedCounts) {
+                if (row != null && row.length >= 2 && row[0] instanceof Number && row[1] instanceof Number) {
+                    unlockCounts.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+                }
+            }
+        }
 
         // Pre-compute user unlocked course IDs (full-course) and gifted faculty IDs per course
         Set<Long> userUnlockedCourseIds = new HashSet<>();

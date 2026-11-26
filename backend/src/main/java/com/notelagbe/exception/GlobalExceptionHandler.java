@@ -129,7 +129,7 @@ public class GlobalExceptionHandler {
         ErrorResponse error = new ErrorResponse(
                 HttpStatus.PAYLOAD_TOO_LARGE.value(),
                 "Payload Too Large",
-                "File size exceeds the maximum permitted upload limit of 100MB. Please compress your document or PDF before uploading.",
+                "File size exceeds the maximum permitted upload limit of 500MB. Please compress or split your document before uploading.",
                 request.getRequestURI()
         );
         return new ResponseEntity<>(error, HttpStatus.PAYLOAD_TOO_LARGE);
@@ -243,10 +243,10 @@ public class GlobalExceptionHandler {
         ErrorResponse error = new ErrorResponse(
                 HttpStatus.INTERNAL_SERVER_ERROR.value(),
                 "Internal Server Error",
-                "An unexpected server error occurred. Please contact support.",
+                "An unexpected server error occurred. Please try again or contact support.",
                 uri
         );
-        error.setCode(ex.getClass().getSimpleName() + ": " + (ex.getMessage() != null ? ex.getMessage() : "internal_error"));
+        error.setCode("INTERNAL_ERROR");
         return new ResponseEntity<>(error, HttpStatus.INTERNAL_SERVER_ERROR);
     }
 }

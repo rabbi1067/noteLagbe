@@ -197,8 +197,8 @@ export default function PricingPage() {
     if (isStaff) {
       toast.info(
         language === "bn"
-          ? "অ্যাডমিন হিসেবে আপনার অ্যাকাউন্টে ইতোমধ্যে সকল ৮৫+ কোর্সের স্থায়ী আনলিমিটেড অ্যাক্সেস সক্রিয় রয়েছে।"
-          : "Your administrative staff account already has permanent unrestricted access to all 85+ courses."
+          ? "অ্যাডমিন হিসেবে আপনার অ্যাকাউন্টে ইতোমধ্যে সকল ১৯০+ কোর্সের স্থায়ী আনলিমিটেড অ্যাক্সেস সক্রিয় রয়েছে।"
+          : "Your administrative staff account already has permanent unrestricted access to all 190+ courses."
       );
       return;
     }

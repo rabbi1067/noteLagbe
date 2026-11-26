@@ -149,6 +149,32 @@ public class PaymentService {
                 ? list.stream().filter(s -> s.isActive() && !s.isExpired()).toList()
                 : list;
 
+        if (filtered.isEmpty()) {
+            return filtered;
+        }
+
+        java.util.Set<Long> userIds = filtered.stream()
+                .map(Subscription::getUser)
+                .filter(Objects::nonNull)
+                .map(User::getId)
+                .filter(Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+
+        Map<Long, List<UnlockedCourse>> unlocksByUser = userIds.isEmpty()
+                ? Map.of()
+                : unlockedCourseRepository.findByUserIdIn(userIds).stream()
+                        .filter(u -> u.getUser() != null && u.getUser().getId() != null)
+                        .collect(java.util.stream.Collectors.groupingBy(u -> u.getUser().getId()));
+
+        Map<Long, PaymentRequest> latestApprovedPaymentByUser = new java.util.HashMap<>();
+        if (!userIds.isEmpty()) {
+            for (PaymentRequest pr : paymentRequestRepository.findByUserIdInAndStatusOrderByCreatedAtDesc(userIds, PaymentStatus.APPROVED)) {
+                if (pr.getUser() != null && pr.getUser().getId() != null) {
+                    latestApprovedPaymentByUser.putIfAbsent(pr.getUser().getId(), pr);
+                }
+            }
+        }
+
         LocalDateTime now = LocalDateTime.now();
         for (Subscription s : filtered) {
             if (s.getUser() == null || s.getUser().getId() == null) continue;
@@ -156,17 +182,14 @@ public class PaymentService {
 
             // Link payment request if missing (e.g. for existing records)
             if (s.getPaymentRequest() == null) {
-                List<PaymentRequest> userPayments = paymentRequestRepository.findByUserIdOrderByCreatedAtDesc(userId);
-                for (PaymentRequest pr : userPayments) {
-                    if (pr.getStatus() == PaymentStatus.APPROVED) {
-                        s.setPaymentRequest(pr);
-                        break;
-                    }
+                PaymentRequest matchedPr = latestApprovedPaymentByUser.get(userId);
+                if (matchedPr != null) {
+                    s.setPaymentRequest(matchedPr);
                 }
             }
 
             // Enrich with active unlocked course codes and synchronize quota used count
-            List<UnlockedCourse> userUnlocks = unlockedCourseRepository.findByUserId(userId);
+            List<UnlockedCourse> userUnlocks = unlocksByUser.getOrDefault(userId, List.of());
             List<String> validCodes = userUnlocks.stream()
                     .filter(u -> u.getCourse() != null && (u.getExpiresAt() == null || u.getExpiresAt().isAfter(now)))
                     .map(u -> u.getCourse().getCode())
@@ -226,7 +249,8 @@ public class PaymentService {
     @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "admin_analytics", "admin_stats"}, allEntries = true)
     @Transactional
     public PaymentRequest approvePayment(Long paymentId, String adminNotes) {
-        PaymentRequest pr = paymentRequestRepository.findById(paymentId)
+        PaymentRequest pr = paymentRequestRepository.findByIdForUpdate(paymentId)
+                .or(() -> paymentRequestRepository.findById(paymentId))
                 .orElseThrow(() -> new ResourceNotFoundException("Payment request not found: " + paymentId));
 
         if (pr.getStatus() == PaymentStatus.APPROVED) {

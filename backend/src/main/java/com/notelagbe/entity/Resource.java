@@ -51,6 +51,7 @@ public class Resource {
     @JoinColumn(name = "teacher_id")
     private Teacher teacher; // null if general/community
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     @ManyToOne(fetch = FetchType.EAGER)
     @JoinColumn(name = "uploader_id")
     private User uploader;
@@ -98,8 +99,27 @@ public class Resource {
     public Teacher getTeacher() { return teacher; }
     public void setTeacher(Teacher teacher) { this.teacher = teacher; }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public User getUploader() { return uploader; }
     public void setUploader(User uploader) { this.uploader = uploader; }
+
+    /**
+     * Safe minimal uploader projection for public JSON serialization.
+     * Prevents leaking contributor/staff email, phone, address, studentId, or security flags.
+     */
+    @com.fasterxml.jackson.annotation.JsonProperty("uploader")
+    public java.util.Map<String, Object> getPublicUploaderSummary() {
+        if (uploader == null) {
+            return null;
+        }
+        Role safeRole = uploader.getRole() != null ? uploader.getRole() : Role.ROLE_STUDENT;
+        boolean isStaff = safeRole == Role.ROLE_ADMIN || safeRole == Role.ROLE_SUPER_ADMIN || safeRole == Role.ROLE_MANAGER;
+        java.util.Map<String, Object> summary = new java.util.LinkedHashMap<>();
+        summary.put("id", uploader.getId());
+        summary.put("name", isStaff ? "NoteLagbe Staff" : uploader.getName());
+        summary.put("role", safeRole.name());
+        return summary;
+    }
 
     public ResourceStatus getStatus() { return status; }
     public void setStatus(ResourceStatus status) { this.status = status; }
@@ -120,9 +140,7 @@ public class Resource {
 
     @com.fasterxml.jackson.annotation.JsonProperty("contributorStudentId")
     public String getContributorStudentId() {
-        if (uploader != null && uploader.getRole() == Role.ROLE_STUDENT) {
-            return uploader.getStudentId();
-        }
+        // Masked publicly to protect student university IDs from scraping; ownership uses uploader.id.
         return null;
     }
 

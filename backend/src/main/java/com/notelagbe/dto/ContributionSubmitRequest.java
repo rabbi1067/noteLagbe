@@ -14,10 +14,10 @@ public class ContributionSubmitRequest {
     private ResourceType resourceType; // NOTE or QUESTION_COURSE_IN
 
     @NotBlank(message = "File URL is required")
-    @Size(max = 300, message = "File URL cannot exceed 300 characters")
+    @Size(max = 1000, message = "File URL cannot exceed 1000 characters")
     private String fileUrl;
 
-    @Size(max = 300, message = "Preview URL cannot exceed 300 characters")
+    @Size(max = 1000, message = "Preview URL cannot exceed 1000 characters")
     private String previewUrl;
 
     @Size(max = 25, message = "Semester name cannot exceed 25 characters")

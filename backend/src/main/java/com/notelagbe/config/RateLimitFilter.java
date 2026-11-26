@@ -300,18 +300,18 @@ public class RateLimitFilter implements Filter {
             return realIp;
         }
 
-        // Priority 3: X-Forwarded-For (Leftmost public IP is the originating client)
+        // Priority 3: X-Forwarded-For (Parse right-to-left: closest untrusted client hop before proxy, preventing header spoofing)
         String xfHeader = request.getHeader("X-Forwarded-For");
         if (xfHeader != null && !xfHeader.isEmpty()) {
             String[] parts = xfHeader.split(",");
-            for (String part : parts) {
-                String candidate = sanitizeIpCandidate(part);
+            for (int i = parts.length - 1; i >= 0; i--) {
+                String candidate = sanitizeIpCandidate(parts[i]);
                 if (candidate != null && !isLoopbackLiteral(candidate) && !isInternalSubnet(candidate)) {
                     return candidate;
                 }
             }
-            for (String part : parts) {
-                String candidate = sanitizeIpCandidate(part);
+            for (int i = parts.length - 1; i >= 0; i--) {
+                String candidate = sanitizeIpCandidate(parts[i]);
                 if (candidate != null && !isLoopbackLiteral(candidate)) {
                     return candidate;
                 }

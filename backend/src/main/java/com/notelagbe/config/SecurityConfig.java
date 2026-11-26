@@ -59,13 +59,13 @@ public class SecurityConfig {
                     "/api/stats/**",
                     "/api/notices/**",
                     "/api/contributions/leaderboard",
-                    "/api/advising/**",
-                    "/api/section-groups/**",
                     "/error"
                 ).permitAll()
 
-                // Public read-only academic catalog and community feeds
+                // Public read-only academic catalog, advising schedule, section groups, and community feeds
                 .requestMatchers(HttpMethod.GET,
+                    "/api/advising/**",
+                    "/api/section-groups/**",
                     "/api/departments/**",
                     "/api/teachers/**",
                     "/api/courses/**",
@@ -73,6 +73,13 @@ public class SecurityConfig {
                     "/api/reviews/**",
                     "/api/chat/**"
                 ).permitAll()
+
+                // Advising routine generator & isolated student HTML parser (admin uploads are protected under /api/advising/admin/**)
+                .requestMatchers(HttpMethod.POST, "/api/advising/generate-routine", "/api/advising/upload").permitAll()
+                // Section group click tracking (PATCH edit/retention requires staff role inside SectionGroupController)
+                .requestMatchers(HttpMethod.PATCH, "/api/section-groups").permitAll()
+                .requestMatchers("/api/advising/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN", "MANAGER")
+                .requestMatchers(HttpMethod.DELETE, "/api/section-groups/**").hasAnyRole("ADMIN", "SUPER_ADMIN", "MANAGER")
 
                 // Activity & Security Audit Logs (Strictly Super Admin Only)
                 .requestMatchers("/api/admin/activity-logs/**", "/api/admin/activity-logs").hasRole("SUPER_ADMIN")
@@ -112,7 +119,6 @@ public class SecurityConfig {
         configuration.setAllowedOriginPatterns(List.of(
             "http://localhost:*",
             "http://127.0.0.1:*",
-            "https://note-lagbe-*.vercel.app",
             "https://note-lagbe-sandy.vercel.app",
             "https://notelagbe.vercel.app",
             "https://notelagbe-backend.onrender.com"

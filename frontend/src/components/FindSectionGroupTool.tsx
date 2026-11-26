@@ -12,6 +12,8 @@ import defaultGroups from "@/data/defaultSectionGroups.json";
 import { SectionGroupItem, detectPlatform } from "@/types/sectionGroup";
 import FacultyAvatar from "@/components/FacultyAvatar";
 import { toast } from "sonner";
+import { getToken } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
 import {
   Search,
   Plus,
@@ -45,6 +47,7 @@ interface FindSectionGroupToolProps {
 const LOCAL_STORAGE_KEY = "notelagbe_section_groups_custom";
 
 export default function FindSectionGroupTool({ language }: FindSectionGroupToolProps) {
+  const { isAuthenticated, setShowAuthModal } = useAuth();
   const { departments: liveDepartments, loading: deptsLoading } = useSeuDepartments();
   // Starts completely clean (zero demo data)
   const [groups, setGroups] = useState<SectionGroupItem[]>([]);
@@ -284,6 +287,16 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
 
   // Gemini AI Section Description Generator (Dynamic Fresh Suggestion on Every Click)
   const handleGeminiGenerate = async () => {
+    const token = getToken();
+    if (!isAuthenticated || !token) {
+      toast.info(
+        language === "bn"
+          ? "AI বিবরণ তৈরি করতে অনুগ্রহ করে সাইন ইন করুন।"
+          : "Please sign in to generate AI descriptions."
+      );
+      setShowAuthModal(true);
+      return;
+    }
     setIsGeneratingAi(true);
     try {
       const nextCycle = aiCycleIndex + 1;
@@ -291,7 +304,10 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
 
       const res = await fetch("/api/ai/suggest-section-description", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           courseCode: formCourseCode || "CSE",
           courseTitle: formCourseTitle || "Academic Course",
@@ -416,6 +432,17 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
         : `Official classroom discussion, study materials & announcements for ${formSemester} Section ${cleanSection}.`;
     const finalDescription = formDescription.trim() ? formDescription.trim().slice(0, 180) : initialDefaultDesc;
 
+    const token = getToken();
+    if (!isAuthenticated || !token) {
+      toast.info(
+        language === "bn"
+          ? "নতুন সেকশন গ্রুপ শেয়ার করতে অনুগ্রহ করে সাইন ইন করুন।"
+          : "Please sign in to share a section group."
+      );
+      setShowAuthModal(true);
+      return;
+    }
+
     setIsSubmitting(true);
 
     const payload = {
@@ -436,7 +463,10 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
     try {
       const res = await fetch("/api/section-groups", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify(payload),
       });
 

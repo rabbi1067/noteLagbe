@@ -2,15 +2,16 @@
 
 import React, { useState, useEffect, useId, useRef } from "react";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
-import EventCertificateMaker from "@/components/EventCertificateMaker";
-import AcademicCalendarTool from "@/components/AcademicCalendarTool";
-import PdfMakerTool from "@/components/PdfMakerTool";
-import ResumeMakerTool from "@/components/ResumeMakerTool";
-import SmartAdvisingRoutineTool from "@/components/SmartAdvisingRoutineTool";
-import FindSectionGroupTool from "@/components/FindSectionGroupTool";
+const EventCertificateMaker = dynamic(() => import("@/components/EventCertificateMaker"), { ssr: false });
+const AcademicCalendarTool = dynamic(() => import("@/components/AcademicCalendarTool"), { ssr: false });
+const PdfMakerTool = dynamic(() => import("@/components/PdfMakerTool"), { ssr: false });
+const ResumeMakerTool = dynamic(() => import("@/components/ResumeMakerTool"), { ssr: false });
+const SmartAdvisingRoutineTool = dynamic(() => import("@/components/SmartAdvisingRoutineTool"), { ssr: false });
+const FindSectionGroupTool = dynamic(() => import("@/components/FindSectionGroupTool"), { ssr: false });
 import { 
   Calculator,
   Award, 

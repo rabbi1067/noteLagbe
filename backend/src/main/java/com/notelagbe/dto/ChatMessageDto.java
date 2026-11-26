@@ -30,6 +30,10 @@ public class ChatMessageDto {
     public ChatMessageDto() {}
 
     public static ChatMessageDto fromEntity(ChatMessage msg, Long currentUserId) {
+        return fromEntity(msg, currentUserId, false);
+    }
+
+    public static ChatMessageDto fromEntity(ChatMessage msg, Long currentUserId, boolean includeStudentEmail) {
         ChatMessageDto dto = new ChatMessageDto();
         dto.setId(msg.getId());
         dto.setSenderId(msg.getSender() != null ? msg.getSender().getId() : null);
@@ -45,7 +49,8 @@ public class ChatMessageDto {
             dto.setSenderAvatarUrl(null);
         } else {
             dto.setSenderName(msg.getSenderName());
-            dto.setSenderEmail(msg.getSenderEmail());
+            // Only expose student email to authenticated staff in Admin Moderation; mask publicly
+            dto.setSenderEmail(includeStudentEmail ? msg.getSenderEmail() : null);
             dto.setSenderAvatarUrl(msg.getSenderAvatarUrl());
         }
 
@@ -60,7 +65,7 @@ public class ChatMessageDto {
         String rSender = msg.getReplyToSender();
         if (rSender != null) {
             String lower = rSender.toLowerCase();
-            if (lower.contains("fazle") || lower.contains("admin") || lower.contains("rabbi")) {
+            if (lower.contains("notelagbe admin") || "admin".equals(lower.trim())) {
                 dto.setReplyToSender("NoteLagbe Admin");
             } else {
                 dto.setReplyToSender(rSender);

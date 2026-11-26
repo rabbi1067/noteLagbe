@@ -24,18 +24,28 @@ public class ChatController {
         this.chatService = chatService;
     }
 
+    private boolean isStaffUser(CustomUserDetails userDetails) {
+        if (userDetails == null || userDetails.getUser() == null || userDetails.getUser().getRole() == null) {
+            return false;
+        }
+        com.notelagbe.entity.Role r = userDetails.getUser().getRole();
+        return r == com.notelagbe.entity.Role.ROLE_ADMIN
+                || r == com.notelagbe.entity.Role.ROLE_SUPER_ADMIN
+                || r == com.notelagbe.entity.Role.ROLE_MANAGER;
+    }
+
     @GetMapping("/messages")
     public ResponseEntity<List<ChatMessageDto>> getRecentMessages(
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         Long currentUserId = userDetails != null ? userDetails.getUser().getId() : null;
-        return ResponseEntity.ok(chatService.getRecentMessages(currentUserId));
+        return ResponseEntity.ok(chatService.getRecentMessages(currentUserId, isStaffUser(userDetails)));
     }
 
     @GetMapping("/pinned")
     public ResponseEntity<ChatMessageDto> getPinnedMessage(
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         Long currentUserId = userDetails != null ? userDetails.getUser().getId() : null;
-        return ResponseEntity.ok(chatService.getActivePinnedMessage(currentUserId));
+        return ResponseEntity.ok(chatService.getActivePinnedMessage(currentUserId, isStaffUser(userDetails)));
     }
 
     @GetMapping("/active-count")

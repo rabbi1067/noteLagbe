@@ -97,7 +97,7 @@ export default function StudentDashboardPage() {
     let catalog = (coursesCatalogData as any[]) || [];
     if (typeof window !== "undefined") {
       try {
-        const cached = localStorage.getItem("notelagbe_cached_courses_v7");
+        const cached = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
         if (cached) {
           const parsed = JSON.parse(cached);
           if (Array.isArray(parsed) && parsed.length > 0) catalog = parsed;
@@ -525,7 +525,7 @@ export default function StudentDashboardPage() {
       let catalog = (coursesCatalogData as any[]) || [];
       if (typeof window !== "undefined") {
         try {
-          const cached = localStorage.getItem("notelagbe_cached_courses_v7");
+          const cached = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
           if (cached) {
             const parsed = JSON.parse(cached);
             if (Array.isArray(parsed) && parsed.length > 0) catalog = parsed;

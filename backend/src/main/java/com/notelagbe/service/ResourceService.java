@@ -32,6 +32,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.CacheControl;
 import org.springframework.core.io.InputStreamResource;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 import java.nio.charset.StandardCharsets;
 import jakarta.annotation.PostConstruct;
 import java.io.FileNotFoundException;
@@ -236,6 +237,45 @@ public class ResourceService {
     @Cacheable(value = "teacher_resources", key = "(#user != null ? #user.id : 0) + '_' + #teacherId", unless = "#result == null")
     public List<Resource> getResourcesForTeacher(Long teacherId, User user) {
         List<Resource> resources = resourceRepository.findByTeacherIdAndStatusOrderByCreatedAtDesc(teacherId, ResourceStatus.APPROVED);
+        if (resources.isEmpty()) {
+            return resources;
+        }
+
+        // Batch-precompute user entitlements ONCE instead of firing N+1 DB queries inside stream.map
+        boolean staff = isStaff(user);
+        boolean hasUnlimitedSub = false;
+        boolean hasActiveSub = false;
+        java.util.Set<Long> fullUnlockedCourseIds = new java.util.HashSet<>();
+        java.util.Set<Long> teacherScopedCourseIds = new java.util.HashSet<>();
+
+        if (user != null && user.getId() != null && !staff) {
+            Optional<Subscription> validSub = subscriptionService.getValidActiveSubscription(user.getId());
+            hasActiveSub = validSub.isPresent();
+            hasUnlimitedSub = hasActiveSub && !validSub.get().isPaused() && validSub.get().isUnlimited();
+            if (!hasUnlimitedSub) {
+                java.time.LocalDateTime now = java.time.LocalDateTime.now();
+                List<UnlockedCourse> userUnlocks = unlockedCourseRepository.findByUserId(user.getId());
+                for (UnlockedCourse uc : userUnlocks) {
+                    if (uc.getCourse() == null || (uc.getExpiresAt() != null && now.isAfter(uc.getExpiresAt()))) {
+                        continue;
+                    }
+                    boolean validSource = hasActiveSub
+                            || uc.getSource() == UnlockSource.CONTRIBUTION_REWARD
+                            || uc.getSource() == UnlockSource.FREE_WAIVER
+                            || uc.getSource() == UnlockSource.ADMIN_GIFT;
+                    if (!validSource) continue;
+                    if (uc.getTeacher() == null) {
+                        fullUnlockedCourseIds.add(uc.getCourse().getId());
+                    } else if (teacherId != null && teacherId.equals(uc.getTeacher().getId())) {
+                        teacherScopedCourseIds.add(uc.getCourse().getId());
+                    }
+                }
+            }
+        }
+
+        final boolean globalUnlimited = staff || hasUnlimitedSub;
+        final boolean isSuperAdmin = user != null && user.getRole() == Role.ROLE_SUPER_ADMIN;
+
         return resources.stream()
                 .sorted((a, b) -> {
                     if (a.getCreatedAt() != null && b.getCreatedAt() != null) {
@@ -245,8 +285,18 @@ public class ResourceService {
                     return Long.compare(b.getId() != null ? b.getId() : 0, a.getId() != null ? a.getId() : 0);
                 })
                 .map(r -> {
-                    boolean isUnlocked = subscriptionService.isResourceUnlocked(user, r);
-                    if (!isUnlocked) {
+                    boolean unlocked = false;
+                    if (user != null && r.getCourse() != null) {
+                        if (isSuperAdmin && subscriptionService.isSuperAdminTestLocked(user.getId(), r.getCourse().getCode())) {
+                            unlocked = false;
+                        } else if (isUploader(user, r) || globalUnlimited) {
+                            unlocked = true;
+                        } else {
+                            Long cId = r.getCourse().getId();
+                            unlocked = fullUnlockedCourseIds.contains(cId) || teacherScopedCourseIds.contains(cId);
+                        }
+                    }
+                    if (!unlocked) {
                         return maskLockedResource(r);
                     }
                     if (r.getFileUrl() != null && r2Service.isConfigured() && (r.getFileUrl().contains(".r2.") || r.getFileUrl().contains("r2_"))) {
@@ -759,6 +809,166 @@ public class ResourceService {
             }
             throw new ApiException("Unable to download or stream material: " + e.getMessage());
         }
+    }
+
+    /**
+     * Zero-heap-buffering streaming endpoint handler for R2 S3 objects and local disk files.
+     * Falls back cleanly to standard fetch/assembly for remote Cloudinary/external links.
+     */
+    public ResponseEntity<StreamingResponseBody> streamResourceFileStreaming(Long id, boolean download, User user) {
+        Resource r = getResourceById(id);
+        boolean staff = isStaff(user);
+        boolean uploader = isUploader(user, r);
+
+        if (r.getStatus() != ResourceStatus.APPROVED && !staff && !uploader) {
+            throw new ApiException("This material is pending approval and cannot be accessed yet.", HttpStatus.FORBIDDEN);
+        }
+
+        if (r.getStatus() == ResourceStatus.APPROVED && !staff && !uploader && !subscriptionService.isResourceUnlocked(user, r)) {
+            throw new ApiException(
+                    "Course access is locked. Please subscribe or contribute a material to view or download this resource.",
+                    user == null ? HttpStatus.UNAUTHORIZED : HttpStatus.FORBIDDEN
+            );
+        }
+
+        String targetUrl = r.getFileUrl() != null && !r.getFileUrl().isBlank()
+                ? r.getFileUrl()
+                : r.getPreviewUrl();
+
+        if (targetUrl == null || targetUrl.isBlank()) {
+            throw new ResourceNotFoundException("No downloadable file associated with this resource.");
+        }
+
+        String courseCode = r.getCourse() != null ? r.getCourse().getCode() : "Course";
+        String semester = r.getSemesterName() != null ? r.getSemesterName().trim() : "Semester";
+        String title = r.getTitle() != null ? r.getTitle().trim() : "Academic_Document";
+        String baseName = (courseCode + "_" + semester + "_" + title)
+                .replaceAll("[^a-zA-Z0-9_\\-\\.]+", "_")
+                .replaceAll("_+", "_");
+
+        // 1. Cloudflare R2 zero-copy streaming / presigned redirect
+        if (r2Service.isConfigured() && (targetUrl.contains(".r2.") || targetUrl.contains("r2.dev") || targetUrl.contains("r2_"))) {
+            String presignedUrl = r2Service.getPresignedDownloadUrl(targetUrl, 1);
+            if (presignedUrl != null && !presignedUrl.isBlank() && !presignedUrl.equals(targetUrl)) {
+                incrementDownloadCount(id);
+                return ResponseEntity.status(HttpStatus.FOUND)
+                        .location(URI.create(presignedUrl))
+                        .cacheControl(CacheControl.noCache().mustRevalidate())
+                        .header("Pragma", "no-cache")
+                        .header("Expires", "0")
+                        .build();
+            }
+            try {
+                var s3Stream = r2Service.getObjectStream(targetUrl);
+                incrementDownloadCount(id);
+                String contentType = s3Stream.response().contentType() != null && !s3Stream.response().contentType().isBlank()
+                        ? s3Stream.response().contentType()
+                        : "application/pdf";
+                String fileName = baseName.toLowerCase().endsWith(".pdf") ? baseName : baseName + ".pdf";
+                HttpHeaders headers = new HttpHeaders();
+                headers.setContentType(MediaType.parseMediaType(contentType));
+                headers.setContentDisposition(
+                        (download ? ContentDisposition.attachment() : ContentDisposition.inline())
+                                .filename(fileName, StandardCharsets.UTF_8)
+                                .build()
+                );
+                headers.setCacheControl(CacheControl.noCache().mustRevalidate());
+                headers.add("Pragma", "no-cache");
+                headers.add("Expires", "0");
+                ResponseEntity.BodyBuilder builder = ResponseEntity.ok().headers(headers);
+                if (s3Stream.response().contentLength() != null && s3Stream.response().contentLength() > 0) {
+                    builder.contentLength(s3Stream.response().contentLength());
+                }
+                StreamingResponseBody body = out -> {
+                    try (InputStream is = s3Stream) {
+                        byte[] buf = new byte[8192];
+                        int n;
+                        while ((n = is.read(buf)) != -1) {
+                            out.write(buf, 0, n);
+                        }
+                        out.flush();
+                    }
+                };
+                return builder.body(body);
+            } catch (Exception e) {
+                log.warn("Direct R2 S3 stream failed for ID {} ({}), falling back: {}", id, e.getMessage(), e);
+            }
+        }
+
+        // 2. Local disk zero-heap streaming
+        if (!targetUrl.startsWith("http://") && !targetUrl.startsWith("https://")) {
+            Path localPath = resolveLocalMaterialPath(targetUrl);
+            if (localPath != null && Files.exists(localPath) && Files.isRegularFile(localPath)) {
+                try {
+                    long len = Files.size(localPath);
+                    String lower = localPath.getFileName().toString().toLowerCase();
+                    String contentType = "application/pdf";
+                    String ext = ".pdf";
+                    if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) { contentType = "image/jpeg"; ext = ".jpg"; }
+                    else if (lower.endsWith(".png")) { contentType = "image/png"; ext = ".png"; }
+                    else if (lower.endsWith(".docx")) { contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"; ext = ".docx"; }
+                    else if (lower.endsWith(".zip")) { contentType = "application/zip"; ext = ".zip"; }
+                    String fileName = baseName.toLowerCase().endsWith(ext) ? baseName : baseName + ext;
+
+                    incrementDownloadCount(id);
+                    HttpHeaders headers = new HttpHeaders();
+                    headers.setContentType(MediaType.parseMediaType(contentType));
+                    headers.setContentDisposition(
+                            (download ? ContentDisposition.attachment() : ContentDisposition.inline())
+                                    .filename(fileName, StandardCharsets.UTF_8)
+                                    .build()
+                    );
+                    headers.setCacheControl(CacheControl.noCache().mustRevalidate());
+                    StreamingResponseBody body = out -> {
+                        try (InputStream is = Files.newInputStream(localPath)) {
+                            byte[] buf = new byte[8192];
+                            int n;
+                            while ((n = is.read(buf)) != -1) {
+                                out.write(buf, 0, n);
+                            }
+                            out.flush();
+                        }
+                    };
+                    return ResponseEntity.ok().headers(headers).contentLength(len).body(body);
+                } catch (IOException ioEx) {
+                    log.warn("Local stream failed for ID {}: {}", id, ioEx.getMessage());
+                }
+            }
+        }
+
+        // 3. Fallback for remote Cloudinary / HTTP URLs (maintains multi-page PDF assembly & redirects)
+        ResponseEntity<byte[]> legacyResp = streamResourceFile(id, download, user);
+        byte[] bytes = legacyResp.getBody();
+        StreamingResponseBody streamBody = bytes != null ? out -> {
+            out.write(bytes);
+            out.flush();
+        } : null;
+        return ResponseEntity.status(legacyResp.getStatusCode())
+                .headers(legacyResp.getHeaders())
+                .body(streamBody);
+    }
+
+    private Path resolveLocalMaterialPath(String targetUrl) {
+        try {
+            Path uploadsBase = Paths.get("uploads").toAbsolutePath().normalize();
+            Path directPath = UrlSecurityValidator.resolveSafeLocalPath(uploadsBase, targetUrl, "/uploads/", "uploads/");
+            if (Files.exists(directPath) && Files.isRegularFile(directPath)) {
+                return directPath;
+            }
+            Path materialsBase = uploadsBase.resolve("materials").normalize();
+            String safeFileName = Paths.get(targetUrl).getFileName() != null ? Paths.get(targetUrl).getFileName().toString() : "";
+            if (!safeFileName.isBlank() && !safeFileName.contains("..")) {
+                Path fallbackUploads = uploadsBase.resolve(safeFileName).normalize();
+                if (fallbackUploads.startsWith(uploadsBase) && Files.exists(fallbackUploads) && Files.isRegularFile(fallbackUploads)) {
+                    return fallbackUploads;
+                }
+                Path fallbackMaterials = materialsBase.resolve(safeFileName).normalize();
+                if (fallbackMaterials.startsWith(materialsBase) && Files.exists(fallbackMaterials) && Files.isRegularFile(fallbackMaterials)) {
+                    return fallbackMaterials;
+                }
+            }
+        } catch (Exception ignored) {}
+        return null;
     }
 
     public byte[] fetchResourceBytes(String targetUrl) throws IOException {

@@ -10,6 +10,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import java.util.List;
 import java.util.Map;
@@ -82,12 +83,12 @@ public class ResourceController {
     }
 
     @GetMapping("/{id}/file")
-    public ResponseEntity<byte[]> getResourceFile(
+    public ResponseEntity<StreamingResponseBody> getResourceFile(
             @PathVariable Long id,
             @RequestParam(required = false, defaultValue = "false") boolean download,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         User user = userDetails != null ? userDetails.getUser() : null;
-        return resourceService.streamResourceFile(id, download, user);
+        return resourceService.streamResourceFileStreaming(id, download, user);
     }
 
     @PostMapping("/{id}/download")

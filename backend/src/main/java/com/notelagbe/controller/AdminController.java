@@ -24,6 +24,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
+import org.springframework.web.servlet.mvc.method.annotation.StreamingResponseBody;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -487,7 +488,7 @@ public class AdminController {
     @PutMapping("/resources/{id}")
     public ResponseEntity<Resource> updateResource(
             @PathVariable Long id,
-            @RequestBody ResourceCreateRequest request,
+            @Valid @RequestBody ResourceCreateRequest request,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
         User actor = resolveActor(userDetails);
         Resource updated = resourceService.updateResource(id, request);
@@ -884,11 +885,11 @@ public class AdminController {
     }
 
     @GetMapping("/resources/{id}/file")
-    public ResponseEntity<byte[]> getAdminResourceFile(
+    public ResponseEntity<StreamingResponseBody> getAdminResourceFile(
             @PathVariable Long id,
             @RequestParam(required = false, defaultValue = "false") boolean download,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        return resourceService.streamResourceFile(id, download, userDetails != null ? userDetails.getUser() : null);
+        return resourceService.streamResourceFileStreaming(id, download, userDetails != null ? userDetails.getUser() : null);
     }
 
     // ==========================================
@@ -1055,6 +1056,7 @@ public class AdminController {
         return ResponseEntity.ok(result);
     }
 
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     @PostMapping("/settings/email-toggle")
     public ResponseEntity<Map<String, Object>> toggleEmailNotifications(
             @RequestBody Map<String, Boolean> body,

@@ -50,12 +50,17 @@ export function getClientIdentifier(req: NextRequest, userIdOrEmail?: string | n
     return `user:${String(userIdOrEmail).toLowerCase().trim()}`;
   }
 
-  // Fallback to client IP headers
+  // Extract client IP securely: prefer edge-set CF/Real-IP, fallback to rightmost untrusted X-Forwarded-For hop
+  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
+  const realIp = req.headers.get("x-real-ip")?.trim();
   const forwarded = req.headers.get("x-forwarded-for");
-  const realIp = req.headers.get("x-real-ip");
-  const cfIp = req.headers.get("cf-connecting-ip");
 
-  const rawIp = forwarded ? forwarded.split(",")[0].trim() : realIp || cfIp || "127.0.0.1";
+  let rawIp = cfIp || realIp || "";
+  if (!rawIp && forwarded) {
+    const hops = forwarded.split(",").map((s) => s.trim()).filter(Boolean);
+    rawIp = hops.length > 0 ? hops[hops.length - 1] : "";
+  }
+  if (!rawIp) rawIp = "127.0.0.1";
   return `ip:${rawIp}`;
 }
 

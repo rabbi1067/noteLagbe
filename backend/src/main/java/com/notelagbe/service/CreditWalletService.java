@@ -4,8 +4,10 @@ import com.notelagbe.entity.*;
 import com.notelagbe.exception.ApiException;
 import com.notelagbe.repository.CreditTransactionRepository;
 import com.notelagbe.repository.UnlockedCourseRepository;
+import com.notelagbe.repository.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -25,6 +27,9 @@ public class CreditWalletService {
 
     private final CreditTransactionRepository creditRepo;
     private final UnlockedCourseRepository unlockedCourseRepo;
+
+    @Autowired(required = false)
+    private UserRepository userRepository;
 
     public CreditWalletService(CreditTransactionRepository creditRepo, UnlockedCourseRepository unlockedCourseRepo) {
         this.creditRepo = creditRepo;
@@ -111,7 +116,12 @@ public class CreditWalletService {
             throw new ApiException("Target course is required", HttpStatus.BAD_REQUEST);
         }
 
-        // Thread-safe isolation per user to prevent concurrent double-spend race conditions
+        // Acquire DB row-level pessimistic write lock inside @Transactional to prevent concurrent double-spend race conditions
+        if (userRepository != null && user.getId() != null) {
+            userRepository.findByIdForUpdate(user.getId());
+        }
+
+        // In-JVM lock fallback when running without DB row lock (e.g. mocked unit tests)
         synchronized (("user-wallet-lock:" + user.getId()).intern()) {
             LocalDateTime now = LocalDateTime.now();
             int activeBalance = getActiveBalance(user.getId());

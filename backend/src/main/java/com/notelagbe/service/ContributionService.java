@@ -158,8 +158,8 @@ public class ContributionService {
         if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
             throw new ApiException("File URL must start with http:// or https://");
         }
-        if (cleanUrl.length() > 300) {
-            throw new ApiException("File URL cannot exceed 300 characters");
+        if (cleanUrl.length() > 1000) {
+            throw new ApiException("File URL cannot exceed 1000 characters");
         }
 
         request.setTitle(cleanTitle);
@@ -313,7 +313,8 @@ public class ContributionService {
     @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "teachers", "teacher_details", "teacher_courses", "duplicate_slots"}, allEntries = true)
     @Transactional
     public ContributionRequest approveContribution(Long contributionId, String feedback, String editedTitle, Long teacherId, String resourceType, String semesterName, String courseCode, String department) {
-        ContributionRequest cr = contributionRequestRepository.findById(contributionId)
+        ContributionRequest cr = contributionRequestRepository.findByIdForUpdate(contributionId)
+                .or(() -> contributionRequestRepository.findById(contributionId))
                 .orElseThrow(() -> new ResourceNotFoundException("Contribution request not found: " + contributionId));
 
         if (cr.getStatus() == ResourceStatus.APPROVED) {
@@ -527,11 +528,16 @@ public class ContributionService {
         return saved;
     }
 
-    @CacheEvict(value = {"courses", "course_details", "teachers", "teacher_details", "teacher_courses", "duplicate_slots"}, allEntries = true)
+    @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "teachers", "teacher_details", "teacher_courses", "duplicate_slots"}, allEntries = true)
     @Transactional
     public ContributionRequest rejectContribution(Long contributionId, String feedback) {
-        ContributionRequest cr = contributionRequestRepository.findById(contributionId)
+        ContributionRequest cr = contributionRequestRepository.findByIdForUpdate(contributionId)
+                .or(() -> contributionRequestRepository.findById(contributionId))
                 .orElseThrow(() -> new ResourceNotFoundException("Contribution request not found: " + contributionId));
+
+        if (cr.getStatus() == ResourceStatus.APPROVED) {
+            throw new ApiException("Contribution is already approved and cannot be rejected.");
+        }
 
         Resource res = cr.getUploadedResource();
         String fileUrl = res != null ? res.getFileUrl() : null;
@@ -614,9 +620,11 @@ public class ContributionService {
         deleteContributionWithDetails(contributionId);
     }
 
+    @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "teachers", "teacher_details", "teacher_courses", "duplicate_slots"}, allEntries = true)
     @Transactional
     public Map<String, Object> deleteContributionWithDetails(Long contributionId) {
-        ContributionRequest cr = contributionRequestRepository.findById(contributionId)
+        ContributionRequest cr = contributionRequestRepository.findByIdForUpdate(contributionId)
+                .or(() -> contributionRequestRepository.findById(contributionId))
                 .orElseThrow(() -> new ResourceNotFoundException("Contribution request not found: " + contributionId));
         Resource res = cr.getUploadedResource();
         String studentName = cr.getUser() != null ? cr.getUser().getName() : "Unknown Student";
@@ -624,18 +632,19 @@ public class ContributionService {
         String title = res != null ? res.getTitle() : "Material";
         String courseCode = (res != null && res.getCourse() != null) ? res.getCourse().getCode() : "N/A";
 
-        if (res != null && res.getFileUrl() != null && !res.getFileUrl().trim().isEmpty()) {
+        boolean shouldDeleteResource = res != null && res.getStatus() != ResourceStatus.APPROVED;
+        if (shouldDeleteResource && res.getFileUrl() != null && !res.getFileUrl().trim().isEmpty()) {
             String urlToDelete = res.getFileUrl();
             CompletableFuture.runAsync(() -> deletePhysicalFile(urlToDelete));
         }
 
         contributionRequestRepository.delete(cr);
-        if (res != null && res.getStatus() != ResourceStatus.APPROVED) {
+        if (shouldDeleteResource) {
             resourceRepository.delete(res);
         }
         resourceDuplicateService.evictCourse(courseCode);
         liveSyncService.broadcast("contribution", "deleted", contributionId);
-        if (res != null) {
+        if (shouldDeleteResource) {
             liveSyncService.broadcast("resource", "deleted", res.getId());
         }
         return Map.of(

@@ -257,7 +257,6 @@ public class PricingCampaignService {
         return saved;
     }
 
-    @Transactional
     private LocalDateTime parseDateTime(String raw) {
         if (raw == null || raw.isBlank()) return null;
         try {

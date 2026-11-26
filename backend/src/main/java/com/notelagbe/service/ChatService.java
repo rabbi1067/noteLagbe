@@ -113,6 +113,11 @@ public class ChatService {
 
     @Transactional(readOnly = true)
     public List<ChatMessageDto> getRecentMessages(Long currentUserId) {
+        return getRecentMessages(currentUserId, false);
+    }
+
+    @Transactional(readOnly = true)
+    public List<ChatMessageDto> getRecentMessages(Long currentUserId, boolean includeStudentEmail) {
         long now = System.currentTimeMillis();
         List<ChatMessage> list = cachedMessages;
         if (list == null || (now - cachedMessagesTimestamp) > CACHE_TTL_MS) {
@@ -128,7 +133,7 @@ public class ChatService {
             }
         }
         return list.stream()
-                .map(m -> ChatMessageDto.fromEntity(m, currentUserId))
+                .map(m -> ChatMessageDto.fromEntity(m, currentUserId, includeStudentEmail))
                 .collect(Collectors.toList());
     }
 
@@ -178,6 +183,11 @@ public class ChatService {
 
     @Transactional(readOnly = true)
     public ChatMessageDto getActivePinnedMessage(Long currentUserId) {
+        return getActivePinnedMessage(currentUserId, false);
+    }
+
+    @Transactional(readOnly = true)
+    public ChatMessageDto getActivePinnedMessage(Long currentUserId, boolean includeStudentEmail) {
         long now = System.currentTimeMillis();
         ChatMessage pin = cachedPinned;
         if (cachedPinnedTimestamp == 0L || (now - cachedPinnedTimestamp) > CACHE_TTL_MS) {
@@ -194,7 +204,7 @@ public class ChatService {
         if (pin == null) {
             return null;
         }
-        return ChatMessageDto.fromEntity(pin, currentUserId);
+        return ChatMessageDto.fromEntity(pin, currentUserId, includeStudentEmail);
     }
 
     @Transactional
@@ -266,7 +276,26 @@ public class ChatService {
         return ChatMessageDto.fromEntity(saved, sender.getId());
     }
 
-    @Transactional
+    private void applyVerifiedReplyMetadata(ChatMessage msg, Long replyToId) {
+        if (replyToId == null) {
+            return;
+        }
+        chatMessageRepository.findById(replyToId).ifPresent(parentMsg -> {
+            msg.setReplyToId(parentMsg.getId());
+            boolean parentIsStaff = parentMsg.getSenderRole() == Role.ROLE_ADMIN ||
+                                    parentMsg.getSenderRole() == Role.ROLE_SUPER_ADMIN ||
+                                    parentMsg.getSenderRole() == Role.ROLE_MANAGER;
+            msg.setReplyToSender(parentIsStaff ? "NoteLagbe Admin" : (parentMsg.getSenderName() != null ? parentMsg.getSenderName() : "Community Member"));
+            String snippet = parentMsg.getText();
+            if (snippet == null || snippet.isBlank()) {
+                snippet = "VOICE".equalsIgnoreCase(parentMsg.getMessageType()) ? "Voice Message" : "Shared Media";
+            } else if (snippet.length() > 100) {
+                snippet = snippet.substring(0, 97) + "...";
+            }
+            msg.setReplyToText(snippet);
+        });
+    }
+
     public ChatMessageDto sendVoiceMessage(User sender,
                                           MultipartFile audioFile,
                                           Integer duration,
@@ -318,18 +347,7 @@ public class ChatService {
         msg.setVoiceDuration(duration != null ? duration : 0);
         msg.setCreatedAt(LocalDateTime.now());
 
-        if (replyToId != null) {
-            msg.setReplyToId(replyToId);
-            String rSender = replyToSender != null ? inputSanitizationService.sanitizePlainText(replyToSender) : null;
-            if (rSender != null) {
-                String lower = rSender.toLowerCase();
-                if (lower.contains("admin") || lower.contains("fazle") || lower.contains("rabbi")) {
-                    rSender = "NoteLagbe Admin";
-                }
-            }
-            msg.setReplyToSender(rSender);
-            msg.setReplyToText(replyToText != null ? inputSanitizationService.sanitizePlainText(replyToText) : null);
-        }
+        applyVerifiedReplyMetadata(msg, replyToId);
 
         ChatMessage saved = chatMessageRepository.save(msg);
         markSenderReadUpTo(sender, saved.getId());
@@ -338,7 +356,6 @@ public class ChatService {
         return ChatMessageDto.fromEntity(saved, sender.getId());
     }
 
-    @Transactional
     public ChatMessageDto sendImageMessage(User sender,
                                           MultipartFile imageFile,
                                           String caption,
@@ -402,18 +419,7 @@ public class ChatService {
         msg.setText(!cleanCaption.isEmpty() ? profanityFilterService.filterProfanity(cleanCaption) : null);
         msg.setCreatedAt(LocalDateTime.now());
 
-        if (replyToId != null) {
-            msg.setReplyToId(replyToId);
-            String rSender = replyToSender != null ? inputSanitizationService.sanitizePlainText(replyToSender) : null;
-            if (rSender != null) {
-                String lower = rSender.toLowerCase();
-                if (lower.contains("admin") || lower.contains("fazle") || lower.contains("rabbi")) {
-                    rSender = "NoteLagbe Admin";
-                }
-            }
-            msg.setReplyToSender(rSender);
-            msg.setReplyToText(replyToText != null ? inputSanitizationService.sanitizePlainText(replyToText) : null);
-        }
+        applyVerifiedReplyMetadata(msg, replyToId);
 
         ChatMessage saved = chatMessageRepository.save(msg);
         markSenderReadUpTo(sender, saved.getId());
@@ -676,7 +682,19 @@ public class ChatService {
         int removed = 0;
         Path uploadsRoot = Paths.get("uploads").toAbsolutePath().normalize();
         for (String url : Arrays.asList(msg.getVoiceUrl(), msg.getImageUrl())) {
-            if (url == null || url.isBlank() || !url.startsWith("/uploads/")) {
+            if (url == null || url.isBlank()) {
+                continue;
+            }
+            if (url.contains("cloudinary.com") && cloudinaryService != null && cloudinaryService.isConfigured()) {
+                try {
+                    cloudinaryService.deleteFileByUrl(url);
+                    removed++;
+                } catch (Exception ex) {
+                    log.warn("[Chat Retention] Could not delete expired Cloudinary media {}: {}", url, ex.getMessage());
+                }
+                continue;
+            }
+            if (!url.startsWith("/uploads/")) {
                 continue;
             }
             String relative = url.substring("/uploads/".length()).replace('\\', '/');
