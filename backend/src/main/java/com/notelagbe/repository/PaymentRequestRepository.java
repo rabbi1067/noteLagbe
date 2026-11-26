@@ -3,6 +3,7 @@ package com.notelagbe.repository;
 import com.notelagbe.entity.PaymentRequest;
 import com.notelagbe.entity.PaymentStatus;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -18,6 +19,15 @@ public interface PaymentRequestRepository extends JpaRepository<PaymentRequest, 
     long countByStatus(PaymentStatus status);
     @Query("SELECT COALESCE(SUM(p.amount), 0.0) FROM PaymentRequest p WHERE p.status = :status")
     Double sumAmountByStatus(@Param("status") PaymentStatus status);
+
+    @Query("SELECT p.status, COUNT(p), COALESCE(SUM(p.amount), 0.0) FROM PaymentRequest p GROUP BY p.status")
+    List<Object[]> countAndSumGroupedByStatus();
+
+    @Query("SELECT p.amount, p.paymentMethod, p.planType, p.createdAt FROM PaymentRequest p WHERE p.status = :status")
+    List<Object[]> findAnalyticsRowsByStatus(@Param("status") PaymentStatus status);
+
+    @EntityGraph(attributePaths = {"user"})
+    List<PaymentRequest> findTop10ByOrderByCreatedAtDesc();
     List<PaymentRequest> findAllByOrderByCreatedAtDesc();
     List<PaymentRequest> findByStatusOrderByCreatedAtDesc(PaymentStatus status);
     List<PaymentRequest> findByUserIdOrderByCreatedAtDesc(Long userId);

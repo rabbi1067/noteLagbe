@@ -766,127 +766,227 @@ public class AdminService {
     public AdminAnalyticsDto getAnalyticsData() {
         AdminAnalyticsDto dto = new AdminAnalyticsDto();
 
-        // 1. Fetch all primary datasets
-        List<PaymentRequest> allPayments = paymentRequestRepository.findAll();
-        List<User> allUsers = userRepository.findAll();
-        List<Resource> allResources = resourceRepository.findAll();
-        List<WaiverRequest> allWaivers = waiverRequestRepository.findAll();
-        List<Subscription> allSubscriptions = subscriptionRepository.findAll();
+        // 1. Payment status aggregates (avoids full-table entity hydration)
+        long approvedPaymentsCount = 0L;
+        long pendingPaymentsCount = 0L;
+        long rejectedPaymentsCount = 0L;
+        long totalPaymentsCount = 0L;
+        double totalRev = 0.0;
 
-        List<PaymentRequest> approvedPayments = allPayments.stream()
-                .filter(p -> p.getStatus() == PaymentStatus.APPROVED)
-                .toList();
+        List<Object[]> paymentStatusRows = paymentRequestRepository.countAndSumGroupedByStatus();
+        if (paymentStatusRows != null) {
+            for (Object[] row : paymentStatusRows) {
+                if (row == null || row.length < 3 || !(row[0] instanceof PaymentStatus status)) {
+                    continue;
+                }
+                long cnt = row[1] instanceof Number n ? n.longValue() : 0L;
+                double amt = row[2] instanceof Number n ? n.doubleValue() : 0.0;
+                totalPaymentsCount += cnt;
+                if (status == PaymentStatus.APPROVED) {
+                    approvedPaymentsCount = cnt;
+                    totalRev = amt;
+                } else if (status == PaymentStatus.PENDING) {
+                    pendingPaymentsCount = cnt;
+                } else if (status == PaymentStatus.REJECTED) {
+                    rejectedPaymentsCount = cnt;
+                }
+            }
+        }
+
+        // Scalar projection for approved payment KPIs & charts (amount, paymentMethod, planType, createdAt)
+        List<Object[]> approvedPaymentRows = paymentRequestRepository.findAnalyticsRowsByStatus(PaymentStatus.APPROVED);
+        if (approvedPaymentRows == null) {
+            approvedPaymentRows = List.of();
+        }
+
+        LocalDate today = LocalDate.now();
+        LocalDateTime startOfToday = today.atStartOfDay();
+        LocalDateTime startOfMonth = today.withDayOfMonth(1).atStartOfDay();
+        YearMonth currentYm = YearMonth.now();
+        LocalDate earliestDay30 = today.minusDays(29);
+        YearMonth earliestMonth6 = currentYm.minusMonths(5);
+
+        double todayRev = 0.0;
+        double monthlyRev = 0.0;
+        Map<PaymentMethod, Long> methodCountEnum = new LinkedHashMap<>();
+        Map<PaymentMethod, Double> methodRevEnum = new LinkedHashMap<>();
+        for (PaymentMethod pm : PaymentMethod.values()) {
+            methodCountEnum.put(pm, 0L);
+            methodRevEnum.put(pm, 0.0);
+        }
+        Map<PlanType, Long> planCountEnum = new LinkedHashMap<>();
+        for (PlanType pt : PlanType.values()) {
+            planCountEnum.put(pt, 0L);
+        }
+
+        Map<LocalDate, Double> dailyRevSum = new HashMap<>();
+        Map<LocalDate, Long> dailyRevCount = new HashMap<>();
+        Map<YearMonth, Double> monthlyRevSum = new HashMap<>();
+        Map<YearMonth, Long> monthlyRevCount = new HashMap<>();
+
+        for (Object[] row : approvedPaymentRows) {
+            if (row == null || row.length < 4) {
+                continue;
+            }
+            double amount = row[0] instanceof Number n ? n.doubleValue() : 0.0;
+            PaymentMethod pm = row[1] instanceof PaymentMethod method ? method : null;
+            PlanType pt = row[2] instanceof PlanType plan ? plan : null;
+            LocalDateTime createdAt = row[3] instanceof LocalDateTime dt ? dt : null;
+
+            if (pm != null) {
+                methodCountEnum.merge(pm, 1L, Long::sum);
+                methodRevEnum.merge(pm, amount, Double::sum);
+            }
+            if (pt != null) {
+                planCountEnum.merge(pt, 1L, Long::sum);
+            }
+            if (createdAt != null) {
+                if (createdAt.isAfter(startOfToday)) {
+                    todayRev += amount;
+                }
+                if (createdAt.isAfter(startOfMonth)) {
+                    monthlyRev += amount;
+                }
+                LocalDate createdDate = createdAt.toLocalDate();
+                if (!createdDate.isBefore(earliestDay30) && !createdDate.isAfter(today)) {
+                    dailyRevSum.merge(createdDate, amount, Double::sum);
+                    dailyRevCount.merge(createdDate, 1L, Long::sum);
+                }
+                YearMonth createdYm = YearMonth.from(createdDate);
+                if (!createdYm.isBefore(earliestMonth6) && !createdYm.isAfter(currentYm)) {
+                    monthlyRevSum.merge(createdYm, amount, Double::sum);
+                    monthlyRevCount.merge(createdYm, 1L, Long::sum);
+                }
+            }
+        }
 
         // 2. Financial KPIs
-        double totalRev = approvedPayments.stream().mapToDouble(PaymentRequest::getAmount).sum();
         dto.setTotalRevenue(totalRev);
-
-        LocalDateTime startOfToday = LocalDate.now().atStartOfDay();
-        double todayRev = approvedPayments.stream()
-                .filter(p -> p.getCreatedAt() != null && p.getCreatedAt().isAfter(startOfToday))
-                .mapToDouble(PaymentRequest::getAmount).sum();
         dto.setTodayRevenue(todayRev);
-
-        LocalDateTime startOfMonth = LocalDate.now().withDayOfMonth(1).atStartOfDay();
-        double monthlyRev = approvedPayments.stream()
-                .filter(p -> p.getCreatedAt() != null && p.getCreatedAt().isAfter(startOfMonth))
-                .mapToDouble(PaymentRequest::getAmount).sum();
         dto.setMonthlyRevenue(monthlyRev);
-
-        dto.setTotalPayments(allPayments.size());
-        long approvedPaymentsCount = approvedPayments.size();
+        dto.setTotalPayments(totalPaymentsCount);
         dto.setApprovedPaymentsCount(approvedPaymentsCount);
-        long pendingPaymentsCount = allPayments.stream().filter(p -> p.getStatus() == PaymentStatus.PENDING).count();
         dto.setPendingPaymentsCount(pendingPaymentsCount);
-        long rejectedPaymentsCount = allPayments.stream().filter(p -> p.getStatus() == PaymentStatus.REJECTED).count();
         dto.setRejectedPaymentsCount(rejectedPaymentsCount);
 
-        double approvalRate = allPayments.isEmpty() ? 100.0 : ((double) approvedPaymentsCount / allPayments.size()) * 100.0;
+        double approvalRate = totalPaymentsCount == 0
+                ? 100.0
+                : ((double) approvedPaymentsCount / totalPaymentsCount) * 100.0;
         dto.setPaymentApprovalRate(Math.round(approvalRate * 10.0) / 10.0);
 
-        // 3. User Governance KPIs
-        dto.setTotalUsers(allUsers.size());
-        long studentsCount = allUsers.stream().filter(u -> u.getRole() == Role.ROLE_STUDENT).count();
-        dto.setTotalStudents(studentsCount);
-        dto.setTotalAdmins(allUsers.stream().filter(u -> u.getRole() == Role.ROLE_ADMIN).count());
-        dto.setTotalManagers(allUsers.stream().filter(u -> u.getRole() == Role.ROLE_MANAGER).count());
-        dto.setTotalSuperAdmins(allUsers.stream().filter(u -> u.getRole() == Role.ROLE_SUPER_ADMIN).count());
-        dto.setActiveUsersCount(allUsers.stream().filter(User::isEnabled).count());
+        // 3. User Governance KPIs (role counts via SQL GROUP BY + enabled count)
+        long studentsCount = 0L;
+        long adminsCount = 0L;
+        long managersCount = 0L;
+        long superAdminsCount = 0L;
+        long totalUsersCount = 0L;
 
-        long activeSubs = allSubscriptions.stream().filter(Subscription::isActive).count();
+        List<Object[]> roleRows = userRepository.countUsersGroupedByRole();
+        if (roleRows != null) {
+            for (Object[] row : roleRows) {
+                if (row == null || row.length < 2 || !(row[0] instanceof Role role)) {
+                    continue;
+                }
+                long cnt = row[1] instanceof Number n ? n.longValue() : 0L;
+                totalUsersCount += cnt;
+                switch (role) {
+                    case ROLE_STUDENT -> studentsCount = cnt;
+                    case ROLE_ADMIN -> adminsCount = cnt;
+                    case ROLE_MANAGER -> managersCount = cnt;
+                    case ROLE_SUPER_ADMIN -> superAdminsCount = cnt;
+                }
+            }
+        }
+
+        dto.setTotalUsers(totalUsersCount);
+        dto.setTotalStudents(studentsCount);
+        dto.setTotalAdmins(adminsCount);
+        dto.setTotalManagers(managersCount);
+        dto.setTotalSuperAdmins(superAdminsCount);
+        dto.setActiveUsersCount(userRepository.countByEnabledTrue());
+
+        long activeSubs = subscriptionRepository.countByActiveTrue();
         dto.setActiveSubscribersCount(activeSubs);
         double convRate = studentsCount > 0 ? ((double) activeSubs / studentsCount) * 100.0 : 0.0;
         dto.setSubscriberConversionRate(Math.round(convRate * 10.0) / 10.0);
 
-        // 4. Academic Asset KPIs
-        dto.setTotalResources(allResources.size());
+        // 4. Academic Asset KPIs (via SQL GROUP BY resource type + status)
+        long totalResourcesCount = 0L;
+        long notesCount = 0L;
+        long questionsCount = 0L;
+        Map<ResourceType, Long> totalByType = new LinkedHashMap<>();
+
+        List<Object[]> resRows = resourceRepository.countResourcesGroupedByTypeAndStatus();
+        if (resRows != null) {
+            for (Object[] row : resRows) {
+                if (row == null || row.length < 3 || !(row[0] instanceof ResourceType type)) {
+                    continue;
+                }
+                ResourceStatus status = row[1] instanceof ResourceStatus st ? st : null;
+                long cnt = row[2] instanceof Number n ? n.longValue() : 0L;
+                totalResourcesCount += cnt;
+                totalByType.merge(type, cnt, Long::sum);
+                if (status == ResourceStatus.APPROVED) {
+                    if (type == ResourceType.NOTE
+                            || type == ResourceType.LAB_HAND_NOTE
+                            || type == ResourceType.LAB_REPORT
+                            || type == ResourceType.OTHERS
+                            || type == ResourceType.SYLLABUS) {
+                        notesCount += cnt;
+                    } else if (type == ResourceType.QUESTION_COURSE_IN
+                            || type == ResourceType.MID_QUESTION
+                            || type == ResourceType.FINAL_QUESTION
+                            || type == ResourceType.QUIZ_CT
+                            || type == ResourceType.LAB_QUIZ
+                            || type == ResourceType.LAB_FINAL
+                            || type == ResourceType.LAB_MANUAL) {
+                        questionsCount += cnt;
+                    }
+                }
+            }
+        }
+
+        dto.setTotalResources(totalResourcesCount);
         dto.setTotalCourses(courseRepository.count());
         dto.setTotalTeachers(teacherRepository.count());
         dto.setTotalReviews(reviewRepository.count());
-
-        long notesCount = allResources.stream()
-                .filter(r -> r.getStatus() == ResourceStatus.APPROVED && (
-                        r.getType() == ResourceType.NOTE ||
-                        r.getType() == ResourceType.LAB_HAND_NOTE ||
-                        r.getType() == ResourceType.LAB_REPORT ||
-                        r.getType() == ResourceType.OTHERS ||
-                        r.getType() == ResourceType.SYLLABUS
-                )).count();
         dto.setTotalNotes(notesCount);
-
-        long questionsCount = allResources.stream()
-                .filter(r -> r.getStatus() == ResourceStatus.APPROVED && (
-                        r.getType() == ResourceType.QUESTION_COURSE_IN ||
-                        r.getType() == ResourceType.MID_QUESTION ||
-                        r.getType() == ResourceType.FINAL_QUESTION ||
-                        r.getType() == ResourceType.QUIZ_CT ||
-                        r.getType() == ResourceType.LAB_QUIZ ||
-                        r.getType() == ResourceType.LAB_FINAL ||
-                        r.getType() == ResourceType.LAB_MANUAL
-                )).count();
         dto.setTotalQuestions(questionsCount);
 
         // 5. Waiver Analytics
-        dto.setTotalWaivers(allWaivers.size());
-        long approvedWaivers = allWaivers.stream().filter(w -> w.getStatus() == PaymentStatus.APPROVED).count();
+        dto.setTotalWaivers(waiverRequestRepository.count());
+        long approvedWaivers = waiverRequestRepository.countByStatus(PaymentStatus.APPROVED);
         dto.setApprovedWaiversCount(approvedWaivers);
-        double waivedAmount = allWaivers.stream()
-                .filter(w -> w.getStatus() == PaymentStatus.APPROVED)
-                .mapToDouble(w -> 99.0)
-                .sum();
-        dto.setTotalWaivedAmount(Math.round(waivedAmount));
+        dto.setTotalWaivedAmount(Math.round(approvedWaivers * 99.0));
 
         // 6. Payment Methods & Plan Breakdown
         Map<String, Long> methodCount = new LinkedHashMap<>();
         Map<String, Double> methodRev = new LinkedHashMap<>();
         for (PaymentMethod pm : PaymentMethod.values()) {
-            long count = approvedPayments.stream().filter(p -> p.getPaymentMethod() == pm).count();
-            double rev = approvedPayments.stream().filter(p -> p.getPaymentMethod() == pm).mapToDouble(PaymentRequest::getAmount).sum();
-            methodCount.put(pm.name(), count);
-            methodRev.put(pm.name(), rev);
+            methodCount.put(pm.name(), methodCountEnum.getOrDefault(pm, 0L));
+            methodRev.put(pm.name(), methodRevEnum.getOrDefault(pm, 0.0));
         }
         dto.setPaymentMethodBreakdown(methodCount);
         dto.setPaymentMethodRevenue(methodRev);
 
         Map<String, Long> planCount = new LinkedHashMap<>();
         for (PlanType pt : PlanType.values()) {
-            long count = approvedPayments.stream().filter(p -> p.getPlanType() == pt).count();
-            planCount.put(pt.name(), count);
+            planCount.put(pt.name(), planCountEnum.getOrDefault(pt, 0L));
         }
         dto.setPlanBreakdown(planCount);
 
         // 7. Role Distribution
         Map<String, Long> roleMap = new LinkedHashMap<>();
         roleMap.put("STUDENT", studentsCount);
-        roleMap.put("MANAGER", dto.getTotalManagers());
-        roleMap.put("ADMIN", dto.getTotalAdmins());
-        roleMap.put("SUPER_ADMIN", dto.getTotalSuperAdmins());
+        roleMap.put("MANAGER", managersCount);
+        roleMap.put("ADMIN", adminsCount);
+        roleMap.put("SUPER_ADMIN", superAdminsCount);
         dto.setRoleDistribution(roleMap);
 
         // 8. Resource Type Breakdown
         Map<String, Long> resTypeMap = new LinkedHashMap<>();
         for (ResourceType rt : ResourceType.values()) {
-            long c = allResources.stream().filter(r -> r.getType() == rt).count();
+            long c = totalByType.getOrDefault(rt, 0L);
             if (c > 0) resTypeMap.put(rt.name(), c);
         }
         dto.setResourceTypeBreakdown(resTypeMap);
@@ -894,67 +994,74 @@ public class AdminService {
         // 9. Revenue Trend (Last 30 Days)
         DateTimeFormatter dayFmt = DateTimeFormatter.ofPattern("MMM dd");
         List<AdminAnalyticsDto.TimePointData> rev30 = new ArrayList<>();
-        LocalDate today = LocalDate.now();
         for (int i = 29; i >= 0; i--) {
             LocalDate d = today.minusDays(i);
-            LocalDateTime start = d.atStartOfDay();
-            LocalDateTime end = d.plusDays(1).atStartOfDay();
-            List<PaymentRequest> dayPayments = approvedPayments.stream()
-                    .filter(p -> p.getCreatedAt() != null && !p.getCreatedAt().isBefore(start) && p.getCreatedAt().isBefore(end))
-                    .toList();
-            double sum = dayPayments.stream().mapToDouble(PaymentRequest::getAmount).sum();
-            rev30.add(new AdminAnalyticsDto.TimePointData(d.format(dayFmt), d.toString(), sum, dayPayments.size()));
+            rev30.add(new AdminAnalyticsDto.TimePointData(
+                    d.format(dayFmt),
+                    d.toString(),
+                    dailyRevSum.getOrDefault(d, 0.0),
+                    dailyRevCount.getOrDefault(d, 0L)
+            ));
         }
         dto.setRevenueTrend30Days(rev30);
 
         // 10. Revenue Trend (Last 6 Months)
         DateTimeFormatter monthFmt = DateTimeFormatter.ofPattern("MMM yyyy");
         List<AdminAnalyticsDto.TimePointData> rev6m = new ArrayList<>();
-        YearMonth currentYm = YearMonth.now();
         for (int i = 5; i >= 0; i--) {
             YearMonth ym = currentYm.minusMonths(i);
-            LocalDateTime start = ym.atDay(1).atStartOfDay();
-            LocalDateTime end = ym.plusMonths(1).atDay(1).atStartOfDay();
-            List<PaymentRequest> mPayments = approvedPayments.stream()
-                    .filter(p -> p.getCreatedAt() != null && !p.getCreatedAt().isBefore(start) && p.getCreatedAt().isBefore(end))
-                    .toList();
-            double sum = mPayments.stream().mapToDouble(PaymentRequest::getAmount).sum();
-            rev6m.add(new AdminAnalyticsDto.TimePointData(ym.format(monthFmt), ym.toString(), sum, mPayments.size()));
+            rev6m.add(new AdminAnalyticsDto.TimePointData(
+                    ym.format(monthFmt),
+                    ym.toString(),
+                    monthlyRevSum.getOrDefault(ym, 0.0),
+                    monthlyRevCount.getOrDefault(ym, 0L)
+            ));
         }
         dto.setRevenueTrend6Months(rev6m);
 
-        // 11. User Growth Trend (Last 30 Days)
+        // 11 & 12. User Growth Trends (timestamps within lookback window only)
+        LocalDateTime earliestUserDateTime = earliestMonth6.atDay(1).atStartOfDay();
+        if (earliestDay30.atStartOfDay().isBefore(earliestUserDateTime)) {
+            earliestUserDateTime = earliestDay30.atStartOfDay();
+        }
+        List<LocalDateTime> userTimestamps = userRepository.findCreatedAtSince(earliestUserDateTime);
+        Map<LocalDate, Long> dailyUserCount = new HashMap<>();
+        Map<YearMonth, Long> monthlyUserCount = new HashMap<>();
+        if (userTimestamps != null) {
+            for (LocalDateTime ts : userTimestamps) {
+                if (ts == null) continue;
+                LocalDate d = ts.toLocalDate();
+                if (!d.isBefore(earliestDay30) && !d.isAfter(today)) {
+                    dailyUserCount.merge(d, 1L, Long::sum);
+                }
+                YearMonth ym = YearMonth.from(d);
+                if (!ym.isBefore(earliestMonth6) && !ym.isAfter(currentYm)) {
+                    monthlyUserCount.merge(ym, 1L, Long::sum);
+                }
+            }
+        }
+
         List<AdminAnalyticsDto.TimePointData> user30 = new ArrayList<>();
         for (int i = 29; i >= 0; i--) {
             LocalDate d = today.minusDays(i);
-            LocalDateTime start = d.atStartOfDay();
-            LocalDateTime end = d.plusDays(1).atStartOfDay();
-            long newUsers = allUsers.stream()
-                    .filter(u -> u.getCreatedAt() != null && !u.getCreatedAt().isBefore(start) && u.getCreatedAt().isBefore(end))
-                    .count();
+            long newUsers = dailyUserCount.getOrDefault(d, 0L);
             user30.add(new AdminAnalyticsDto.TimePointData(d.format(dayFmt), d.toString(), (double) newUsers, newUsers));
         }
         dto.setUserGrowthTrend30Days(user30);
 
-        // 12. User Growth Trend (Last 6 Months)
         List<AdminAnalyticsDto.TimePointData> user6m = new ArrayList<>();
         for (int i = 5; i >= 0; i--) {
             YearMonth ym = currentYm.minusMonths(i);
-            LocalDateTime start = ym.atDay(1).atStartOfDay();
-            LocalDateTime end = ym.plusMonths(1).atDay(1).atStartOfDay();
-            long mUsers = allUsers.stream()
-                    .filter(u -> u.getCreatedAt() != null && !u.getCreatedAt().isBefore(start) && u.getCreatedAt().isBefore(end))
-                    .count();
+            long mUsers = monthlyUserCount.getOrDefault(ym, 0L);
             user6m.add(new AdminAnalyticsDto.TimePointData(ym.format(monthFmt), ym.toString(), (double) mUsers, mUsers));
         }
         dto.setUserGrowthTrend6Months(user6m);
 
-        // 13. Recent Transactions (Top 10) — convert JVM/DB timestamps explicitly to Asia/Dhaka (UTC+6)
+        // 13. Recent Transactions (Top 10 directly from DB) — convert timestamps explicitly to Asia/Dhaka (UTC+6)
         ZoneId dhakaZone = ZoneId.of("Asia/Dhaka");
         DateTimeFormatter txFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd hh:mm a", Locale.ENGLISH);
-        List<AdminAnalyticsDto.RecentTransactionDto> recentTx = allPayments.stream()
-                .sorted(Comparator.comparing(PaymentRequest::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
-                .limit(10)
+        List<PaymentRequest> top10Payments = paymentRequestRepository.findTop10ByOrderByCreatedAtDesc();
+        List<AdminAnalyticsDto.RecentTransactionDto> recentTx = (top10Payments != null ? top10Payments : List.<PaymentRequest>of()).stream()
                 .map(p -> new AdminAnalyticsDto.RecentTransactionDto(
                         p.getId(),
                         p.getUser() != null ? p.getUser().getName() : "Unknown User",

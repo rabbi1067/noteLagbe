@@ -3,6 +3,7 @@ package com.notelagbe.service;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.notelagbe.dto.DepartmentResponseDto;
+import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -13,6 +14,8 @@ import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.*;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -26,9 +29,10 @@ public class DepartmentService {
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
 
-    private List<DepartmentResponseDto> cachedDepartments = new ArrayList<>();
-    private long lastFetchTimestamp = 0;
-    private String lastSource = "init";
+    private volatile List<DepartmentResponseDto> cachedDepartments;
+    private volatile long lastFetchTimestamp = 0;
+    private volatile String lastSource = "verified_official_fallback";
+    private final AtomicBoolean refreshing = new AtomicBoolean(false);
 
     // Static metadata definition for the 11 official departments of Southeast University
     private static final Map<String, DeptMeta> OFFICIAL_DEPT_META = new LinkedHashMap<>();
@@ -69,33 +73,60 @@ public class DepartmentService {
                 .connectTimeout(Duration.ofSeconds(10))
                 .followRedirects(HttpClient.Redirect.ALWAYS)
                 .build();
+        this.cachedDepartments = Collections.unmodifiableList(getVerifiedFallbackDepartments());
     }
 
-    public synchronized List<DepartmentResponseDto> getDepartments(boolean forceRefresh) {
-        long now = System.currentTimeMillis();
-        if (!forceRefresh && !cachedDepartments.isEmpty() && (now - lastFetchTimestamp < CACHE_DURATION_MS)) {
+    @PostConstruct
+    public void warmUpCatalogOnStartup() {
+        refreshDepartmentsAsync();
+    }
+
+    public List<DepartmentResponseDto> getDepartments(boolean forceRefresh) {
+        if (forceRefresh) {
+            refreshDepartmentsSync();
             return new ArrayList<>(cachedDepartments);
         }
 
+        long now = System.currentTimeMillis();
+        if (lastFetchTimestamp == 0 || (now - lastFetchTimestamp >= CACHE_DURATION_MS)) {
+            refreshDepartmentsAsync();
+        }
+        return new ArrayList<>(cachedDepartments);
+    }
+
+    private void refreshDepartmentsAsync() {
+        if (!refreshing.compareAndSet(false, true)) {
+            return;
+        }
+        CompletableFuture.runAsync(() -> {
+            try {
+                refreshDepartmentsSync();
+            } finally {
+                refreshing.set(false);
+            }
+        });
+    }
+
+    private void refreshDepartmentsSync() {
+        long now = System.currentTimeMillis();
         try {
             List<DepartmentResponseDto> liveList = fetchAndParseFromSeu();
             if (liveList != null && !liveList.isEmpty()) {
-                this.cachedDepartments = liveList;
+                this.cachedDepartments = Collections.unmodifiableList(new ArrayList<>(liveList));
                 this.lastFetchTimestamp = now;
                 this.lastSource = "live_sync_seu_website";
                 log.info("Successfully synced {} official departments directly from seu.edu.bd/programs", liveList.size());
-                return new ArrayList<>(cachedDepartments);
+                return;
             }
         } catch (Exception e) {
             log.warn("Could not fetch live departments from {}: {}. Using verified official fallback.", SEU_PROGRAMS_URL, e.getMessage());
         }
 
-        if (cachedDepartments.isEmpty()) {
-            this.cachedDepartments = getVerifiedFallbackDepartments();
-            this.lastFetchTimestamp = now;
+        this.lastFetchTimestamp = now;
+        if (cachedDepartments == null || cachedDepartments.isEmpty()) {
+            this.cachedDepartments = Collections.unmodifiableList(getVerifiedFallbackDepartments());
             this.lastSource = "verified_official_fallback";
         }
-        return new ArrayList<>(cachedDepartments);
     }
 
     public String getLastSource() {

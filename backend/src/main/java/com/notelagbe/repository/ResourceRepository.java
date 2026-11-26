@@ -13,6 +13,9 @@ import java.util.List;
 public interface ResourceRepository extends JpaRepository<Resource, Long> {
     long countByStatusAndTypeIn(ResourceStatus status, Collection<ResourceType> types);
 
+    @Query("SELECT r.type, r.status, COUNT(r) FROM Resource r GROUP BY r.type, r.status")
+    List<Object[]> countResourcesGroupedByTypeAndStatus();
+
     @EntityGraph(attributePaths = {"course", "teacher", "uploader"})
     List<Resource> findByCourseIdAndStatus(Long courseId, ResourceStatus status);
 

@@ -14,11 +14,13 @@ import com.notelagbe.entity.*;
 import com.notelagbe.exception.ApiException;
 import com.notelagbe.repository.UserRepository;
 import com.notelagbe.security.CustomUserDetails;
+import com.notelagbe.security.UrlSecurityValidator;
 import com.notelagbe.service.*;
 import com.notelagbe.service.review.ReviewModerationService;
 import jakarta.validation.Valid;
 import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -291,27 +293,42 @@ public class AdminController {
     @PostMapping("/courses")
     public ResponseEntity<Map<String, Object>> createCourse(
             @RequestBody Map<String, Object> payload) {
+        if (payload == null) {
+            throw new ApiException("Course payload is required.", HttpStatus.BAD_REQUEST);
+        }
         Course course = new Course();
-        course.setCode((String) payload.get("code"));
-        course.setTitle((String) payload.get("title"));
-        if (payload.get("credits") != null) {
-            course.setCredits(Double.parseDouble(payload.get("credits").toString()));
+        course.setCode(extractOptionalTrimmedString(payload, "code"));
+        course.setTitle(extractOptionalTrimmedString(payload, "title"));
+        if (payload.get("credits") != null && !payload.get("credits").toString().isBlank()) {
+            double credits = parseDoubleParam(payload.get("credits"), "credits");
+            if (credits < 0.0 || credits > 20.0) {
+                throw new ApiException("Credits must be between 0 and 20.", HttpStatus.BAD_REQUEST);
+            }
+            course.setCredits(credits);
         }
-        if (payload.get("semester") != null) {
-            course.setSemester(Integer.parseInt(payload.get("semester").toString()));
+        if (payload.get("semester") != null && !payload.get("semester").toString().isBlank()) {
+            int semester = parseIntParam(payload.get("semester"), "semester");
+            if (semester < 0 || semester > 20) {
+                throw new ApiException("Semester must be between 0 and 20.", HttpStatus.BAD_REQUEST);
+            }
+            course.setSemester(semester);
         }
-        if (payload.get("department") != null) {
-            course.setDepartment((String) payload.get("department"));
+        String dept = extractOptionalTrimmedString(payload, "department");
+        if (dept != null) {
+            course.setDepartment(dept.toUpperCase());
         }
         if (payload.get("isLab") != null) {
             course.setLab(Boolean.parseBoolean(payload.get("isLab").toString()));
         }
-        if (payload.get("videoUrl") != null && !payload.get("videoUrl").toString().trim().isEmpty()) {
-            course.setVideoUrl(payload.get("videoUrl").toString().trim());
+        String videoUrl = extractOptionalTrimmedString(payload, "videoUrl");
+        if (videoUrl != null) {
+            UrlSecurityValidator.validatePublicHttpUrl(videoUrl);
+            course.setVideoUrl(videoUrl);
         }
         Long initialTeacherId = null;
-        if (payload.get("teacherId") != null && !payload.get("teacherId").toString().isEmpty()) {
-            initialTeacherId = Long.parseLong(payload.get("teacherId").toString());
+        String teacherIdRaw = extractOptionalTrimmedString(payload, "teacherId");
+        if (teacherIdRaw != null) {
+            initialTeacherId = parseLongParam(teacherIdRaw, "teacherId");
         }
         Course created = courseService.createCourse(course, initialTeacherId);
         logAdminAction("COURSE_CREATE", "ACADEMIC", "Admin created curriculum course: " + created.getCode() + " - " + created.getTitle());
@@ -344,7 +361,13 @@ public class AdminController {
             @PathVariable Long teacherId,
             @PathVariable String code,
             @RequestBody Map<String, Object> payload) {
-        String videoUrl = payload.get("videoUrl") != null ? payload.get("videoUrl").toString() : null;
+        if (payload == null) {
+            throw new ApiException("Request body is required.", HttpStatus.BAD_REQUEST);
+        }
+        String videoUrl = extractOptionalTrimmedString(payload, "videoUrl");
+        if (videoUrl != null) {
+            UrlSecurityValidator.validatePublicHttpUrl(videoUrl);
+        }
         TeacherCourse tc = courseService.updateTeacherCourseVideo(teacherId, code, videoUrl);
         logAdminAction("TEACHER_COURSE_VIDEO", "ACADEMIC", "Updated course video lecture for faculty #" + teacherId + " on course " + code);
         evictAnalyticsCache();
@@ -355,6 +378,9 @@ public class AdminController {
     public ResponseEntity<Map<String, Object>> updateCourse(
             @PathVariable String code,
             @RequestBody Map<String, Object> payload) {
+        if (code == null || code.isBlank() || payload == null) {
+            throw new ApiException("Course code and update payload are required.", HttpStatus.BAD_REQUEST);
+        }
         Course updated = courseService.updateCourse(code, payload);
         logAdminAction("COURSE_UPDATE", "ACADEMIC", "Admin updated curriculum course details for: " + code);
         evictAnalyticsCache();
@@ -375,6 +401,13 @@ public class AdminController {
     // ==========================================
     @PostMapping("/teachers")
     public ResponseEntity<Map<String, Object>> createTeacher(@RequestBody Teacher teacher) {
+        if (teacher == null || teacher.getName() == null || teacher.getName().isBlank()) {
+            throw new ApiException("Faculty name is required.", HttpStatus.BAD_REQUEST);
+        }
+        if (teacher.getYoutubeUrl() != null && !teacher.getYoutubeUrl().isBlank()) {
+            UrlSecurityValidator.validatePublicHttpUrl(teacher.getYoutubeUrl().trim());
+            teacher.setYoutubeUrl(teacher.getYoutubeUrl().trim());
+        }
         Teacher saved = teacherService.createTeacher(teacher);
         logAdminAction("FACULTY_CREATE", "ACADEMIC", "Admin created faculty profile: " + saved.getName() + (saved.getInitial() != null ? " (" + saved.getInitial() + ")" : ""));
         evictAnalyticsCache();
@@ -396,10 +429,56 @@ public class AdminController {
     public ResponseEntity<Map<String, Object>> updateTeacher(
             @PathVariable Long id,
             @RequestBody Map<String, Object> payload) {
+        if (payload == null) {
+            throw new ApiException("Faculty update payload is required.", HttpStatus.BAD_REQUEST);
+        }
+        String youtubeUrl = extractOptionalTrimmedString(payload, "youtubeUrl");
+        if (youtubeUrl != null) {
+            UrlSecurityValidator.validatePublicHttpUrl(youtubeUrl);
+        }
         Teacher updated = teacherService.updateTeacher(id, payload);
         logAdminAction("FACULTY_UPDATE", "ACADEMIC", "Admin updated faculty profile ID #" + id + " (" + updated.getName() + ")");
         evictAnalyticsCache();
         return ResponseEntity.ok(Map.of("success", true, "message", "Faculty profile updated successfully", "teacher", updated));
+    }
+
+    private String extractOptionalTrimmedString(Map<String, Object> payload, String key) {
+        Object val = payload.get(key);
+        if (val == null) return null;
+        String trimmed = val.toString().trim();
+        return trimmed.isEmpty() ? null : trimmed;
+    }
+
+    private double parseDoubleParam(Object raw, String fieldName) {
+        try {
+            double parsed = Double.parseDouble(raw.toString().trim());
+            if (!Double.isFinite(parsed)) {
+                throw new ApiException("Invalid numeric value for " + fieldName + ".", HttpStatus.BAD_REQUEST);
+            }
+            return parsed;
+        } catch (NumberFormatException ex) {
+            throw new ApiException("Invalid number format for " + fieldName + ".", HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private int parseIntParam(Object raw, String fieldName) {
+        try {
+            return Integer.parseInt(raw.toString().trim());
+        } catch (NumberFormatException ex) {
+            throw new ApiException("Invalid integer format for " + fieldName + ".", HttpStatus.BAD_REQUEST);
+        }
+    }
+
+    private long parseLongParam(String raw, String fieldName) {
+        try {
+            long parsed = Long.parseLong(raw);
+            if (parsed <= 0) {
+                throw new ApiException(fieldName + " must be positive.", HttpStatus.BAD_REQUEST);
+            }
+            return parsed;
+        } catch (NumberFormatException ex) {
+            throw new ApiException("Invalid ID format for " + fieldName + ".", HttpStatus.BAD_REQUEST);
+        }
     }
 
     @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")

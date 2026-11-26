@@ -1178,40 +1178,70 @@ export default function FloatingCommunityChat() {
       }
     }
 
+    const previousInput = inputText;
+    const currentReply = replyTo;
+    const tempId = -Date.now();
+    const isReplyingToStaff =
+      currentReply?.senderRole === "ROLE_ADMIN" ||
+      currentReply?.senderRole === "ROLE_SUPER_ADMIN" ||
+      currentReply?.senderRole === "ROLE_MANAGER" ||
+      (currentReply?.senderName &&
+        (currentReply.senderName.toLowerCase().includes("admin") ||
+         currentReply.senderName.toLowerCase().includes("fazle") ||
+         currentReply.senderName.toLowerCase().includes("rabbi")));
+    const sanitizedReplySender = isReplyingToStaff ? "NoteLagbe Admin" : currentReply?.senderName;
+    const replyPreviewText =
+      currentReply?.text ||
+      (currentReply?.messageType === "VOICE"
+        ? isBn
+          ? "🎙️ ভয়েস মেসেজ"
+          : "🎙️ Voice Note"
+        : undefined);
+
+    const optimisticMsg: ChatMessageDto = {
+      id: tempId,
+      senderId: user?.id || 0,
+      senderName: user?.name || "You",
+      senderEmail: user?.email || "",
+      senderAvatarUrl: user?.avatarUrl || null,
+      senderRole: user?.role || "ROLE_STUDENT",
+      messageType: "TEXT",
+      text: trimmed,
+      replyToId: currentReply?.id ?? null,
+      replyToSender: sanitizedReplySender ?? null,
+      replyToText: replyPreviewText ?? null,
+      likesCount: 0,
+      likedByMe: false,
+      dislikesCount: 0,
+      dislikedByMe: false,
+      pinned: false,
+      createdAt: new Date().toISOString(),
+    };
+
+    // Optimistic UI: clear composer & append bubble immediately, then reconcile with server ID
+    setMessages((prev) => [...prev, optimisticMsg]);
+    setInputText("");
+    setReplyTo(null);
+    setProfanityWarning(false);
+
     try {
       setIsSubmitting(true);
-      const isReplyingToStaff =
-        replyTo?.senderRole === "ROLE_ADMIN" ||
-        replyTo?.senderRole === "ROLE_SUPER_ADMIN" ||
-        replyTo?.senderRole === "ROLE_MANAGER" ||
-        (replyTo?.senderName &&
-          (replyTo.senderName.toLowerCase().includes("admin") ||
-           replyTo.senderName.toLowerCase().includes("fazle") ||
-           replyTo.senderName.toLowerCase().includes("rabbi")));
-      const sanitizedReplySender = isReplyingToStaff ? "NoteLagbe Admin" : replyTo?.senderName;
-
       const newMsg = await api.chat.sendMessage({
         text: trimmed,
-        replyToId: replyTo?.id,
+        replyToId: currentReply?.id,
         replyToSender: sanitizedReplySender,
-        replyToText:
-          replyTo?.text ||
-          (replyTo?.messageType === "VOICE"
-            ? isBn
-              ? "🎙️ ভয়েস মেসেজ"
-              : "🎙️ Voice Note"
-            : undefined),
+        replyToText: replyPreviewText,
       });
 
-      setMessages((prev) => [...prev, newMsg]);
+      setMessages((prev) => prev.map((m) => (m.id === tempId ? newMsg : m)));
       markMessagesAsRead([...messages, newMsg], false);
-      setInputText("");
-      setReplyTo(null);
-      setProfanityWarning(false);
       prevMsgCountRef.current += 1;
       lastMessageIdRef.current = newMsg.id;
       notifyDataChanged("chat", "message_created", newMsg.id);
     } catch (err: unknown) {
+      setMessages((prev) => prev.filter((m) => m.id !== tempId));
+      setInputText(previousInput);
+      setReplyTo(currentReply);
       toast.error(
         err instanceof Error
           ? err.message

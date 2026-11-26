@@ -6,6 +6,7 @@ import com.notelagbe.entity.*;
 import com.notelagbe.exception.ApiException;
 import com.notelagbe.exception.ResourceNotFoundException;
 import com.notelagbe.repository.*;
+import com.notelagbe.security.UrlSecurityValidator;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.http.HttpStatus;
@@ -14,6 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.io.*;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.*;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
@@ -33,6 +35,9 @@ public class CourseService {
     private final ReviewRepository reviewRepository;
     private final UserCourseReviewRepository userCourseReviewRepository;
     private final ContributionRequestRepository contributionRequestRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.cache.CacheManager cacheManager;
 
     public CourseService(CourseRepository courseRepository,
                          TeacherCourseRepository teacherCourseRepository,
@@ -58,49 +63,8 @@ public class CourseService {
         this.contributionRequestRepository = contributionRequestRepository;
     }
 
-    @Cacheable(value = "courses", key = "(#user != null ? #user.id : 0) + '_' + (#query ?: '') + '_' + (#semester ?: '') + '_' + (#electiveGroup ?: '') + '_' + (#department ?: '')", unless = "#result == null || #result.isEmpty()")
     public List<CourseSearchResponse> searchCourses(String query, Integer semester, String electiveGroup, String department, User user) {
-        List<Course> courses;
-
-        if (department != null && !department.trim().isEmpty() && !department.equalsIgnoreCase("ALL")) {
-            courses = courseRepository.findByDepartmentIgnoreCase(department.trim());
-        } else {
-            courses = courseRepository.findAll();
-        }
-
-        // Sort naturally: CSE courses first, numerically by course number (CSE141, CSE161, CSE181, CSE241...)
-        courses = courses.stream().sorted((c1, c2) -> compareCoursesNaturally(c1.getCode(), c2.getCode())).toList();
-
-        if (semester != null) {
-            courses = courses.stream().filter(c -> c.getSemester() == semester).toList();
-        }
-
-        if (electiveGroup != null && !electiveGroup.trim().isEmpty()) {
-            courses = courses.stream()
-                    .filter(c -> electiveGroup.equalsIgnoreCase(c.getElectiveGroup()))
-                    .toList();
-        }
-
-        // Batch pre-fetch all dependencies in bulk queries instead of 340+ sequential queries!
-        List<Resource> allApproved = resourceRepository.findByStatusOrderByCreatedAtDesc(ResourceStatus.APPROVED);
-        Map<Long, List<Resource>> resourcesByCourseId = allApproved.stream()
-                .filter(r -> r.getCourse() != null)
-                .collect(Collectors.groupingBy(r -> r.getCourse().getId()));
-
-        List<TeacherCourse> allTeacherCourses = teacherCourseRepository.findAll();
-        Map<Long, List<TeacherCourse>> teacherCoursesByCourseId = allTeacherCourses.stream()
-                .filter(tc -> tc.getCourse() != null)
-                .collect(Collectors.groupingBy(tc -> tc.getCourse().getId()));
-
-        Map<Long, Long> unlockCounts = new HashMap<>();
-        List<Object[]> groupedCounts = unlockedCourseRepository.countUnlocksGroupedByCourse();
-        if (groupedCounts != null) {
-            for (Object[] row : groupedCounts) {
-                if (row != null && row.length >= 2 && row[0] instanceof Number && row[1] instanceof Number) {
-                    unlockCounts.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
-                }
-            }
-        }
+        List<CourseSearchResponse> snapshot = getBaseCatalogSnapshot();
 
         // Pre-compute user unlocked course IDs (full-course) and gifted faculty IDs per course
         Set<Long> userUnlockedCourseIds = new HashSet<>();
@@ -136,30 +100,118 @@ public class CourseService {
             }
         }
 
+        final String deptFilter = (department != null && !department.trim().isEmpty() && !department.equalsIgnoreCase("ALL"))
+                ? department.trim()
+                : null;
+        final String electiveFilter = (electiveGroup != null && !electiveGroup.trim().isEmpty())
+                ? electiveGroup.trim()
+                : null;
+        final String queryLower = (query != null && !query.trim().isEmpty())
+                ? query.trim().toLowerCase()
+                : null;
         final boolean allUnlockedFinal = isAllUnlocked;
 
-        if (query != null && !query.trim().isEmpty()) {
-            String q = query.trim().toLowerCase();
-            courses = courses.stream().filter(c -> {
-                if (c.getCode().toLowerCase().contains(q) || c.getTitle().toLowerCase().contains(q)) {
-                    return true;
-                }
-                List<TeacherCourse> tcs = teacherCoursesByCourseId.getOrDefault(c.getId(), Collections.emptyList());
-                return tcs.stream().anyMatch(tc ->
-                        (tc.getTeacher() != null && tc.getTeacher().getName() != null && tc.getTeacher().getName().toLowerCase().contains(q)) ||
-                        (tc.getTeacher() != null && tc.getTeacher().getInitial() != null && tc.getTeacher().getInitial().toLowerCase().contains(q))
-                );
-            }).toList();
+        return snapshot.stream()
+                .filter(c -> deptFilter == null || deptFilter.equalsIgnoreCase(c.getDepartment()))
+                .filter(c -> semester == null || c.getSemester() == semester)
+                .filter(c -> electiveFilter == null || electiveFilter.equalsIgnoreCase(c.getElectiveGroup()))
+                .filter(c -> {
+                    if (queryLower == null) return true;
+                    if ((c.getCode() != null && c.getCode().toLowerCase().contains(queryLower))
+                            || (c.getTitle() != null && c.getTitle().toLowerCase().contains(queryLower))) {
+                        return true;
+                    }
+                    if (c.getTeachers() == null) return false;
+                    return c.getTeachers().stream().anyMatch(t ->
+                            (t.getName() != null && t.getName().toLowerCase().contains(queryLower))
+                            || (t.getInitial() != null && t.getInitial().toLowerCase().contains(queryLower))
+                    );
+                })
+                .map(base -> copyCourseSearchResponseWithAccess(
+                        base,
+                        allUnlockedFinal || userUnlockedCourseIds.contains(base.getId()),
+                        userUnlockedTeacherIdsByCourse.getOrDefault(base.getId(), Collections.emptyList())
+                ))
+                .toList();
+    }
+
+    @SuppressWarnings("unchecked")
+    private List<CourseSearchResponse> getBaseCatalogSnapshot() {
+        org.springframework.cache.Cache cache = cacheManager != null ? cacheManager.getCache("courses") : null;
+        if (cache != null) {
+            org.springframework.cache.Cache.ValueWrapper wrapper = cache.get("public_catalog");
+            if (wrapper != null && wrapper.get() instanceof List<?> cachedList && !cachedList.isEmpty()) {
+                return (List<CourseSearchResponse>) cachedList;
+            }
         }
 
-        return courses.stream().map(c -> toSearchResponseOptimized(
-                c,
-                resourcesByCourseId.getOrDefault(c.getId(), Collections.emptyList()),
-                teacherCoursesByCourseId.getOrDefault(c.getId(), Collections.emptyList()),
-                unlockCounts.getOrDefault(c.getId(), 0L),
-                allUnlockedFinal || userUnlockedCourseIds.contains(c.getId()),
-                userUnlockedTeacherIdsByCourse.getOrDefault(c.getId(), Collections.emptyList())
-        )).toList();
+        List<Course> courses = courseRepository.findAll().stream()
+                .sorted((c1, c2) -> compareCoursesNaturally(c1.getCode(), c2.getCode()))
+                .toList();
+
+        List<Resource> allApproved = resourceRepository.findByStatusOrderByCreatedAtDesc(ResourceStatus.APPROVED);
+        Map<Long, List<Resource>> resourcesByCourseId = allApproved.stream()
+                .filter(r -> r.getCourse() != null)
+                .collect(Collectors.groupingBy(r -> r.getCourse().getId()));
+
+        List<TeacherCourse> allTeacherCourses = teacherCourseRepository.findAll();
+        Map<Long, List<TeacherCourse>> teacherCoursesByCourseId = allTeacherCourses.stream()
+                .filter(tc -> tc.getCourse() != null)
+                .collect(Collectors.groupingBy(tc -> tc.getCourse().getId()));
+
+        Map<Long, Long> unlockCounts = new HashMap<>();
+        List<Object[]> groupedCounts = unlockedCourseRepository.countUnlocksGroupedByCourse();
+        if (groupedCounts != null) {
+            for (Object[] row : groupedCounts) {
+                if (row != null && row.length >= 2 && row[0] instanceof Number && row[1] instanceof Number) {
+                    unlockCounts.put(((Number) row[0]).longValue(), ((Number) row[1]).longValue());
+                }
+            }
+        }
+
+        List<CourseSearchResponse> snapshot = courses.stream()
+                .map(c -> toSearchResponseOptimized(
+                        c,
+                        resourcesByCourseId.getOrDefault(c.getId(), Collections.emptyList()),
+                        teacherCoursesByCourseId.getOrDefault(c.getId(), Collections.emptyList()),
+                        unlockCounts.getOrDefault(c.getId(), 0L),
+                        false,
+                        Collections.emptyList()
+                ))
+                .toList();
+
+        if (cache != null && !snapshot.isEmpty()) {
+            cache.put("public_catalog", snapshot);
+        }
+        return snapshot;
+    }
+
+    private CourseSearchResponse copyCourseSearchResponseWithAccess(
+            CourseSearchResponse base,
+            boolean unlocked,
+            List<Long> unlockedTeacherIds
+    ) {
+        CourseSearchResponse copy = new CourseSearchResponse();
+        copy.setId(base.getId());
+        copy.setCode(base.getCode());
+        copy.setTitle(base.getTitle());
+        copy.setCredits(base.getCredits());
+        copy.setSemester(base.getSemester());
+        copy.setLab(base.isLab());
+        copy.setPrerequisite(base.getPrerequisite());
+        copy.setElectiveGroup(base.getElectiveGroup());
+        copy.setDepartment(base.getDepartment());
+        copy.setTeachers(base.getTeachers());
+        copy.setHasNotes(base.isHasNotes());
+        copy.setHasQuestions(base.isHasQuestions());
+        copy.setStatusBadge(base.getStatusBadge());
+        copy.setNotesCount(base.getNotesCount());
+        copy.setQuestionsCount(base.getQuestionsCount());
+        copy.setUnlocked(unlocked);
+        copy.setUnlockedTeacherIds(unlockedTeacherIds != null ? new ArrayList<>(unlockedTeacherIds) : new ArrayList<>());
+        copy.setUnlockCount(base.getUnlockCount());
+        copy.setTrending(base.isTrending());
+        return copy;
     }
 
     @Cacheable(value = "course_details", key = "(#user != null ? #user.id : 0) + '_' + #code.toLowerCase()", unless = "#result == null")
@@ -593,27 +645,49 @@ public class CourseService {
             String title = payload.get("title").toString().trim();
             if (!title.isEmpty()) course.setTitle(title);
         }
-        if (payload.containsKey("credits") && payload.get("credits") != null) {
-            course.setCredits(Double.parseDouble(payload.get("credits").toString()));
+        if (payload.containsKey("credits") && payload.get("credits") != null && !payload.get("credits").toString().isBlank()) {
+            try {
+                double credits = Double.parseDouble(payload.get("credits").toString().trim());
+                if (!Double.isFinite(credits) || credits < 0.0 || credits > 20.0) {
+                    throw new ApiException("Credits must be between 0 and 20.", HttpStatus.BAD_REQUEST);
+                }
+                course.setCredits(credits);
+            } catch (NumberFormatException ex) {
+                throw new ApiException("Invalid number format for credits.", HttpStatus.BAD_REQUEST);
+            }
         }
-        if (payload.containsKey("semester") && payload.get("semester") != null) {
-            course.setSemester(Integer.parseInt(payload.get("semester").toString()));
+        if (payload.containsKey("semester") && payload.get("semester") != null && !payload.get("semester").toString().isBlank()) {
+            try {
+                int semester = Integer.parseInt(payload.get("semester").toString().trim());
+                if (semester < 0 || semester > 20) {
+                    throw new ApiException("Semester must be between 0 and 20.", HttpStatus.BAD_REQUEST);
+                }
+                course.setSemester(semester);
+            } catch (NumberFormatException ex) {
+                throw new ApiException("Invalid integer format for semester.", HttpStatus.BAD_REQUEST);
+            }
         }
         if (payload.containsKey("department") && payload.get("department") != null) {
-            course.setDepartment(payload.get("department").toString());
+            course.setDepartment(payload.get("department").toString().trim().toUpperCase());
         }
         if (payload.containsKey("isLab") && payload.get("isLab") != null) {
             course.setLab(Boolean.parseBoolean(payload.get("isLab").toString()));
         }
         if (payload.containsKey("prerequisite") && payload.get("prerequisite") != null) {
-            course.setPrerequisite(payload.get("prerequisite").toString());
+            course.setPrerequisite(payload.get("prerequisite").toString().trim());
         }
         if (payload.containsKey("description") && payload.get("description") != null) {
-            course.setDescription(payload.get("description").toString());
+            course.setDescription(payload.get("description").toString().trim());
         }
         if (payload.containsKey("videoUrl")) {
             Object vUrl = payload.get("videoUrl");
-            course.setVideoUrl(vUrl != null && !vUrl.toString().trim().isEmpty() ? vUrl.toString().trim() : null);
+            String trimmedUrl = vUrl != null ? vUrl.toString().trim() : "";
+            if (!trimmedUrl.isEmpty()) {
+                UrlSecurityValidator.validatePublicHttpUrl(trimmedUrl);
+                course.setVideoUrl(trimmedUrl);
+            } else {
+                course.setVideoUrl(null);
+            }
         }
         if (payload.containsKey("teacherId") && payload.get("teacherId") != null && !payload.get("teacherId").toString().trim().isEmpty()) {
             try {
@@ -817,31 +891,12 @@ public class CourseService {
     }
 
     private byte[] tryDownloadUrl(String urlStr, int timeoutMs) {
-        if (urlStr == null || !urlStr.startsWith("http")) return null;
-        try {
-            java.net.URI uri = java.net.URI.create(urlStr);
-            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) uri.toURL().openConnection();
-            conn.setRequestProperty("User-Agent", "NoteLagbe-SEU-Offline-Pack/1.0");
-            conn.setConnectTimeout(timeoutMs);
-            conn.setReadTimeout(timeoutMs);
-            conn.setInstanceFollowRedirects(true);
-            if (conn.getResponseCode() == 200) {
-                try (InputStream in = conn.getInputStream();
-                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                    byte[] buffer = new byte[8192];
-                    int n;
-                    int total = 0;
-                    while ((n = in.read(buffer)) != -1) {
-                        out.write(buffer, 0, n);
-                        total += n;
-                        if (total > 15 * 1024 * 1024) break; // 15MB limit per file
-                    }
-                    return out.toByteArray();
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return null;
+        return UrlSecurityValidator.fetchValidatedBytes(
+                urlStr,
+                "NoteLagbe-SEU-Offline-Pack/1.0",
+                Duration.ofMillis(timeoutMs),
+                15 * 1024 * 1024
+        );
     }
 
     private String buildOfflineReadme(Course course, List<Resource> resources) {

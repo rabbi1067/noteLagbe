@@ -1644,6 +1644,35 @@ function sortMaterialsBySemesterDesc(materials: any[]): any[] {
           </div>
         </div>
 
+        {/* Empty Archive CTA Banner (especially helpful for new Batch 72+ OBE courses) */}
+        {!loading && resources.length === 0 && (
+          <div className="p-5 sm:p-6 rounded-2xl bg-gradient-to-br from-emerald-500/10 via-slate-900/80 to-indigo-500/10 border border-emerald-500/25 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
+            <div className="space-y-1.5">
+              <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/15 border border-emerald-500/30 text-[11px] font-bold text-emerald-400">
+                <Sparkles className="w-3.5 h-3.5" />
+                <span>{language === "bn" ? "প্রথম অবদানকারী হন (+২টি ফ্রি কোর্স)" : "First Contributor Bonus (+2 Free Courses)"}</span>
+              </div>
+              <h3 className="text-base font-extrabold text-slate-900 dark:text-white">
+                {language === "bn"
+                  ? `${course?.code || code} কোর্সে এখনো কোনো নোট বা প্রশ্ন আপলোড হয়নি`
+                  : `No lecture notes or past papers archived yet for ${course?.code || code}`}
+              </h3>
+              <p className="text-xs text-slate-600 dark:text-slate-300 max-w-2xl leading-relaxed">
+                {language === "bn"
+                  ? "আপনার কাছে এই কোর্সের হ্যান্ড নোট, স্লাইড, সিটি বা মিডটার্ম/ফাইনাল প্রশ্ন থাকলে শেয়ার করে প্রথম অবদানকারী হন এবং তাৎক্ষণিকভাবে ২টি কোর্স অথবা ওয়ালেট ক্রেডিট জিতে নিন।"
+                  : "Have lecture notes, slides, quizzes, or exam papers for this course? Share the first archive resource and unlock 2 courses (3 months) or wallet credits once verified."}
+              </p>
+            </div>
+            <Link
+              href="/contribute"
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-extrabold shadow-lg shadow-emerald-600/20 transition-all shrink-0 cursor-pointer"
+            >
+              <Upload className="w-4 h-4" />
+              <span>{language === "bn" ? "ম্যাটেরিয়াল আপলোড করুন" : "Be the First to Contribute"}</span>
+            </Link>
+          </div>
+        )}
+
         {/* ========================================================================= */}
         {/* 4. STRUCTURED STACKS: RENDER LAB OR THEORY SECTIONS                       */}
         {/* ========================================================================= */}

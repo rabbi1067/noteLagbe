@@ -131,6 +131,40 @@ public final class UrlSecurityValidator {
     }
 
     /**
+     * Fetches a public URL through {@link #fetchValidatedStream} and reads up to {@code maxBytes},
+     * returning {@code null} on non-200 HTTP responses, validation failures, or oversized payloads.
+     */
+    public static byte[] fetchValidatedBytes(
+            String initialUrl,
+            String userAgent,
+            Duration requestTimeout,
+            int maxBytes
+    ) {
+        if (initialUrl == null || !initialUrl.startsWith("http")) {
+            return null;
+        }
+        try {
+            Map<String, String> headers = userAgent != null && !userAgent.isBlank()
+                    ? Map.of("User-Agent", userAgent)
+                    : Map.of();
+            HttpResponse<InputStream> response = fetchValidatedStream(
+                    initialUrl,
+                    headers,
+                    DEFAULT_MAX_REDIRECTS,
+                    requestTimeout
+            );
+            try (InputStream body = response.body()) {
+                if (response.statusCode() != 200) {
+                    return null;
+                }
+                return readBoundedBytes(body, maxBytes);
+            }
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    /**
      * Performs a lightweight validated HEAD/GET reachability check (with bounded redirects)
      * without downloading arbitrary response bodies into memory.
      */

@@ -23,5 +23,6 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
     List<Subscription> findByUserIdAndActiveTrueAndEndDateAfter(Long userId, LocalDateTime dateTime);
     @Query("SELECT COUNT(DISTINCT s.user.id) FROM Subscription s WHERE s.active = true AND (s.endDate IS NULL OR s.endDate >= :now)")
     long countActiveSubscribers(@Param("now") LocalDateTime now);
+    long countByActiveTrue();
     void deleteByUserId(Long userId);
 }

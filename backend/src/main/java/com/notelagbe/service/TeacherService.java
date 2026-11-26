@@ -17,6 +17,7 @@ import com.notelagbe.repository.TeacherCourseRepository;
 import com.notelagbe.repository.TeacherRepository;
 import com.notelagbe.repository.UnlockedCourseRepository;
 import com.notelagbe.security.FileUploadSecurityValidator;
+import com.notelagbe.security.UrlSecurityValidator;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.annotation.Lazy;
@@ -30,6 +31,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
 import java.util.*;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -175,10 +177,12 @@ public class TeacherService {
         if (payload.containsKey("onLeave")) {
             teacher.setOnLeave(Boolean.parseBoolean(payload.get("onLeave").toString()));
         }
-        if (payload.containsKey("category") && payload.get("category") != null) {
+        if (payload.containsKey("category") && payload.get("category") != null && !payload.get("category").toString().isBlank()) {
             try {
-                teacher.setCategory(FacultyCategory.valueOf(payload.get("category").toString().trim()));
-            } catch (Exception ignored) {}
+                teacher.setCategory(FacultyCategory.valueOf(payload.get("category").toString().trim().toUpperCase()));
+            } catch (IllegalArgumentException ex) {
+                throw new ApiException("Invalid faculty category: " + payload.get("category"));
+            }
         }
 
         Teacher updated = teacherRepository.save(teacher);
@@ -367,31 +371,12 @@ public class TeacherService {
     }
 
     private byte[] tryDownloadUrl(String urlStr, int timeoutMs) {
-        if (urlStr == null || !urlStr.startsWith("http")) return null;
-        try {
-            java.net.URI uri = java.net.URI.create(urlStr);
-            java.net.HttpURLConnection conn = (java.net.HttpURLConnection) uri.toURL().openConnection();
-            conn.setRequestProperty("User-Agent", "NoteLagbe-SEU-Faculty-Pack/1.0");
-            conn.setConnectTimeout(timeoutMs);
-            conn.setReadTimeout(timeoutMs);
-            conn.setInstanceFollowRedirects(true);
-            if (conn.getResponseCode() == 200) {
-                try (InputStream in = conn.getInputStream();
-                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                    byte[] buffer = new byte[8192];
-                    int n;
-                    int total = 0;
-                    while ((n = in.read(buffer)) != -1) {
-                        out.write(buffer, 0, n);
-                        total += n;
-                        if (total > 30 * 1024 * 1024) break; // 30MB limit per file
-                    }
-                    return out.toByteArray();
-                }
-            }
-        } catch (Exception ignored) {
-        }
-        return null;
+        return UrlSecurityValidator.fetchValidatedBytes(
+                urlStr,
+                "NoteLagbe-SEU-Faculty-Pack/1.0",
+                Duration.ofMillis(timeoutMs),
+                30 * 1024 * 1024
+        );
     }
 
     private String buildFacultyReadme(Teacher teacher, List<Resource> resources) {

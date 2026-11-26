@@ -963,7 +963,7 @@
     "isLab": false,
     "prerequisite": "-",
     "electiveGroup": null,
-    "department": "EEE"
+    "department": "CSE"
   },
   {
     "code": "EEE1102",
@@ -973,7 +973,7 @@
     "isLab": true,
     "prerequisite": "-",
     "electiveGroup": null,
-    "department": "EEE"
+    "department": "CSE"
   },
   {
     "code": "MAT2121",
@@ -1023,7 +1023,7 @@
     "isLab": false,
     "prerequisite": "EEE1101",
     "electiveGroup": null,
-    "department": "EEE"
+    "department": "CSE"
   },
   {
     "code": "EEE2306",
@@ -1033,7 +1033,7 @@
     "isLab": true,
     "prerequisite": "EEE1102",
     "electiveGroup": null,
-    "department": "EEE"
+    "department": "CSE"
   },
   {
     "code": "ELL2115",
