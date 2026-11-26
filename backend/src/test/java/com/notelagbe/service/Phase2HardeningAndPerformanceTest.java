@@ -25,6 +25,7 @@ import java.util.*;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
@@ -232,5 +233,52 @@ class Phase2HardeningAndPerformanceTest {
                 "CSE141 must sort before Batch 72+ placeholder CSE4XXX");
         assertTrue(CourseService.compareCoursesNaturally("CSE4499", "CSE4XXX") < 0,
                 "Concrete 4000-level courses must sort before CSE4XXX");
+    }
+
+    @Test
+    void academicCatalogInitializerReconcilesStaleEeeNonMajorCoursesIntoCse() {
+        TeacherCourseRepository teacherCourseRepository = mock(TeacherCourseRepository.class);
+        Course eee1101 = new Course();
+        eee1101.setCode("EEE1101");
+        eee1101.setTitle("Electrical Circuits I");
+        eee1101.setDepartment("EEE");
+
+        Course eee1102 = new Course();
+        eee1102.setCode("EEE1102");
+        eee1102.setTitle("Electrical Circuits I Lab");
+        eee1102.setDepartment("EEE");
+
+        Course eee2305 = new Course();
+        eee2305.setCode("EEE2305");
+        eee2305.setTitle("Electronic Devices and Circuits");
+        eee2305.setDepartment("EEE");
+
+        Course eee2306 = new Course();
+        eee2306.setCode("EEE2306");
+        eee2306.setTitle("Electronic Devices and Circuits Lab");
+        eee2306.setDepartment("EEE");
+
+        when(courseRepository.findAll()).thenReturn(List.of(eee1101, eee1102, eee2305, eee2306));
+        when(courseRepository.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
+
+        AcademicCatalogInitializer initializer = new AcademicCatalogInitializer(
+                courseRepository,
+                teacherRepository,
+                teacherCourseRepository,
+                resourceRepository,
+                seuFacultySyncService,
+                new ObjectMapper(),
+                cacheManager,
+                userRepository,
+                passwordEncoder
+        );
+
+        initializer.syncCoursesToDatabase();
+
+        assertEquals("CSE", eee1101.getDepartment());
+        assertEquals("CSE", eee1102.getDepartment());
+        assertEquals("CSE", eee2305.getDepartment());
+        assertEquals("CSE", eee2306.getDepartment());
+        verify(courseRepository, atLeastOnce()).saveAll(anyList());
     }
 }

@@ -30,6 +30,9 @@ public class CourseController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.notelagbe.service.AcademicCatalogInitializer academicCatalogInitializer;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.notelagbe.service.LiveSyncService liveSyncService;
+
     public CourseController(CourseService courseService, com.notelagbe.service.AiRevisionService aiRevisionService, ActivityLogService activityLogService, HttpServletRequest httpRequest) {
         this.courseService = courseService;
         this.aiRevisionService = aiRevisionService;
@@ -59,6 +62,9 @@ public class CourseController {
         if (academicCatalogInitializer != null) {
             academicCatalogInitializer.syncCoursesToDatabase();
             academicCatalogInitializer.syncTeachersToDatabase();
+        }
+        if (liveSyncService != null) {
+            liveSyncService.broadcast("course", "updated", "ALL");
         }
         return ResponseEntity.ok(Map.of(
                 "success", true,

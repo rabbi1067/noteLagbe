@@ -6513,16 +6513,19 @@ export default function AdminDashboardPage() {
                       toast.loading("Synchronizing Southeast University Academic Catalog (193 Courses)...", { id: "sync-catalog" });
                       try {
                         const token = getToken();
-                        await fetch("/api/courses/sync-catalog", {
+                        const syncRes = await fetch("/api/courses/sync-catalog", {
                           method: "POST",
                           headers: token ? { Authorization: `Bearer ${token}` } : undefined,
                         });
+                        if (!syncRes.ok) {
+                          throw new Error(`Sync failed (${syncRes.status})`);
+                        }
                         const updated = await api.courses.getAll();
                         setCourses(mergeCoursesWithCatalog(updated));
+                        notifyDataChanged("course", "updated", "ALL");
                         toast.success("Successfully synchronized 193 courses & faculty into database!", { id: "sync-catalog" });
                       } catch {
-                        setCourses(mergeCoursesWithCatalog([]));
-                        toast.success("193 official courses active in catalog!", { id: "sync-catalog" });
+                        toast.error("Failed to sync with backend database right now. Please try again shortly.", { id: "sync-catalog" });
                       }
                     }}
                     className="px-3.5 py-2.5 rounded-2xl font-bold text-xs bg-emerald-600 hover:bg-emerald-500 text-white flex items-center gap-1.5 transition-all shadow-md shadow-emerald-600/25 shrink-0 cursor-pointer"

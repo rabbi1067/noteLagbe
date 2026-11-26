@@ -176,45 +176,90 @@ public class AcademicCatalogInitializer implements CommandLineRunner {
     public void syncCoursesToDatabase() {
         try {
             ClassPathResource res = new ClassPathResource("data/courses_curriculum.json");
-            if (res.exists()) {
-                try (InputStream is = res.getInputStream()) {
-                    List<Map<String, Object>> courseList = objectMapper.readValue(is, new TypeReference<>() {});
-                    int newlyAdded = 0;
-                    for (Map<String, Object> cMap : courseList) {
-                        String code = (String) cMap.get("code");
-                        if (code == null || code.trim().isEmpty()) continue;
-                        String cleanCode = code.trim().toUpperCase();
+            if (!res.exists()) {
+                return;
+            }
 
-                        if (courseRepository.findByCodeIgnoreCase(cleanCode).isEmpty()) {
-                            Course c = new Course();
-                            c.setCode(cleanCode);
-                            c.setTitle((String) cMap.get("title"));
-                            c.setCredits(Double.parseDouble(cMap.get("credits").toString()));
-                            c.setSemester(Integer.parseInt(cMap.get("semester").toString()));
-                            c.setLab((Boolean) cMap.getOrDefault("isLab", false));
-                            c.setPrerequisite((String) cMap.getOrDefault("prerequisite", "Nil"));
-                            c.setElectiveGroup((String) cMap.get("electiveGroup"));
-
-                            String dept = (String) cMap.get("department");
-                            if (dept == null || dept.trim().isEmpty()) {
-                                dept = "CSE";
-                            }
-                            c.setDepartment(dept);
-                            courseRepository.save(c);
-                            newlyAdded++;
-                        }
+            try (InputStream is = res.getInputStream()) {
+                List<Map<String, Object>> courseList = objectMapper.readValue(is, new TypeReference<>() {});
+                Map<String, Course> existingByCode = new HashMap<>();
+                for (Course existing : courseRepository.findAll()) {
+                    if (existing.getCode() != null && !existing.getCode().isBlank()) {
+                        existingByCode.putIfAbsent(existing.getCode().trim().toUpperCase(Locale.ROOT), existing);
                     }
-                    if (newlyAdded > 0) {
-                        log.info("Initialized {} new official courses for Southeast University Curriculum (Total in DB: {}).", newlyAdded, courseRepository.count());
+                }
+
+                List<Course> toSave = new ArrayList<>();
+                int newlyAdded = 0;
+                int reconciledCount = 0;
+
+                for (Map<String, Object> cMap : courseList) {
+                    String code = (String) cMap.get("code");
+                    if (code == null || code.trim().isEmpty()) continue;
+                    String cleanCode = code.trim().toUpperCase(Locale.ROOT);
+
+                    String dept = (String) cMap.get("department");
+                    String canonicalDept = (dept == null || dept.trim().isEmpty())
+                            ? "CSE"
+                            : dept.trim().toUpperCase(Locale.ROOT);
+                    String canonicalTitle = (String) cMap.get("title");
+                    String canonicalPrereq = (String) cMap.getOrDefault("prerequisite", "Nil");
+                    String canonicalElectiveGroup = (String) cMap.get("electiveGroup");
+
+                    Course existing = existingByCode.get(cleanCode);
+                    if (existing == null) {
+                        Course c = new Course();
+                        c.setCode(cleanCode);
+                        c.setTitle(canonicalTitle);
+                        c.setCredits(Double.parseDouble(cMap.get("credits").toString()));
+                        c.setSemester(Integer.parseInt(cMap.get("semester").toString()));
+                        c.setLab((Boolean) cMap.getOrDefault("isLab", false));
+                        c.setPrerequisite(canonicalPrereq);
+                        c.setElectiveGroup(canonicalElectiveGroup);
+                        c.setDepartment(canonicalDept);
+                        existingByCode.put(cleanCode, c);
+                        toSave.add(c);
+                        newlyAdded++;
                     } else {
-                        log.info("All {} curriculum courses are up-to-date in database.", courseRepository.count());
-                    }
-
-                    if (cacheManager != null) {
-                        for (String cacheName : cacheManager.getCacheNames()) {
-                            var c = cacheManager.getCache(cacheName);
-                            if (c != null) c.clear();
+                        boolean changed = false;
+                        // Reconcile official curriculum courses (e.g., CSE Batch 72+ non-major EEE1101/EEE1102/EEE2305/EEE2306)
+                        // back to canonical CSE department in-place without losing any academic records or unlocks.
+                        if (existing.getDepartment() == null
+                                || existing.getDepartment().trim().isEmpty()
+                                || !canonicalDept.equalsIgnoreCase(existing.getDepartment().trim())) {
+                            existing.setDepartment(canonicalDept);
+                            changed = true;
                         }
+                        if ((existing.getTitle() == null || existing.getTitle().isBlank()) && canonicalTitle != null) {
+                            existing.setTitle(canonicalTitle);
+                            changed = true;
+                        }
+                        if ((existing.getPrerequisite() == null || existing.getPrerequisite().isBlank()) && canonicalPrereq != null) {
+                            existing.setPrerequisite(canonicalPrereq);
+                            changed = true;
+                        }
+                        if (changed) {
+                            toSave.add(existing);
+                            reconciledCount++;
+                        }
+                    }
+                }
+
+                if (!toSave.isEmpty()) {
+                    courseRepository.saveAll(toSave);
+                }
+
+                if (newlyAdded > 0 || reconciledCount > 0) {
+                    log.info("Synchronized Southeast University Curriculum: {} added, {} reconciled in-place (Total in DB: {}).",
+                            newlyAdded, reconciledCount, existingByCode.size());
+                } else {
+                    log.info("All {} curriculum courses are up-to-date in database.", existingByCode.size());
+                }
+
+                if (cacheManager != null) {
+                    for (String cacheName : cacheManager.getCacheNames()) {
+                        var c = cacheManager.getCache(cacheName);
+                        if (c != null) c.clear();
                     }
                 }
             }
