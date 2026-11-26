@@ -209,23 +209,27 @@ public class SecurityAnomalyDetectionService {
             );
         } catch (Exception ignored) {}
 
-        // 2. Broadcast to live telemetry
-        liveSyncService.broadcast("security_alert", "auth_brute_force", attemptedEmail);
+        // 2. Broadcast anonymized telemetry (never expose target email/IP on public SSE)
+        liveSyncService.broadcast("security_alert", "auth_brute_force", "ACCOUNT_LOCKED");
 
-        // 3. Dispatch Async Security Email to Super Admin
-        emailService.notifySuperAdminSecurityAnomaly(
-                "Auth Brute-Force Lockout (5 Failed Attempts)",
-                studentInfo,
-                clientIp,
-                deviceInfo,
-                "/api/auth/login",
-                5,
-                120,
-                "Account Temporarily Locked for 30 Minutes",
-                description
-        );
-
-        log.warn("[Security Shield] Dispatched Super Admin security alert for brute-force attack on {}", attemptedEmail);
+        long lastGlobal = lastGlobalEmailSentMs.get();
+        boolean allowEmail = (now - lastGlobal) >= GLOBAL_EMAIL_COOLDOWN_MS
+                && lastGlobalEmailSentMs.compareAndSet(lastGlobal, now);
+        if (allowEmail) {
+            // 3. Dispatch Async Security Email to Super Admin
+            emailService.notifySuperAdminSecurityAnomaly(
+                    "Auth Brute-Force Lockout (5 Failed Attempts)",
+                    studentInfo,
+                    clientIp,
+                    deviceInfo,
+                    "/api/auth/login",
+                    5,
+                    120,
+                    "Account Temporarily Locked for 30 Minutes",
+                    description
+            );
+            log.warn("[Security Shield] Dispatched Super Admin security alert for brute-force attack.");
+        }
     }
 
     private void handleAnomalyTrigger(
@@ -245,15 +249,17 @@ public class SecurityAnomalyDetectionService {
             return;
         }
 
-        // Global anti-fatigue cooldown for email delivery (at most 1 email every 15 minutes globally)
+        // Global anti-fatigue cooldown for email delivery (atomic CAS, at most 1 email every 15 minutes)
         long lastGlobal = lastGlobalEmailSentMs.get();
-        boolean allowEmail = (now - lastGlobal) >= GLOBAL_EMAIL_COOLDOWN_MS;
+        boolean allowEmail = (now - lastGlobal) >= GLOBAL_EMAIL_COOLDOWN_MS
+                && lastGlobalEmailSentMs.compareAndSet(lastGlobal, now);
 
-        // Engage cooldowns
-        alertCooldowns.put(window.clientIdentifier, now);
-        if (allowEmail) {
-            lastGlobalEmailSentMs.set(now);
+        // Engage cooldowns (bounded)
+        if (alertCooldowns.size() > 2000) {
+            long expiry = now - COOLDOWN_DURATION_MS;
+            alertCooldowns.entrySet().removeIf(e -> e.getValue() < expiry);
         }
+        alertCooldowns.put(window.clientIdentifier, now);
 
         String actorLabel = resolveActorLabel(window.clientIdentifier);
         String actionTaken = throttled > 0
@@ -282,8 +288,8 @@ public class SecurityAnomalyDetectionService {
             );
         } catch (Exception ignored) {}
 
-        // 2. Real-time LiveSync to Admin Console
-        liveSyncService.broadcast("security_alert", "traffic_spike", window.clientIp);
+        // 2. Real-time anonymized LiveSync to Admin Console (no raw IP on SSE stream)
+        liveSyncService.broadcast("security_alert", "traffic_spike", "TRAFFIC_SPIKE");
 
         // 3. Dispatch Asynchronous Security Email to Super Admins (only if global cooldown allows)
         if (allowEmail) {

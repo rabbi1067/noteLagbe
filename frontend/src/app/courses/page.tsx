@@ -30,10 +30,14 @@ export default function CoursesPage() {
   const [sortBy, setSortBy] = useState<"default" | "popular" | "notes" | "questions">("default");
   const [loading, setLoading] = useState<boolean>(false);
   const [syncTick, setSyncTick] = useState(0);
+  const coursesCountRef = React.useRef(courses.length);
+  useEffect(() => {
+    coursesCountRef.current = courses.length;
+  }, [courses.length]);
 
   // Background silent revalidation: refreshes counts without wiping UI or blocking user
   const fetchCourses = useCallback(async (isSilent = true) => {
-    if (!isSilent && courses.length === 0) setLoading(true);
+    if (!isSilent && coursesCountRef.current === 0) setLoading(true);
     try {
       const data = await api.courses.getAll();
       const validCourses = Array.isArray(data) && data.length > 0 ? data : null;
@@ -50,7 +54,7 @@ export default function CoursesPage() {
     } finally {
       setLoading(false);
     }
-  }, [courses.length]);
+  }, []);
 
   // Load from local storage cache if available and revalidate silently
   useEffect(() => {

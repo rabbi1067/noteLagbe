@@ -62,6 +62,10 @@ public class SecurityConfig {
                     "/error"
                 ).permitAll()
 
+                // Admin & Staff endpoints matched BEFORE wildcard public GET rules
+                .requestMatchers("/api/advising/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN", "MANAGER")
+                .requestMatchers("/api/courses/*/download-zip", "/api/courses/*/super-admin/**").hasRole("SUPER_ADMIN")
+
                 // Public read-only academic catalog, advising schedule, section groups, and community feeds
                 .requestMatchers(HttpMethod.GET,
                     "/api/advising/**",
@@ -78,7 +82,6 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/advising/generate-routine", "/api/advising/upload").permitAll()
                 // Section group click tracking (PATCH edit/retention requires staff role inside SectionGroupController)
                 .requestMatchers(HttpMethod.PATCH, "/api/section-groups").permitAll()
-                .requestMatchers("/api/advising/admin/**").hasAnyRole("ADMIN", "SUPER_ADMIN", "MANAGER")
                 .requestMatchers(HttpMethod.DELETE, "/api/section-groups/**").hasAnyRole("ADMIN", "SUPER_ADMIN", "MANAGER")
 
                 // Activity & Security Audit Logs (Strictly Super Admin Only)

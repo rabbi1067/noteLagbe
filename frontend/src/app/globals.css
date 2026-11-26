@@ -262,3 +262,19 @@
   overflow-y: hidden;
   padding: 0.25rem 0.5rem;
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-continuous-marquee,
+  .animate-float-3d,
+  .animate-orbit-spin,
+  .animate-orbit-spin-reverse,
+  .animate-pulse-glow-3d,
+  .animate-shimmer-sweep,
+  .animate-pulse-halo,
+  .animate-float-slow,
+  .animate-dot-1,
+  .animate-dot-2,
+  .animate-dot-3 {
+    animation: none !important;
+  }
+}

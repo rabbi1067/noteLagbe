@@ -612,9 +612,14 @@ export default function ContributePage() {
     }
   }, [isAuthenticated]);
 
-  // Always start fresh on page reload or route revisit; sweep any legacy draft key
+  // Always start fresh on page reload or route revisit; clear pending verification timers on unmount
   useEffect(() => {
     safeStorageRemove("session", CONTRIBUTE_DRAFT_KEY);
+    return () => {
+      if (verifyTimeoutRef.current) {
+        clearTimeout(verifyTimeoutRef.current);
+      }
+    };
   }, []);
 
   // Universal Live Sync: instantly update student's submission history and unlocked courses

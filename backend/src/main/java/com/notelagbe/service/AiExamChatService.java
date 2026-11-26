@@ -156,10 +156,10 @@ public class AiExamChatService {
         String clientLang = request.getLanguage() != null && !request.getLanguage().isBlank() ? request.getLanguage().trim() : "en";
         String aiResponseText;
 
-        if (request.getAssistantReply() != null && !request.getAssistantReply().isBlank()) {
-            aiResponseText = request.getAssistantReply().trim();
-        } else if (isSecurityViolation(userPrompt)) {
+        if (isSecurityViolation(userPrompt)) {
             aiResponseText = getSecurityRefusalResponse(userPrompt, clientLang);
+        } else if (request.getAssistantReply() != null && !request.getAssistantReply().isBlank()) {
+            aiResponseText = request.getAssistantReply().trim();
         } else {
             aiResponseText = callGeminiOrFallback(userPrompt, academicContext, history, course, teacher, approvedResources, clientLang);
         }
@@ -439,18 +439,18 @@ public class AiExamChatService {
 
         String requestJson = objectMapper.writeValueAsString(requestPayload);
 
-        // Candidate models in priority order: gemini-flash-lite-latest, gemini-flash-latest, gemini-3.8-flash, gemini-2.5-flash
-        String[] candidateModels = {"gemini-flash-lite-latest", "gemini-flash-latest", "gemini-3.8-flash", "gemini-2.5-flash", "gemini-2.0-flash", "gemini-1.5-flash"};
+        // Bounded candidate models (max ~24s worst-case) with API key sent strictly via header (never ?key= query URL)
+        String[] candidateModels = {"gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash"};
         for (String model : candidateModels) {
             try {
                 String cleanKey = apiKey.trim();
-                String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent?key=" + cleanKey;
+                String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
 
                 HttpRequest httpRequest = HttpRequest.newBuilder()
                         .uri(URI.create(endpoint))
                         .header("Content-Type", "application/json")
                         .header("x-goog-api-key", cleanKey)
-                        .timeout(Duration.ofSeconds(12))
+                        .timeout(Duration.ofSeconds(8))
                         .POST(HttpRequest.BodyPublishers.ofString(requestJson))
                         .build();
 
@@ -1475,11 +1475,12 @@ public class AiExamChatService {
                         )
                 );
                 String requestJson = objectMapper.writeValueAsString(reqBody);
-                String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent?key=" + apiKey;
+                String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-lite-latest:generateContent";
 
                 HttpRequest httpRequest = HttpRequest.newBuilder()
                         .uri(URI.create(endpoint))
                         .header("Content-Type", "application/json")
+                        .header("x-goog-api-key", apiKey.trim())
                         .timeout(Duration.ofSeconds(10))
                         .POST(HttpRequest.BodyPublishers.ofString(requestJson))
                         .build();

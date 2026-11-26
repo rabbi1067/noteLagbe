@@ -16,29 +16,37 @@ export interface RateLimitResult {
 }
 
 // In-memory sliding log rate limiter storage
-// Map<key, array of request timestamps in ms>
-const rateLimitStore = new Map<string, number[]>();
+// Track windowMs per entry so cleanupExpired doesn't prune longer-window buckets early
+interface RateLimitEntry {
+  timestamps: number[];
+  windowMs: number;
+}
+const rateLimitStore = new Map<string, RateLimitEntry>();
 const MAX_ENTRIES = 5000;
 
 // Periodic cleanup to avoid memory leaks in serverless runtimes
 let lastCleanup = Date.now();
-function cleanupExpired(windowMs: number) {
+function cleanupExpired() {
   const now = Date.now();
   if (now - lastCleanup < 60_000) return; // Cleanup at most once per minute
   lastCleanup = now;
 
-  for (const [key, timestamps] of rateLimitStore.entries()) {
-    const valid = timestamps.filter((t) => now - t < windowMs);
+  for (const [key, entry] of rateLimitStore.entries()) {
+    const valid = entry.timestamps.filter((t) => now - t < entry.windowMs);
     if (valid.length === 0) {
       rateLimitStore.delete(key);
     } else {
-      rateLimitStore.set(key, valid);
+      entry.timestamps = valid;
     }
   }
 
-  // Hard safety limit to protect process memory
+  // Bounded eviction of oldest keys instead of wiping active limits globally
   if (rateLimitStore.size > MAX_ENTRIES) {
-    rateLimitStore.clear();
+    let toRemove = rateLimitStore.size - Math.floor(MAX_ENTRIES * 0.8);
+    for (const key of rateLimitStore.keys()) {
+      rateLimitStore.delete(key);
+      if (--toRemove <= 0) break;
+    }
   }
 }
 
@@ -77,10 +85,10 @@ export function checkSlidingWindowRateLimit(
   const prefix = options.keyPrefix || "ai-rate-limit";
   const key = `${prefix}:${identifier}`;
 
-  cleanupExpired(windowMs);
+  cleanupExpired();
 
   const now = Date.now();
-  const existing = rateLimitStore.get(key) || [];
+  const existing = rateLimitStore.get(key)?.timestamps || [];
   const validTimestamps = existing.filter((timestamp) => now - timestamp < windowMs);
 
   if (validTimestamps.length >= maxRequests) {
@@ -99,7 +107,7 @@ export function checkSlidingWindowRateLimit(
   }
 
   validTimestamps.push(now);
-  rateLimitStore.set(key, validTimestamps);
+  rateLimitStore.set(key, { timestamps: validTimestamps, windowMs });
 
   const remaining = Math.max(0, maxRequests - validTimestamps.length);
   const resetSeconds = Math.ceil(windowMs / 1000);

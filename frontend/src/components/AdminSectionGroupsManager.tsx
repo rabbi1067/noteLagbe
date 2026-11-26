@@ -101,34 +101,11 @@ export default function AdminSectionGroupsManager({ onCountChange }: AdminSectio
       if (res.ok) {
         const json = await res.json();
         if (json.groups && Array.isArray(json.groups)) {
-          if (json.groups.length > 0) {
-            setGroups(json.groups);
-            onCountChange?.(json.groups.length);
-            try {
-              localStorage.setItem("notelagbe_section_groups_custom", JSON.stringify(json.groups));
-            } catch {}
-          } else {
-            // Check if local cache has items
-            try {
-              const cached = localStorage.getItem("notelagbe_section_groups_custom");
-              if (cached) {
-                const parsed = JSON.parse(cached);
-                if (Array.isArray(parsed) && parsed.length > 0) {
-                  setGroups(parsed);
-                  onCountChange?.(parsed.length);
-                } else {
-                  setGroups([]);
-                  onCountChange?.(0);
-                }
-              } else {
-                setGroups([]);
-                onCountChange?.(0);
-              }
-            } catch {
-              setGroups([]);
-              onCountChange?.(0);
-            }
-          }
+          setGroups(json.groups);
+          onCountChange?.(json.groups.length);
+          try {
+            localStorage.setItem("notelagbe_section_groups_custom", JSON.stringify(json.groups));
+          } catch {}
         }
         if (json.retentionConfig) {
           setRetentionConfig(json.retentionConfig);

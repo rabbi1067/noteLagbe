@@ -28,6 +28,8 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -762,14 +764,7 @@ public class AuthService {
             Files.createDirectories(uploadDir);
         }
 
-        // If user already had a previously uploaded avatar, delete the previous physical file to avoid orphan storage
-        if (u.getAvatarUrl() != null && u.getAvatarUrl().startsWith("/uploads/avatars/")) {
-            try {
-                Path oldFilePath = UrlSecurityValidator.resolveSafeLocalPath(
-                        uploadDir, u.getAvatarUrl(), "/uploads/avatars/");
-                Files.deleteIfExists(oldFilePath);
-            } catch (Exception ignored) {}
-        }
+        String previousAvatarUrl = u.getAvatarUrl();
 
         String fileUrl;
         if (cloudinaryService.isConfigured()) {
@@ -784,6 +779,7 @@ public class AuthService {
         u = userRepository.save(u);
         evictCachedUser(u.getEmail());
 
+        scheduleAvatarCleanupAfterCommit(previousAvatarUrl, uploadDir);
         return getCurrentUserProfile(u);
     }
 
@@ -792,22 +788,40 @@ public class AuthService {
         User u = userRepository.findById(currentUser.getId())
                 .orElseThrow(() -> new ResourceNotFoundException("User not found: " + currentUser.getId()));
 
-        // Delete file from Cloudinary or local disk
-        if (u.getAvatarUrl() != null && u.getAvatarUrl().contains("cloudinary.com")) {
-            cloudinaryService.deleteFileByUrl(u.getAvatarUrl());
-        } else if (u.getAvatarUrl() != null && u.getAvatarUrl().startsWith("/uploads/avatars/")) {
-            try {
-                String oldFileName = u.getAvatarUrl().replace("/uploads/avatars/", "");
-                Path oldFilePath = Paths.get("uploads", "avatars").resolve(oldFileName).toAbsolutePath().normalize();
-                Files.deleteIfExists(oldFilePath);
-            } catch (Exception ignored) {}
-        }
+        String previousAvatarUrl = u.getAvatarUrl();
+        Path uploadDir = Paths.get("uploads", "avatars").toAbsolutePath().normalize();
 
         u.setAvatarUrl(null);
         u = userRepository.save(u);
         evictCachedUser(u.getEmail());
 
+        scheduleAvatarCleanupAfterCommit(previousAvatarUrl, uploadDir);
         return getCurrentUserProfile(u);
+    }
+
+    private void scheduleAvatarCleanupAfterCommit(String oldAvatarUrl, Path uploadDir) {
+        if (oldAvatarUrl == null || oldAvatarUrl.isBlank()) return;
+        Runnable cleanupTask = () -> {
+            try {
+                if (oldAvatarUrl.contains("cloudinary.com")) {
+                    cloudinaryService.deleteFileByUrl(oldAvatarUrl);
+                } else if (oldAvatarUrl.startsWith("/uploads/avatars/")) {
+                    Path oldFilePath = UrlSecurityValidator.resolveSafeLocalPath(
+                            uploadDir, oldAvatarUrl, "/uploads/avatars/");
+                    Files.deleteIfExists(oldFilePath);
+                }
+            } catch (Exception ignored) {}
+        };
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    cleanupTask.run();
+                }
+            });
+        } else {
+            cleanupTask.run();
+        }
     }
 
     @Transactional
@@ -1041,6 +1055,7 @@ public class AuthService {
         User user = userRepository.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found with email: " + email));
         assertUserNotBlocked(user);
+        assertUserNotLocked(user);
 
         String newToken = tokenProvider.generateTokenFromUser(user);
         AuthResponse response = new AuthResponse(

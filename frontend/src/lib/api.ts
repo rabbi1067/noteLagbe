@@ -778,8 +778,8 @@ async function downloadAuthorizedBlob(
   a.download = resolvedName;
   document.body.appendChild(a);
   a.click();
-  window.URL.revokeObjectURL(url);
   document.body.removeChild(a);
+  setTimeout(() => window.URL.revokeObjectURL(url), 10000);
 }
 
 export const api = {
@@ -1414,6 +1414,7 @@ export const api = {
       fileName?: string | null;
     }) => {
       const token = getToken();
+      let shouldFallbackToBackend = false;
       try {
         const res = await fetch("/api/ai/exam-chat/send", {
           method: "POST",
@@ -1426,8 +1427,20 @@ export const api = {
         if (res.ok) {
           return await res.json();
         }
-      } catch (err) {
-        console.warn("[aiExamChat] Next.js route failed, falling back to direct backend:", err);
+        const errPayload = await res.json().catch(() => ({}));
+        if (res.status < 500) {
+          throw new Error(
+            localizeErrorMessage(
+              errPayload.message || errPayload.error || "Unable to complete AI request."
+            )
+          );
+        }
+        shouldFallbackToBackend = true;
+      } catch (err: any) {
+        if (!shouldFallbackToBackend && err instanceof Error && err.message && !/fetch|network|abort/i.test(err.message)) {
+          throw err;
+        }
+        console.warn("[aiExamChat] Next.js route unavailable, falling back to direct backend:", err);
       }
       return request<any>("/ai/exam-chat/send", {
         method: "POST",
@@ -1476,8 +1489,9 @@ export const api = {
       if (semester) formData.append("semester", semester);
       formData.append("replaceExisting", String(replaceExisting));
 
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://notelagbe-backend.onrender.com/api";
-      const res = await fetch(`${API_URL}/advising/admin/upload`, {
+      const directApi = resolveDirectBackendApiUrl();
+      const targetUploadUrl = `${directApi || API_BASE_URL.replace(/\/+$/, "")}/advising/admin/upload`;
+      const res = await fetch(targetUploadUrl, {
         method: "POST",
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
@@ -1520,8 +1534,9 @@ export const api = {
       formData.append("file", fileOrHtml);
       if (semester) formData.append("semester", semester);
 
-      const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://notelagbe-backend.onrender.com/api";
-      const res = await fetch(`${API_URL}/advising/upload`, {
+      const directApi = resolveDirectBackendApiUrl();
+      const targetUploadUrl = `${directApi || API_BASE_URL.replace(/\/+$/, "")}/advising/upload`;
+      const res = await fetch(targetUploadUrl, {
         method: "POST",
         headers: {
           ...(token ? { Authorization: `Bearer ${token}` } : {}),

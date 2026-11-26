@@ -205,8 +205,13 @@ export function subscribeToSync(callback: SyncCallback): () => void {
  * Universal React Hook: Re-runs `onSync` whenever admin updates data in backend or across tabs.
  * Also automatically revalidates when the tab regains focus or visibility.
  */
-export function useDataSync(onSync: (payload?: SyncPayload) => void, filterEntity?: string) {
+export function useDataSync(
+  onSync: (payload?: SyncPayload) => void,
+  filterEntity?: string,
+  options?: { revalidateOnConnect?: boolean }
+) {
   const callbackRef = useRef(onSync);
+  const revalidateOnConnect = options?.revalidateOnConnect ?? false;
 
   useEffect(() => {
     callbackRef.current = onSync;
@@ -214,6 +219,9 @@ export function useDataSync(onSync: (payload?: SyncPayload) => void, filterEntit
 
   useEffect(() => {
     const handleSync = (payload: SyncPayload) => {
+      if (!revalidateOnConnect && payload.action === "connected") {
+        return;
+      }
       if (!filterEntity || filterEntity === "all" || payload.entity === filterEntity || payload.entity === "all") {
         callbackRef.current(payload);
       }

@@ -191,9 +191,14 @@ export default function TeacherDetailPage() {
   // PDF Preview Modal
   const [activeResource, setActiveResource] = useState<any | null>(null);
 
+  const teacherRef = React.useRef<any>(teacher);
+  useEffect(() => {
+    teacherRef.current = teacher;
+  }, [teacher]);
+
   const loadTeacherData = useCallback((isSilent = false) => {
     if (!id) return;
-    if (!isSilent && !teacher) {
+    if (!isSilent && !teacherRef.current) {
       setLoading(true);
     }
     Promise.all([
@@ -223,7 +228,7 @@ export default function TeacherDetailPage() {
             courseMap.set(code, {
               id: `mat-${r.id}`,
               course: r.course,
-              teacher: tData || teacher,
+              teacher: tData || teacherRef.current,
               section: "General",
               scheduleInfo: "Course Material Archive",
               videoUrl: null,
@@ -257,7 +262,7 @@ export default function TeacherDetailPage() {
         }
       })
       .finally(() => setLoading(false));
-  }, [id, teacher]);
+  }, [id]);
 
   useEffect(() => {
     loadTeacherData(true);
@@ -342,14 +347,14 @@ export default function TeacherDetailPage() {
   const dynamicDifficulty = getMode(reviews.map((r) => r.difficulty));
   const dynamicCourse = getMode(reviews.map((r) => r.courseCode || r.course?.code));
 
-  // Date formatting matching M/D/YYYY (e.g. 4/16/2026)
   const formatReviewDate = (dateStr?: string) => {
-    if (!dateStr) return "4/16/2026";
+    if (!dateStr) return language === "bn" ? "সাম্প্রতিক" : "Recent";
     try {
       const d = new Date(dateStr);
+      if (Number.isNaN(d.getTime())) return language === "bn" ? "সাম্প্রতিক" : "Recent";
       return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`;
     } catch {
-      return "4/16/2026";
+      return language === "bn" ? "সাম্প্রতিক" : "Recent";
     }
   };
 

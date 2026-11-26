@@ -414,6 +414,14 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ success: false, error: "Invalid group URL format" }, { status: 400 });
     }
 
+    const cleanAvatarRaw = facultyAvatar ? sanitizeText(facultyAvatar) : undefined;
+    const cleanAvatar =
+      cleanAvatarRaw &&
+      (cleanAvatarRaw.startsWith("/") ||
+        /^https?:\/\//i.test(cleanAvatarRaw))
+        ? cleanAvatarRaw
+        : undefined;
+
     const createdNow = new Date();
     const newGroup: SectionGroupItem = {
       id: `sec-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`,
@@ -426,7 +434,7 @@ export async function POST(request: NextRequest) {
       facultyInitial: sanitizeText(facultyInitial).toUpperCase() || "SEU",
       facultyName: sanitizeText(facultyName) || "Faculty Member",
       facultyEmail: facultyEmail ? sanitizeText(facultyEmail) : undefined,
-      facultyAvatar: facultyAvatar ? sanitizeText(facultyAvatar) : undefined,
+      facultyAvatar: cleanAvatar,
       groupPlatform: detectPlatform(cleanLink),
       groupLink: cleanLink,
       description: description ? sanitizeText(description).slice(0, 180) : undefined,
@@ -588,6 +596,14 @@ export async function PATCH(request: NextRequest) {
     }
 
     const updatedLink = body.groupLink ? sanitizeText(body.groupLink) : current.groupLink;
+    try {
+      const parsedUpdatedUrl = new URL(updatedLink);
+      if (parsedUpdatedUrl.protocol !== "https:" && parsedUpdatedUrl.protocol !== "http:") {
+        return NextResponse.json({ success: false, error: "Invalid group URL scheme" }, { status: 400 });
+      }
+    } catch {
+      return NextResponse.json({ success: false, error: "Invalid group URL format" }, { status: 400 });
+    }
 
     inMemorySectionGroups[idx] = {
       ...current,

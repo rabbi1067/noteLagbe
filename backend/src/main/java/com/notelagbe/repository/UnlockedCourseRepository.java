@@ -2,6 +2,7 @@ package com.notelagbe.repository;
 
 import com.notelagbe.entity.UnlockSource;
 import com.notelagbe.entity.UnlockedCourse;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
@@ -33,6 +34,7 @@ public interface UnlockedCourseRepository extends JpaRepository<UnlockedCourse, 
     boolean existsByUserIdAndCourseIdAndTeacherId(Long userId, Long courseId, Long teacherId);
     Optional<UnlockedCourse> findByUserIdAndCourseIdAndTeacherId(Long userId, Long courseId, Long teacherId);
 
+    @EntityGraph(attributePaths = {"user", "course", "teacher"})
     List<UnlockedCourse> findByExpiresAtNotNullAndExpiresAtBefore(java.time.LocalDateTime dateTime);
 
     @Modifying

@@ -28,8 +28,11 @@ public interface PaymentRequestRepository extends JpaRepository<PaymentRequest, 
 
     @EntityGraph(attributePaths = {"user"})
     List<PaymentRequest> findTop10ByOrderByCreatedAtDesc();
+    @EntityGraph(attributePaths = {"user"})
     List<PaymentRequest> findAllByOrderByCreatedAtDesc();
+    @EntityGraph(attributePaths = {"user"})
     List<PaymentRequest> findByStatusOrderByCreatedAtDesc(PaymentStatus status);
+    @EntityGraph(attributePaths = {"user"})
     List<PaymentRequest> findByUserIdOrderByCreatedAtDesc(Long userId);
     List<PaymentRequest> findByUserIdInAndStatusOrderByCreatedAtDesc(Collection<Long> userIds, PaymentStatus status);
     List<PaymentRequest> findByTransactionIdOrderByCreatedAtDesc(String transactionId);

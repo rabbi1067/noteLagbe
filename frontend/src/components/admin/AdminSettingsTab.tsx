@@ -784,7 +784,13 @@ export default function AdminSettingsTab({
               </div>
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between">
                 <span className="text-slate-600 dark:text-slate-400 font-medium">Administrative Clearance Level</span>
-                <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-purple-500/10 text-purple-600 dark:text-purple-300 border border-purple-500/20">ROOT SUPER_ADMIN</span>
+                <span className="px-2 py-0.5 rounded-md text-[10px] font-black bg-purple-500/10 text-purple-600 dark:text-purple-300 border border-purple-500/20">
+                  {(adminProfile?.role || user?.role) === "ROLE_SUPER_ADMIN"
+                    ? "ROOT SUPER_ADMIN"
+                    : (adminProfile?.role || user?.role) === "ROLE_MANAGER"
+                    ? "OPERATIONS MANAGER"
+                    : "PLATFORM ADMIN"}
+                </span>
               </div>
               <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800/80 flex items-center justify-between">
                 <span className="text-slate-600 dark:text-slate-400 font-medium">Domain Email Enforcement</span>

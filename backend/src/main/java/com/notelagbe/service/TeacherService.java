@@ -114,7 +114,7 @@ public class TeacherService {
         return teacherRepository.findByNameContainingIgnoreCaseOrInitialContainingIgnoreCase(query.trim(), query.trim());
     }
 
-    @CacheEvict(value = {"teachers", "teacher_details", "courses", "course_details"}, allEntries = true)
+    @CacheEvict(value = {"teachers", "teacher_details", "teacher_courses", "courses", "course_details", "admin_analytics", "admin_stats"}, allEntries = true)
     @Transactional
     public Teacher createTeacher(Teacher teacher) {
         if (teacher.getName() == null || teacher.getName().trim().isEmpty()) {
@@ -134,7 +134,7 @@ public class TeacherService {
         return saved;
     }
 
-    @CacheEvict(value = {"teachers", "teacher_details", "courses", "course_details"}, allEntries = true)
+    @CacheEvict(value = {"teachers", "teacher_details", "teacher_courses", "courses", "course_details", "course_resources", "teacher_resources", "admin_analytics", "admin_stats"}, allEntries = true)
     @Transactional
     public Teacher updateTeacher(Long id, Map<String, Object> payload) {
         Teacher teacher = teacherRepository.findById(id)
@@ -190,7 +190,7 @@ public class TeacherService {
         return updated;
     }
 
-    @CacheEvict(value = {"teachers", "teacher_details", "courses", "course_details"}, allEntries = true)
+    @CacheEvict(value = {"teachers", "teacher_details", "teacher_courses", "courses", "course_details", "course_resources", "teacher_resources", "admin_analytics", "admin_stats"}, allEntries = true)
     @Transactional
     public void deleteTeacher(Long id) {
         Teacher teacher = teacherRepository.findById(id)
@@ -495,8 +495,8 @@ HOW TO USE THIS ARCHIVE:
                     escapeHtml(r.getSemesterName() != null ? r.getSemesterName() : "Academic"),
                     escapeHtml(r.getTitle()),
                     r.getCourse() != null ? escapeHtml(r.getCourse().getTitle()) : "Course Archive",
-                    relativePdfPath,
-                    relativeHtmlPath
+                    escapeHtml(relativePdfPath),
+                    escapeHtml(relativeHtmlPath)
             ));
         }
 

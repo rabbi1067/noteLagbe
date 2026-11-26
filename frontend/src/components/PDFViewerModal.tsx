@@ -57,10 +57,21 @@ interface CachedDocEntry {
   kind: ViewerDocKind;
   blob: Blob;
   rawBytes: Uint8Array | null;
-  displayUrl: string;
   timestamp: number;
 }
 const documentSessionCache = new Map<string, CachedDocEntry>();
+
+function storeCachedDoc(key: string, entry: CachedDocEntry) {
+  if (documentSessionCache.has(key)) {
+    documentSessionCache.delete(key);
+  }
+  documentSessionCache.set(key, entry);
+  // Bounded FIFO eviction (max 8 entries) to protect browser heap memory
+  if (documentSessionCache.size > 8) {
+    const oldestKey = documentSessionCache.keys().next().value;
+    if (oldestKey) documentSessionCache.delete(oldestKey);
+  }
+}
 
 function getGoogleDrivePreviewUrl(rawUrl?: string | null): string | null {
   if (!rawUrl) return null;
@@ -192,12 +203,12 @@ function PageThumbnail({
           blobUrl
             ? {
                 url: blobUrl,
-                cMapUrl: "https://unpkg.com/pdfjs-dist@4.10.38/cmaps/",
+                cMapUrl: "/cmaps/",
                 cMapPacked: true,
               }
             : {
                 data: pdfBytes as Uint8Array,
-                cMapUrl: "https://unpkg.com/pdfjs-dist@4.10.38/cmaps/",
+                cMapUrl: "/cmaps/",
                 cMapPacked: true,
               }
         );
@@ -429,23 +440,25 @@ export default function PDFViewerModal({
       justSavedUrlRef.current = null;
       justSavedResourceIdRef.current = null;
 
-      // In-Memory Document Cache: sub-second instant reopen for viewed materials
+      // In-Memory Document Cache: sub-second instant reopen for viewed materials (always mint fresh blob URL)
       const docCacheKey = `${resource.id || ""}_${resource.fileUrl || ""}`;
       const cachedDoc = documentSessionCache.get(docCacheKey);
       if (cachedDoc && Date.now() - cachedDoc.timestamp < 1000 * 60 * 30) {
         setDetectedKind(cachedDoc.kind);
+        const freshDisplayUrl = URL.createObjectURL(cachedDoc.blob);
         if (cachedDoc.kind === "pdf") {
           setRawPdfBytes(cachedDoc.rawBytes);
           setActivePdfBytes(cachedDoc.rawBytes);
-          replaceBlobUrl(cachedDoc.displayUrl);
+          replaceBlobUrl(freshDisplayUrl);
           setDocLoading(false);
           return;
         } else if (cachedDoc.kind === "image") {
           setRawImageBlob(cachedDoc.blob);
-          replaceBlobUrl(cachedDoc.displayUrl);
+          replaceBlobUrl(freshDisplayUrl);
           setDocLoading(false);
           return;
         }
+        URL.revokeObjectURL(freshDisplayUrl);
       }
 
       setDocLoading(true);
@@ -680,11 +693,10 @@ export default function PDFViewerModal({
           setActivePdfBytes(rawBytes);
           replaceBlobUrl(displayUrl);
 
-          documentSessionCache.set(docCacheKey, {
+          storeCachedDoc(docCacheKey, {
             kind: "pdf",
             blob: normalizedBlob,
             rawBytes,
-            displayUrl,
             timestamp: Date.now(),
           });
 
@@ -708,11 +720,10 @@ export default function PDFViewerModal({
             replaceBlobUrl(displayUrl);
             setDocLoading(false);
 
-            documentSessionCache.set(docCacheKey, {
+            storeCachedDoc(docCacheKey, {
               kind: "image",
               blob: normalizedBlob,
               rawBytes: null,
-              displayUrl,
               timestamp: Date.now(),
             });
 
@@ -925,10 +936,6 @@ export default function PDFViewerModal({
         justSavedTimeRef.current = Date.now();
 
         await api.admin.updateResourceFile(resource.id, uploadRes.url);
-        if (resource) {
-          (resource as any).fileUrl = uploadRes.url;
-          (resource as any).previewUrl = uploadRes.url;
-        }
         toast.success(successMessage);
         if (onFileUpdated) {
           onFileUpdated(uploadRes.url);
@@ -1261,7 +1268,12 @@ export default function PDFViewerModal({
   const isRotated = applyCssTransformRotation && rotation % 180 !== 0;
 
   return (
-    <div className="fixed inset-0 z-[60] flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150">
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-label={displayTitle}
+      className="fixed inset-0 z-[60] flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150"
+    >
       <div
         className={`w-full transition-all duration-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden relative ${
           isFullscreen

@@ -18,6 +18,8 @@ public class LiveSyncService {
 
     private static final Logger log = LoggerFactory.getLogger(LiveSyncService.class);
 
+    private static final int MAX_ACTIVE_EMITTERS = 250;
+
     // Thread-safe collection of active SSE client subscriptions
     private final CopyOnWriteArrayList<SseEmitter> emitters = new CopyOnWriteArrayList<>();
 
@@ -50,12 +52,25 @@ public class LiveSyncService {
      * Sets a 10-minute timeout; browser EventSource automatically reconnects on timeout or close.
      */
     public SseEmitter subscribe() {
+        while (emitters.size() >= MAX_ACTIVE_EMITTERS) {
+            SseEmitter oldest = emitters.isEmpty() ? null : emitters.get(0);
+            if (oldest == null) {
+                break;
+            }
+            emitters.remove(oldest);
+            try {
+                oldest.complete();
+            } catch (Exception ignored) {}
+        }
+
         SseEmitter emitter = createEmitter();
 
         emitter.onCompletion(() -> emitters.remove(emitter));
         emitter.onTimeout(() -> {
-            emitter.complete();
             emitters.remove(emitter);
+            try {
+                emitter.complete();
+            } catch (Exception ignored) {}
         });
         emitter.onError((e) -> emitters.remove(emitter));
 
@@ -72,6 +87,9 @@ public class LiveSyncService {
                     )));
         } catch (IOException e) {
             emitters.remove(emitter);
+            try {
+                emitter.completeWithError(e);
+            } catch (Exception ignored) {}
         }
 
         return emitter;
@@ -131,21 +149,26 @@ public class LiveSyncService {
      */
     @Scheduled(fixedRate = 25_000)
     public void sendHeartbeat() {
-        if (emitters.isEmpty()) return;
+        if (emitters.isEmpty() || broadcastExecutor.isShutdown()) return;
 
-        List<SseEmitter> deadEmitters = new ArrayList<>();
-        for (SseEmitter emitter : emitters) {
-            try {
-                emitter.send(SseEmitter.event()
-                        .name("ping")
-                        .data(System.currentTimeMillis()));
-            } catch (Exception e) {
-                deadEmitters.add(emitter);
-                try { emitter.complete(); } catch (Exception ignored) {}
+        // Dispatch pings on the bounded broadcaster pool so slow sockets never block the @Scheduled thread
+        broadcastExecutor.execute(() -> {
+            if (emitters.isEmpty()) return;
+            List<SseEmitter> deadEmitters = new ArrayList<>();
+            long now = System.currentTimeMillis();
+            for (SseEmitter emitter : emitters) {
+                try {
+                    emitter.send(SseEmitter.event()
+                            .name("ping")
+                            .data(now));
+                } catch (Exception e) {
+                    deadEmitters.add(emitter);
+                    try { emitter.complete(); } catch (Exception ignored) {}
+                }
             }
-        }
-        if (!deadEmitters.isEmpty()) {
-            emitters.removeAll(deadEmitters);
-        }
+            if (!deadEmitters.isEmpty()) {
+                emitters.removeAll(deadEmitters);
+            }
+        });
     }
 }

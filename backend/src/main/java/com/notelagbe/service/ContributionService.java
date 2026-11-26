@@ -13,6 +13,8 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.io.InputStream;
 import java.net.URI;
@@ -153,9 +155,10 @@ public class ContributionService {
             cleanSemester = canonicalSemester;
         }
 
-        // Sanitize and validate file URL
+        // Sanitize and validate file URL (allow public http(s) URLs or server-issued local material paths)
         String cleanUrl = request.getFileUrl() != null ? request.getFileUrl().trim() : "";
-        if (!cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
+        boolean isSafeLocalMaterial = cleanUrl.startsWith("/uploads/materials/") && !cleanUrl.contains("..") && !cleanUrl.contains("\\");
+        if (!isSafeLocalMaterial && !cleanUrl.startsWith("http://") && !cleanUrl.startsWith("https://")) {
             throw new ApiException("File URL must start with http:// or https://");
         }
         if (cleanUrl.length() > 1000) {
@@ -544,15 +547,15 @@ public class ContributionService {
         String courseCode = (res != null && res.getCourse() != null) ? res.getCourse().getCode() : "SEU";
         String resourceTitle = res != null ? res.getTitle() : "Study Material";
 
-        // 1. Permanently delete physical file from Cloud Storage asynchronously (never blocks DB transaction)
+        // 1. Permanently delete physical file from Cloud Storage asynchronously after DB commit
         if (fileUrl != null && !fileUrl.trim().isEmpty()) {
-            CompletableFuture.runAsync(() -> deletePhysicalFile(fileUrl));
+            schedulePhysicalFileDeletionAfterCommit(fileUrl);
         }
 
-        // 2. Safely update status and wipe preview URL (keep placeholder so non-null DB constraint never fails)
+        // 2. Safely clear fileUrl/previewUrl and mark resource REJECTED
         if (res != null) {
             res.setStatus(ResourceStatus.REJECTED);
-            res.setFileUrl("[REJECTED]");
+            res.setFileUrl(null);
             res.setPreviewUrl(null);
             resourceRepository.save(res);
         }
@@ -592,6 +595,21 @@ public class ContributionService {
             liveSyncService.broadcast("resource", "deleted", res.getId());
         }
         return saved;
+    }
+
+    private void schedulePhysicalFileDeletionAfterCommit(String fileUrl) {
+        if (fileUrl == null || fileUrl.trim().isEmpty()) return;
+        String target = fileUrl.trim();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    CompletableFuture.runAsync(() -> deletePhysicalFile(target));
+                }
+            });
+        } else {
+            CompletableFuture.runAsync(() -> deletePhysicalFile(target));
+        }
     }
 
     private void deletePhysicalFile(String fileUrl) {
@@ -634,8 +652,7 @@ public class ContributionService {
 
         boolean shouldDeleteResource = res != null && res.getStatus() != ResourceStatus.APPROVED;
         if (shouldDeleteResource && res.getFileUrl() != null && !res.getFileUrl().trim().isEmpty()) {
-            String urlToDelete = res.getFileUrl();
-            CompletableFuture.runAsync(() -> deletePhysicalFile(urlToDelete));
+            schedulePhysicalFileDeletionAfterCommit(res.getFileUrl());
         }
 
         contributionRequestRepository.delete(cr);

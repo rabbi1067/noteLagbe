@@ -33,7 +33,7 @@ public class SeuFacultySyncService {
         this.objectMapper = objectMapper;
     }
 
-    @CacheEvict(value = {"teachers", "teacher_details", "courses", "course_details"}, allEntries = true)
+    @CacheEvict(value = {"teachers", "teacher_details", "teacher_courses", "courses", "course_details", "admin_analytics", "admin_stats"}, allEntries = true)
     @Transactional
     public Map<String, Object> syncCseFaculties() {
         log.info("Starting SEU CSE Faculty Sync from official records (https://cse.seu.edu.bd/cse-faculties-staff)...");

@@ -1,16 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
+import dns from "node:dns/promises";
+import net from "node:net";
 import { resolveBackendBaseUrl } from "@/lib/backendUrl";
+import { checkSlidingWindowRateLimit, getClientIdentifier } from "@/lib/rateLimit";
 
 export const dynamic = "force-dynamic";
 
 const MAX_PROXY_BYTES = 60 * 1024 * 1024; // 60 MB ceiling
 
-function isPrivateOrLoopbackHost(hostname: string): boolean {
-  const h = hostname.toLowerCase().trim();
-  if (!h || h === "localhost" || h === "0.0.0.0" || h === "::1" || h === "[::1]") return true;
-  if (h.endsWith(".local") || h.endsWith(".internal")) return true;
-  // IPv4 private / loopback / link-local / CGNAT
-  const ipv4 = h.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+function isPrivateOrReservedIp(rawIp: string): boolean {
+  const ip = rawIp.trim().toLowerCase();
+  if (!ip) return true;
+  if (ip === "::1" || ip === "::" || ip.startsWith("fe80:") || ip.startsWith("fc") || ip.startsWith("fd") || ip.startsWith("64:ff9b:") || ip.startsWith("2001:db8:")) {
+    return true;
+  }
+  const v4 = ip.startsWith("::ffff:") ? ip.slice(7) : ip;
+  const ipv4 = v4.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
   if (ipv4) {
     const [a, b] = [Number(ipv4[1]), Number(ipv4[2])];
     if (a === 10 || a === 127 || a === 0) return true;
@@ -18,8 +23,33 @@ function isPrivateOrLoopbackHost(hostname: string): boolean {
     if (a === 172 && b >= 16 && b <= 31) return true;
     if (a === 192 && b === 168) return true;
     if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
   }
   return false;
+}
+
+function isPrivateOrLoopbackHost(hostname: string): boolean {
+  const h = hostname.toLowerCase().trim().replace(/^\[|\]$/g, "");
+  if (!h || h === "localhost" || h === "0.0.0.0" || h === "::1") return true;
+  if (h.endsWith(".local") || h.endsWith(".internal") || h.endsWith(".localhost")) return true;
+  if (net.isIP(h)) {
+    return isPrivateOrReservedIp(h);
+  }
+  return false;
+}
+
+async function verifyDnsPublicHost(hostname: string): Promise<boolean> {
+  const cleanHost = hostname.trim().replace(/^\[|\]$/g, "");
+  if (net.isIP(cleanHost)) {
+    return !isPrivateOrReservedIp(cleanHost);
+  }
+  try {
+    const addrs = await dns.lookup(cleanHost, { all: true });
+    if (!addrs || addrs.length === 0) return false;
+    return addrs.every((entry) => !isPrivateOrReservedIp(entry.address));
+  } catch {
+    return false;
+  }
 }
 
 function isAllowedDocumentHost(rawUrl: string): URL | null {
@@ -65,6 +95,19 @@ function isAllowedDocumentHost(rawUrl: string): URL | null {
  * to bypass storage CORS blocks without exposing open SSRF.
  */
 export async function GET(req: NextRequest) {
+  const clientKey = getClientIdentifier(req);
+  const rateCheck = checkSlidingWindowRateLimit(clientKey, {
+    windowMs: 60_000,
+    maxRequests: 60,
+    keyPrefix: "pdf-proxy",
+  });
+  if (!rateCheck.success) {
+    return NextResponse.json(
+      { error: rateCheck.message || "Too many proxy requests." },
+      { status: 429, headers: { "Retry-After": String(rateCheck.retryAfterSeconds) } }
+    );
+  }
+
   const searchParams = req.nextUrl.searchParams;
   const targetUrl = searchParams.get("url");
 
@@ -73,7 +116,7 @@ export async function GET(req: NextRequest) {
   }
 
   let currentUrl = isAllowedDocumentHost(targetUrl);
-  if (!currentUrl) {
+  if (!currentUrl || !(await verifyDnsPublicHost(currentUrl.hostname))) {
     return NextResponse.json(
       { error: "URL host or protocol is not permitted by document proxy policy." },
       { status: 403 }
@@ -98,7 +141,7 @@ export async function GET(req: NextRequest) {
         if (!location) break;
         const resolvedRedirect = new URL(location, currentUrl).toString();
         const safeNext = isAllowedDocumentHost(resolvedRedirect);
-        if (!safeNext) {
+        if (!safeNext || !(await verifyDnsPublicHost(safeNext.hostname))) {
           return NextResponse.json(
             { error: "Redirect destination is not permitted by document proxy policy." },
             { status: 403 }

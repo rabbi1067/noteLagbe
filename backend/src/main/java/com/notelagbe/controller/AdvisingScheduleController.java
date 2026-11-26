@@ -153,6 +153,9 @@ public class AdvisingScheduleController {
         String targetSemester = semester;
 
         if (file != null && !file.isEmpty()) {
+            if (file.getSize() > MAX_HTML_PAYLOAD_BYTES) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Uploaded advising HTML exceeds the 2MB limit."));
+            }
             try {
                 htmlContent = new String(file.getBytes(), StandardCharsets.UTF_8);
             } catch (Exception e) {
@@ -167,6 +170,9 @@ public class AdvisingScheduleController {
 
         if (htmlContent == null || htmlContent.trim().isEmpty()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "error", "No HTML content provided. Please upload an official UMS HTML file."));
+        }
+        if (htmlContent.getBytes(StandardCharsets.UTF_8).length > MAX_HTML_PAYLOAD_BYTES) {
+            return ResponseEntity.badRequest().body(Map.of("success", false, "error", "Uploaded advising HTML payload exceeds the 2MB limit."));
         }
 
         try {
@@ -209,6 +215,8 @@ public class AdvisingScheduleController {
             return ResponseEntity.internalServerError().body(Map.of("success", false, "error", "Failed to compute optimal routines: " + e.getMessage()));
         }
     }
+
+        private static final long MAX_HTML_PAYLOAD_BYTES = 2L * 1024 * 1024;
 
     private User resolveUser(CustomUserDetails userDetails) {
         if (userDetails == null || userDetails.getUsername() == null) return null;

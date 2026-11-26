@@ -33,6 +33,9 @@ public class WaiverService {
     private final LiveSyncService liveSyncService;
     private final InputSanitizationService inputSanitizationService;
 
+    @Autowired(required = false)
+    private com.notelagbe.repository.UserRepository userRepository;
+
     public WaiverService(WaiverRequestRepository waiverRequestRepository,
                          SubscriptionRepository subscriptionRepository,
                          NotificationService notificationService,
@@ -48,7 +51,13 @@ public class WaiverService {
     }
 
     @Transactional
-    public synchronized WaiverRequest submitWaiver(WaiverSubmitRequest request, User user) {
+    public WaiverRequest submitWaiver(WaiverSubmitRequest request, User user) {
+        if (user == null) {
+            throw new ApiException("Authentication required to submit a waiver request.", org.springframework.http.HttpStatus.UNAUTHORIZED);
+        }
+        if (userRepository != null && user.getId() != null) {
+            userRepository.findByIdForUpdate(user.getId());
+        }
         if (waiverRequestRepository.existsByUserIdAndStatus(user.getId(), PaymentStatus.PENDING)) {
             throw new ApiException("You already have an active waiver request currently pending review. Please wait for administrator verification.", org.springframework.http.HttpStatus.CONFLICT);
         }
@@ -102,6 +111,12 @@ public class WaiverService {
 
         if (wr.getStatus() == PaymentStatus.APPROVED) {
             throw new ApiException("Waiver request is already approved!");
+        }
+        if (wr.getStatus() == PaymentStatus.REJECTED) {
+            throw new ApiException("A rejected waiver request cannot be approved. Student must submit a new application.");
+        }
+        if (grantedCoursesCount < 0 || grantedCoursesCount > 200) {
+            throw new ApiException("Granted courses quota must be between 1 and 200.");
         }
 
         int quota = grantedCoursesCount > 0 ? grantedCoursesCount : 6;
@@ -161,11 +176,15 @@ public class WaiverService {
     @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "admin_analytics", "admin_stats"}, allEntries = true)
     @Transactional
     public WaiverRequest rejectWaiver(Long waiverId, String notes) {
-        WaiverRequest wr = waiverRequestRepository.findById(waiverId)
+        WaiverRequest wr = waiverRequestRepository.findByIdForUpdate(waiverId)
+                .or(() -> waiverRequestRepository.findById(waiverId))
                 .orElseThrow(() -> new ResourceNotFoundException("Waiver request not found: " + waiverId));
 
         if (wr.getStatus() == PaymentStatus.APPROVED) {
             throw new ApiException("An already approved waiver cannot be rejected directly.");
+        }
+        if (wr.getStatus() == PaymentStatus.REJECTED) {
+            throw new ApiException("Waiver request is already rejected.");
         }
 
         wr.setStatus(PaymentStatus.REJECTED);

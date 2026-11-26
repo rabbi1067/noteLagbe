@@ -119,7 +119,11 @@ function isSafeInspectionHost(urlStr: string): boolean {
     }
     const isCloudinary = host === "res.cloudinary.com" || host.endsWith(".cloudinary.com");
     const isCloudflareR2 = host.endsWith(".r2.cloudflarestorage.com") || host.endsWith(".r2.dev");
-    const isNoteLagbe = host.endsWith("notelagbe.com") || host.includes("vercel.app") || host.includes("onrender.com");
+    const isNoteLagbe =
+      host === "notelagbe.com" ||
+      host.endsWith(".notelagbe.com") ||
+      host.endsWith(".vercel.app") ||
+      host.endsWith(".onrender.com");
     return isCloudinary || isCloudflareR2 || isNoteLagbe;
   } catch {
     return false;
@@ -1784,6 +1788,47 @@ export async function POST(req: NextRequest) {
       "https://notelagbe-backend.onrender.com"
     ).replace(/\/+$/, "");
 
+    // Enforce course entitlement/unlock BEFORE consuming Gemini/Groq quotas for students
+    if (!isStaff) {
+      if (!authHeader) {
+        return NextResponse.json(
+          { success: false, message: "Authentication token required to verify course access." },
+          { status: 401 }
+        );
+      }
+      try {
+        const accessRes = await fetch(`${backendBase}/api/courses/${encodeURIComponent(cleanCourse)}`, {
+          headers: { Authorization: authHeader },
+          signal: AbortSignal.timeout(6000),
+        });
+        if (!accessRes.ok) {
+          return NextResponse.json(
+            { success: false, message: "Unable to verify course access entitlement. Please try again." },
+            { status: accessRes.status === 401 || accessRes.status === 403 ? accessRes.status : 403 }
+          );
+        }
+        const courseAccessData = await accessRes.json();
+        const isCourseUnlocked = Boolean(
+          courseAccessData?.unlocked ||
+            (Array.isArray(courseAccessData?.unlockedTeacherIds) && courseAccessData.unlockedTeacherIds.length > 0)
+        );
+        if (!isCourseUnlocked) {
+          return NextResponse.json(
+            {
+              success: false,
+              message: `Please unlock ${cleanCourse} first to use the AI Exam Revision Assistant.`,
+            },
+            { status: 403 }
+          );
+        }
+      } catch {
+        return NextResponse.json(
+          { success: false, message: "Course entitlement service is currently unavailable. Please retry in a moment." },
+          { status: 503 }
+        );
+      }
+    }
+
     // Fetch multimodal attachment (PDF or image) and extract authentic text
     let fileAttachment: { mimeType: string; base64: string } | null = null;
     let extractedPdfText = "";
@@ -1826,7 +1871,19 @@ export async function POST(req: NextRequest) {
             targetUrl = `${backendBase}${targetUrl}`;
           }
           if ((targetUrl.startsWith("http://") || targetUrl.startsWith("https://")) && isSafeInspectionHost(targetUrl)) {
-            const fileRes = await fetch(targetUrl, { signal: AbortSignal.timeout(15000) });
+            let fileRes = await fetch(targetUrl, {
+              redirect: "manual",
+              signal: AbortSignal.timeout(15000),
+            });
+            if (fileRes.status >= 300 && fileRes.status < 400) {
+              const redirectLocation = fileRes.headers.get("location");
+              if (redirectLocation && isSafeInspectionHost(redirectLocation)) {
+                fileRes = await fetch(redirectLocation, {
+                  redirect: "manual",
+                  signal: AbortSignal.timeout(15000),
+                });
+              }
+            }
             if (fileRes.ok) {
               const ct = fileRes.headers.get("content-type") || "";
               arrayBuf = await fileRes.arrayBuffer();
@@ -1836,11 +1893,9 @@ export async function POST(req: NextRequest) {
           }
         }
 
-        // Try 2: If fileUrl was masked or failed, fetch binary stream from backend using resourceId & authHeader
+        // Try 2: If fileUrl was masked or failed, fetch binary stream from backend using Authorization header (never JWT in query URL)
         if ((!arrayBuf || arrayBuf.byteLength === 0) && resourceId && backendBase) {
-          const cleanToken = authHeader.replace(/^Bearer\s+/i, "").trim();
-          const tokenParam = cleanToken ? `?preview=true&token=${encodeURIComponent(cleanToken)}` : "?preview=true";
-          const streamUrl = `${backendBase}/api/resources/${resourceId}/file${tokenParam}`;
+          const streamUrl = `${backendBase}/api/resources/${resourceId}/file?preview=true`;
           try {
             let fileRes = await fetch(streamUrl, {
               headers: authHeader ? { Authorization: authHeader } : {},
@@ -1853,6 +1908,7 @@ export async function POST(req: NextRequest) {
               const redirectLocation = fileRes.headers.get("location");
               if (redirectLocation && isSafeInspectionHost(redirectLocation)) {
                 fileRes = await fetch(redirectLocation, {
+                  redirect: "manual",
                   signal: AbortSignal.timeout(15000),
                 });
               }
@@ -1996,11 +2052,8 @@ CRITICAL ACADEMIC EXAM COACHING RULES:
         `3. If the paper has Question 1 with parts A, B, C: solve A, B, C with the exact numbers printed in the document.`;
     }
 
-    // 4. Query Gemini API directly if key is configured
-    const apiKey =
-      process.env.GEMINI_API_KEY ||
-      process.env.GOOGLE_API_KEY ||
-      process.env.NEXT_PUBLIC_GEMINI_API_KEY;
+    // 4. Query Gemini API using server-only environment variables
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
 
     let aiResponseText: string | null = null;
     let geminiDiag: GeminiCallResult | null = null;

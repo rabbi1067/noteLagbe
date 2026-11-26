@@ -665,6 +665,11 @@ export default function CheatSheetModal({
         setMessages(fresh || []);
       }
     } catch (err: any) {
+      // Roll back unpersisted optimistic message and restore prompt so user can retry immediately
+      setMessages((prev) => prev.filter((m) => m.id !== optimisticUserMsg.id));
+      setInputMessage(finalPrompt);
+      if (activeAttachment) setPendingAttachment(activeAttachment);
+      if (activeFile) setUploadedFile(activeFile);
       toast.error(err.message || "Failed to get AI response. Please try again.");
     } finally {
       setSending(false);

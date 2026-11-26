@@ -1,0 +1,313 @@
+package com.notelagbe.service;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.notelagbe.dto.CourseSearchResponse;
+import com.notelagbe.entity.*;
+import com.notelagbe.exception.ApiException;
+import com.notelagbe.repository.*;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.mockito.junit.jupiter.MockitoSettings;
+import org.mockito.quality.Strictness;
+import org.springframework.cache.CacheManager;
+import org.springframework.mail.javamail.JavaMailSender;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.LocalDateTime;
+import java.util.*;
+
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.*;
+
+@ExtendWith(MockitoExtension.class)
+@MockitoSettings(strictness = Strictness.LENIENT)
+class ProductionAuditHardeningTest {
+
+    @Mock private JavaMailSender mailSender;
+    @Mock private UserRepository userRepository;
+    @Mock private TeacherRepository teacherRepository;
+    @Mock private CourseRepository courseRepository;
+    @Mock private ResourceRepository resourceRepository;
+    @Mock private PaymentRequestRepository paymentRequestRepository;
+    @Mock private ContributionRequestRepository contributionRequestRepository;
+    @Mock private WaiverRequestRepository waiverRequestRepository;
+    @Mock private ReviewRepository reviewRepository;
+    @Mock private PasswordEncoder passwordEncoder;
+    @Mock private NotificationRepository notificationRepository;
+    @Mock private UnlockedCourseRepository unlockedCourseRepository;
+    @Mock private SubscriptionRepository subscriptionRepository;
+    @Mock private UserCourseReviewRepository userCourseReviewRepository;
+    @Mock private TeacherCourseRepository teacherCourseRepository;
+    @Mock private OfferedSectionRepository offeredSectionRepository;
+    @Mock private CreditTransactionRepository creditTransactionRepository;
+    @Mock private LiveSyncService liveSyncService;
+    @Mock private NotificationService notificationService;
+    @Mock private CloudinaryService cloudinaryService;
+    @Mock private CloudflareR2Service r2Service;
+    @Mock private ResourceDuplicateService resourceDuplicateService;
+    @Mock private SubscriptionService subscriptionService;
+    @Mock private InputSanitizationService inputSanitizationService;
+    @Mock private PricingCampaignService pricingCampaignService;
+    @Mock private CacheManager cacheManager;
+    @Mock private FileOptimizationService fileOptimizationService;
+
+    static class CapturingEmailService extends EmailService {
+        final List<Map<String, Object>> payloads = new ArrayList<>();
+
+        CapturingEmailService(SystemSettingRepository repo, JavaMailSender sender) {
+            super(repo, sender);
+        }
+
+        @Override
+        @SuppressWarnings("unchecked")
+        protected HttpResponse<String> postJson(String url, Map<String, String> headers, Map<String, Object> payload) {
+            payloads.add(payload);
+            HttpResponse<String> resp = mock(HttpResponse.class);
+            when(resp.statusCode()).thenReturn(201);
+            lenient().when(resp.body()).thenReturn("{\"messageId\":\"<ok>\"}");
+            return resp;
+        }
+    }
+
+    private CapturingEmailService createConfiguredEmailService() {
+        Map<String, SystemSetting> store = new HashMap<>();
+        SystemSettingRepository repo = mock(SystemSettingRepository.class);
+        lenient().when(repo.findBySettingKey(anyString())).thenAnswer(inv -> Optional.ofNullable(store.get(inv.<String>getArgument(0))));
+        lenient().when(repo.save(any(SystemSetting.class))).thenAnswer(inv -> {
+            SystemSetting s = inv.getArgument(0);
+            store.put(s.getSettingKey(), s);
+            return s;
+        });
+
+        CapturingEmailService svc = new CapturingEmailService(repo, mailSender);
+        svc.saveEmailConfig("BREVO", "notelagbe.seu@gmail.com", "NoteLagbe SEU", null, null, "xkeysib-test-secret", false);
+        return svc;
+    }
+
+    @Test
+    void allSevenStudentEmailTemplatesFormatAndRenderHtmlWithoutFormatExceptions() {
+        CapturingEmailService emailService = createConfiguredEmailService();
+
+        User student = new User();
+        student.setId(10L);
+        student.setName("Tasnim Akter");
+        student.setEmail("tasnim@seu.edu.bd");
+
+        emailService.sendPaymentApprovalEmail(student, PlanType.SEMESTER_2, 149.0, "TRX8899", 12, false);
+        emailService.sendWaiverApprovalEmail(student, 6);
+        emailService.sendCourseGiftEmail(student, "CSE347", "Software Engineering", "AMS", 6, "Outstanding note!");
+        emailService.sendStudentWelcomeEmail(student);
+        emailService.sendContributionApprovalEmail(student, "CSE241 Midterm Solution", "CSE241", "CSE341", "CSE347", "Verified clean PDF");
+        emailService.sendPaymentSubmissionPendingEmail(student, PlanType.SEMESTER_1, 99.0, "TRX1001", PaymentMethod.BKASH, "01712345678");
+        emailService.sendPaymentRejectionEmail(student, PlanType.SEMESTER_1, 99.0, "TRX1002", PaymentMethod.NAGAD, "Transaction ID mismatch");
+
+        assertEquals(7, emailService.payloads.size(), "All 7 student email flows must format and dispatch HTML without throwing");
+        for (Map<String, Object> payload : emailService.payloads) {
+            Object html = payload.get("htmlContent");
+            assertNotNull(html);
+            assertTrue(html.toString().contains("width=\"100%\""), "Rendered CSS percentage must remain intact in HTML");
+        }
+    }
+
+    @Test
+    void emailServiceBlocksSsrfRelayHostLiterals() {
+        CapturingEmailService emailService = createConfiguredEmailService();
+
+        assertThrows(ApiException.class, () ->
+                emailService.saveEmailConfig("VERCEL_RELAY", "n@seu.edu.bd", "NoteLagbe", "https://localhost:3000/api/mail", null, "secret", false));
+        assertThrows(ApiException.class, () ->
+                emailService.saveEmailConfig("VERCEL_RELAY", "n@seu.edu.bd", "NoteLagbe", "https://169.254.169.254/latest/meta-data", null, "secret", false));
+        assertThrows(ApiException.class, () ->
+                emailService.saveEmailConfig("VERCEL_RELAY", "n@seu.edu.bd", "NoteLagbe", "https://10.0.0.5/relay", null, "secret", false));
+    }
+
+    @Test
+    void deleteStaffRemovesCreditTransactionsBeforeDeletingUser() {
+        AdminService adminService = new AdminService(
+                userRepository, teacherRepository, courseRepository, resourceRepository,
+                paymentRequestRepository, contributionRequestRepository, waiverRequestRepository,
+                reviewRepository, passwordEncoder, notificationRepository, unlockedCourseRepository,
+                subscriptionRepository, userCourseReviewRepository, liveSyncService, notificationService,
+                createConfiguredEmailService()
+        );
+        ReflectionTestUtils.setField(adminService, "creditTransactionRepository", creditTransactionRepository);
+
+        User superAdmin = new User();
+        superAdmin.setId(1L);
+        superAdmin.setRole(Role.ROLE_SUPER_ADMIN);
+
+        User targetStudent = new User();
+        targetStudent.setId(25L);
+        targetStudent.setEmail("student25@seu.edu.bd");
+        targetStudent.setRole(Role.ROLE_STUDENT);
+
+        when(userRepository.findById(25L)).thenReturn(Optional.of(targetStudent));
+        when(contributionRequestRepository.findByUserIdOrderByCreatedAtDesc(25L)).thenReturn(Collections.emptyList());
+        when(resourceRepository.findByUploaderIdOrderByCreatedAtDesc(25L)).thenReturn(Collections.emptyList());
+
+        adminService.deleteStaff(25L, superAdmin);
+
+        InOrder inOrder = inOrder(creditTransactionRepository, userRepository);
+        inOrder.verify(creditTransactionRepository).deleteByUserId(25L);
+        inOrder.verify(userRepository).delete(targetStudent);
+    }
+
+    @Test
+    void advisingParserHandlesMissingFacultySafelyAndRejectsOver10Courses() {
+        AdvisingScheduleService service = new AdvisingScheduleService(offeredSectionRepository, new ObjectMapper());
+
+        String htmlWithoutFaculty = """
+                <div class="ums-grid-offered-section">
+                    <span class="mat-mdc-tooltip-trigger">CSE162.1</span>
+                    <div class="hidden md:block"><div>Programming Lab</div></div>
+                    <span class="ml-3">1.5</span>
+                    <div>MON # 10:00 ~ 11:20 @ SEU501</div>
+                </div>
+                """;
+
+        Map<String, Object> parsedResult = service.parseAndSaveHtml(htmlWithoutFaculty, null, "Spring 2026");
+        assertEquals(true, parsedResult.get("success"));
+        assertEquals(1, parsedResult.get("totalParsed"));
+
+        List<String> tooManyCourses = List.of("C1", "C2", "C3", "C4", "C5", "C6", "C7", "C8", "C9", "C10", "C11");
+        assertThrows(IllegalArgumentException.class, () ->
+                service.generateRoutines(tooManyCourses, "ANY", "ANY", List.of(), Map.of(), "Spring 2026"));
+    }
+
+    @Test
+    void courseSearchDeniesFullUnlockWhenUnlimitedSubscriptionIsPaused() {
+        Course course = new Course();
+        course.setId(101L);
+        course.setCode("CSE347");
+        course.setTitle("Software Engineering");
+        course.setDepartment("CSE");
+
+        User student = new User();
+        student.setId(7L);
+        student.setRole(Role.ROLE_STUDENT);
+
+        Subscription pausedUnlimited = new Subscription(student, PlanType.YEAR_1_UNLIMITED);
+        pausedUnlimited.setActive(true);
+        pausedUnlimited.setPaused(true);
+
+        when(courseRepository.findAll()).thenReturn(List.of(course));
+        when(resourceRepository.findByStatusOrderByCreatedAtDesc(ResourceStatus.APPROVED)).thenReturn(Collections.emptyList());
+        when(teacherCourseRepository.findAll()).thenReturn(Collections.emptyList());
+        when(unlockedCourseRepository.countUnlocksGroupedByCourse()).thenReturn(Collections.emptyList());
+        when(subscriptionService.getValidActiveSubscription(7L)).thenReturn(Optional.of(pausedUnlimited));
+        when(unlockedCourseRepository.findByUserId(7L)).thenReturn(Collections.emptyList());
+
+        CourseService courseService = new CourseService(
+                courseRepository, teacherCourseRepository, teacherRepository, resourceRepository,
+                subscriptionRepository, unlockedCourseRepository, subscriptionService,
+                liveSyncService, reviewRepository, userCourseReviewRepository, contributionRequestRepository
+        );
+
+        List<CourseSearchResponse> results = courseService.searchCourses(null, null, null, null, student);
+        assertEquals(1, results.size());
+        assertFalse(results.get(0).isUnlocked(), "Paused YEAR_1_UNLIMITED subscription must NOT unlock courses");
+    }
+
+    @Test
+    void paymentAndWaiverStateTransitionsAndQuotasAreStrictlyGuarded() {
+        PaymentService paymentService = new PaymentService(
+                paymentRequestRepository, subscriptionRepository, unlockedCourseRepository,
+                courseRepository, new ObjectMapper(), notificationService,
+                createConfiguredEmailService(), liveSyncService, inputSanitizationService, pricingCampaignService
+        );
+
+        PaymentRequest rejectedPayment = new PaymentRequest();
+        rejectedPayment.setId(50L);
+        rejectedPayment.setStatus(PaymentStatus.REJECTED);
+        when(paymentRequestRepository.findByIdForUpdate(50L)).thenReturn(Optional.of(rejectedPayment));
+
+        assertThrows(ApiException.class, () -> paymentService.approvePayment(50L, "Retrying rejected"));
+
+        WaiverService waiverService = new WaiverService(
+                waiverRequestRepository, subscriptionRepository, notificationService,
+                createConfiguredEmailService(), liveSyncService, inputSanitizationService
+        );
+
+        WaiverRequest pendingWaiver = new WaiverRequest();
+        pendingWaiver.setId(60L);
+        pendingWaiver.setStatus(PaymentStatus.PENDING);
+        when(waiverRequestRepository.findByIdForUpdate(60L)).thenReturn(Optional.of(pendingWaiver));
+
+        assertThrows(ApiException.class, () -> waiverService.approveWaiver(60L, 500, "Too large"));
+    }
+
+    @Test
+    void resourceStreamFailsClosedOnSsrfAndUploadValidatesBeforeOptimizing() throws Exception {
+        ResourceService resourceService = new ResourceService(
+                resourceRepository, courseRepository, teacherRepository, unlockedCourseRepository,
+                subscriptionRepository, subscriptionService, liveSyncService,
+                contributionRequestRepository, cloudinaryService, r2Service,
+                teacherCourseRepository, cacheManager, resourceDuplicateService
+        );
+        resourceService.setFileOptimizationService(fileOptimizationService);
+
+        User admin = new User();
+        admin.setId(1L);
+        admin.setRole(Role.ROLE_ADMIN);
+
+        Course course = new Course();
+        course.setId(10L);
+        course.setCode("CSE141");
+
+        Resource ssrfResource = new Resource();
+        ssrfResource.setId(77L);
+        ssrfResource.setTitle("Malicious Internal Probe");
+        ssrfResource.setStatus(ResourceStatus.APPROVED);
+        ssrfResource.setCourse(course);
+        ssrfResource.setFileUrl("http://127.0.0.1:8080/internal/secret.pdf");
+
+        when(resourceRepository.findById(77L)).thenReturn(Optional.of(ssrfResource));
+
+        assertThrows(ApiException.class, () -> resourceService.streamResourceFile(77L, false, admin));
+
+        MockMultipartFile svgUpload = new MockMultipartFile(
+                "file",
+                "exploit.svg",
+                "image/svg+xml",
+                "<svg xmlns=\"http://www.w3.org/2000/svg\"/>".getBytes(StandardCharsets.UTF_8)
+        );
+        assertThrows(ApiException.class, () -> resourceService.uploadMaterialFile(svgUpload));
+        verify(fileOptimizationService, never()).optimizeMaterialFile(any());
+    }
+
+    @Test
+    void rejectContributionClearsFileUrlCleanly() {
+        ContributionService contributionService = new ContributionService(
+                contributionRequestRepository, resourceRepository, courseRepository,
+                teacherRepository, teacherCourseRepository, unlockedCourseRepository,
+                liveSyncService, inputSanitizationService, notificationService,
+                resourceDuplicateService, r2Service, cloudinaryService
+        );
+
+        Resource res = new Resource();
+        res.setId(88L);
+        res.setTitle("Low Quality Scan");
+        res.setStatus(ResourceStatus.PENDING);
+        res.setFileUrl("/uploads/materials/scan_88.pdf");
+
+        ContributionRequest req = new ContributionRequest();
+        req.setId(88L);
+        req.setStatus(ResourceStatus.PENDING);
+        req.setUploadedResource(res);
+
+        when(contributionRequestRepository.findByIdForUpdate(88L)).thenReturn(Optional.of(req));
+        when(contributionRequestRepository.save(any(ContributionRequest.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        ContributionRequest rejected = contributionService.rejectContribution(88L, "Blurry photo");
+        assertEquals(ResourceStatus.REJECTED, rejected.getStatus());
+        assertNull(res.getFileUrl(), "Rejected resource must clear fileUrl cleanly instead of storing a magic placeholder");
+    }
+}

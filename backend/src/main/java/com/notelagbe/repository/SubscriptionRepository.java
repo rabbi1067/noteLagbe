@@ -2,6 +2,7 @@ package com.notelagbe.repository;
 
 import com.notelagbe.entity.Subscription;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
@@ -18,7 +19,13 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
     @Query("SELECT s FROM Subscription s WHERE s.id = :id")
     Optional<Subscription> findByIdForUpdate(@Param("id") Long id);
 
+    @EntityGraph(attributePaths = {"user", "paymentRequest"})
+    List<Subscription> findAllByOrderByStartDateDesc();
+    @EntityGraph(attributePaths = {"user", "paymentRequest"})
+    List<Subscription> findByActiveTrueOrderByStartDateDesc();
+    @EntityGraph(attributePaths = {"user", "paymentRequest"})
     List<Subscription> findByUserIdOrderByStartDateDesc(Long userId);
+    @EntityGraph(attributePaths = {"user"})
     List<Subscription> findByActiveTrueAndEndDateBefore(LocalDateTime dateTime);
     List<Subscription> findByUserIdAndActiveTrueAndEndDateAfter(Long userId, LocalDateTime dateTime);
     @Query("SELECT COUNT(DISTINCT s.user.id) FROM Subscription s WHERE s.active = true AND (s.endDate IS NULL OR s.endDate >= :now)")

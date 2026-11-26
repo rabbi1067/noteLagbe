@@ -254,6 +254,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   }, [refreshProfile]);
 
+  const logoutRef = useRef<(showToast?: boolean) => void>(() => {});
+  const refreshProfileRef = useRef<() => Promise<void>>(async () => {});
+
   // -------------------------------------------------------------
   // Enterprise Inactivity Session Expiry & Security Guardian (OWASP)
   // Auto-logs out when user is inactive to protect unattended lab/campus PCs.
@@ -261,7 +264,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Students: 45 minutes idle timeout
   // -------------------------------------------------------------
   useEffect(() => {
-    if (!token || !user) return;
+    if (!token || !user?.id) return;
 
     const isStaff = user.role === "ROLE_ADMIN" || user.role === "ROLE_SUPER_ADMIN" || user.role === "ROLE_MANAGER";
     const IDLE_TIMEOUT_MS = isStaff ? 20 * 60 * 1000 : 45 * 60 * 1000;
@@ -309,7 +312,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (elapsed >= IDLE_TIMEOUT_MS) {
         clearInterval(checkInterval);
         toast.dismiss("inactivity-warn");
-        logout(false);
+        logoutRef.current(false);
         const isBn = getActiveLanguage() === "bn";
         toast.error(
           isBn
@@ -336,14 +339,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     // Cross-tab and 401 session-expired listener
     const handleSessionExpired = () => {
-      logout(false);
+      logoutRef.current(false);
       const isBn = getActiveLanguage() === "bn";
       toast.info(isBn ? "সেশন শেষ হয়েছে অথবা অন্য ট্যাব থেকে লগ আউট করা হয়েছে।" : "Session expired or signed out from another tab.");
     };
 
     const handleStorageChange = (e: StorageEvent) => {
       if (e.key === "notelagbe_token" && !e.newValue) {
-        logout(false);
+        logoutRef.current(false);
       }
     };
 
@@ -356,7 +359,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("notelagbe:session-expired", handleSessionExpired);
       window.removeEventListener("storage", handleStorageChange);
     };
-  }, [token, user]);
+  }, [token, user?.id, user?.role]);
 
   // Global listener for ACCOUNT_BLOCKED HTTP interceptor events (works both logged-in and during login attempts)
   useEffect(() => {
@@ -377,19 +380,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // Active session heartbeat & tab visibility check (auto-logs out blocked users even when idle or when SSE is buffered)
   useEffect(() => {
-    if (!token || !user) return;
+    if (!token || !user?.id) return;
 
     const verifyIfDue = () => {
       if (typeof document !== "undefined" && document.hidden) return;
       if (!getToken()) return;
       if (Date.now() - lastProfileCheckRef.current < 5000) return;
-      void refreshProfile();
+      void refreshProfileRef.current();
     };
 
     const heartbeatId = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) return;
       if (getToken()) {
-        void refreshProfile();
+        void refreshProfileRef.current();
       }
     }, 20000);
 
@@ -401,7 +404,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       window.removeEventListener("focus", verifyIfDue);
       document.removeEventListener("visibilitychange", verifyIfDue);
     };
-  }, [token, user, refreshProfile]);
+  }, [token, user?.id]);
 
   // Universal Live Sync: Automatically keep user profile, subscription, and quota in sync across tabs
   useEffect(() => {
@@ -588,6 +591,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
     router.push("/");
   }, [clearLocalSession, router]);
+
+  useEffect(() => {
+    logoutRef.current = logout;
+    refreshProfileRef.current = refreshProfile;
+  }, [logout, refreshProfile]);
 
   const hasUnlocked = (courseCode: string): boolean => {
     if (!user) return false;

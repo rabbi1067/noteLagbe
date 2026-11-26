@@ -64,7 +64,11 @@ function isSafeInspectionHost(urlStr: string): boolean {
     }
     const isCloudinary = host === "res.cloudinary.com" || host.endsWith(".cloudinary.com");
     const isCloudflareR2 = host.endsWith(".r2.cloudflarestorage.com") || host.endsWith(".r2.dev");
-    const isNoteLagbe = host.endsWith("notelagbe.com") || host.includes("vercel.app") || host.includes("onrender.com");
+    const isNoteLagbe =
+      host === "notelagbe.com" ||
+      host.endsWith(".notelagbe.com") ||
+      host.endsWith(".vercel.app") ||
+      host.endsWith(".onrender.com");
     return isCloudinary || isCloudflareR2 || isNoteLagbe;
   } catch {
     return false;
@@ -239,11 +243,8 @@ export async function POST(req: NextRequest) {
       confidence: 0.92,
     };
 
-    // 6. Gemini Multimodal Vision API Integration
-    const apiKey =
-      process.env.GEMINI_API_KEY ||
-      process.env.GOOGLE_API_KEY ||
-      process.env.NEXT_PUBLIC_GEMINI_API_KEY;
+    // 6. Gemini Multimodal Vision API Integration (server-only env secrets)
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
 
     if (apiKey && fileUrl && /^https?:\/\//i.test(fileUrl) && isSafeInspectionHost(fileUrl)) {
       try {
@@ -256,7 +257,16 @@ export async function POST(req: NextRequest) {
         }
 
         try {
-          const imgRes = await fetch(inspectionUrl, { signal: AbortSignal.timeout(6000) });
+          let imgRes = await fetch(inspectionUrl, {
+            redirect: "manual",
+            signal: AbortSignal.timeout(6000),
+          });
+          if (imgRes.status >= 300 && imgRes.status < 400) {
+            const loc = imgRes.headers.get("location");
+            if (loc && isSafeInspectionHost(loc)) {
+              imgRes = await fetch(loc, { redirect: "manual", signal: AbortSignal.timeout(6000) });
+            }
+          }
           if (imgRes.ok) {
             const buffer = await imgRes.arrayBuffer();
             const nodeBuf = Buffer.from(buffer);

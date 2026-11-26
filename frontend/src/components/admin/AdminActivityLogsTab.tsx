@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect, useCallback, useRef } from "react";
 import {
   Activity,
   Clock,
@@ -133,16 +133,27 @@ export default function AdminActivityLogsTab({
   useEffect(() => {
     if (!isSuperAdmin) return;
     const interval = setInterval(() => {
+      if (typeof document !== "undefined" && document.hidden) return;
       void loadActivityLogs(activityLogPage, activityLogSearch, activityLogCategory);
-    }, 4000);
+    }, 15000);
     return () => clearInterval(interval);
   }, [isSuperAdmin, activityLogPage, activityLogSearch, activityLogCategory, loadActivityLogs]);
+
+  const logSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    return () => {
+      if (logSyncTimerRef.current) clearTimeout(logSyncTimerRef.current);
+    };
+  }, []);
 
   useDataSync((payload) => {
     if (!isSuperAdmin || !payload) return;
     const entity = (payload.entity || "").toLowerCase();
     if (entity === "activity_log" || entity === "security_alert") {
-      void loadActivityLogs(activityLogPage, activityLogSearch, activityLogCategory);
+      if (logSyncTimerRef.current) clearTimeout(logSyncTimerRef.current);
+      logSyncTimerRef.current = setTimeout(() => {
+        void loadActivityLogs(activityLogPage, activityLogSearch, activityLogCategory);
+      }, 300);
     }
   });
 

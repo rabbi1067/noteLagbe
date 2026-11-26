@@ -107,11 +107,23 @@ export default function StudentDashboardPage() {
     return computeMyCourses(initialUser, catalog);
   });
 
-  // Instant 0ms load: Pre-populate payments and contributions from cache
-  const [payments, setPayments] = useState<any[]>(() => {
+  // Instant 0ms load: User-scoped cache prevents stale account leak across logins
+  const cachedUserId = (() => {
+    if (user?.id) return String(user.id);
     if (typeof window !== "undefined") {
       try {
-        const cached = localStorage.getItem("notelagbe_cached_payments");
+        const saved = localStorage.getItem("notelagbe_user");
+        const parsed = saved ? JSON.parse(saved) : null;
+        if (parsed?.id) return String(parsed.id);
+      } catch {}
+    }
+    return null;
+  })();
+
+  const [payments, setPayments] = useState<any[]>(() => {
+    if (typeof window !== "undefined" && cachedUserId) {
+      try {
+        const cached = localStorage.getItem(`notelagbe_cached_payments_u${cachedUserId}`);
         if (cached) return JSON.parse(cached);
       } catch {}
     }
@@ -119,9 +131,9 @@ export default function StudentDashboardPage() {
   });
 
   const [contributions, setContributions] = useState<any[]>(() => {
-    if (typeof window !== "undefined") {
+    if (typeof window !== "undefined" && cachedUserId) {
       try {
-        const cached = localStorage.getItem("notelagbe_cached_contributions");
+        const cached = localStorage.getItem(`notelagbe_cached_contributions_u${cachedUserId}`);
         if (cached) return JSON.parse(cached);
       } catch {}
     }
@@ -538,6 +550,7 @@ export default function StudentDashboardPage() {
 
   // Background silent revalidation: refreshes payments & contributions without blocking UI
   const loadDashboard = useCallback(async () => {
+    if (!user?.id) return;
     try {
       const [pData, cData] = await Promise.all([
         api.payments.getMy().catch(() => null),
@@ -547,20 +560,20 @@ export default function StudentDashboardPage() {
       if (Array.isArray(pData)) {
         setPayments(pData);
         try {
-          localStorage.setItem("notelagbe_cached_payments", JSON.stringify(pData));
+          localStorage.setItem(`notelagbe_cached_payments_u${user.id}`, JSON.stringify(pData));
         } catch {}
       }
 
       if (Array.isArray(cData)) {
         setContributions(cData);
         try {
-          localStorage.setItem("notelagbe_cached_contributions", JSON.stringify(cData));
+          localStorage.setItem(`notelagbe_cached_contributions_u${user.id}`, JSON.stringify(cData));
         } catch {}
       }
     } catch {
       // Ignore network lag
     }
-  }, []);
+  }, [user?.id]);
 
   useEffect(() => {
     if (isAuthenticated) {
@@ -1821,9 +1834,9 @@ export default function StudentDashboardPage() {
                       <strong className="text-slate-700 dark:text-slate-300">{item.requestedCourse2?.code || "N/A"}{item.requestedTeacher2 ? ` (${item.requestedTeacher2.initial || item.requestedTeacher2.name})` : ""}</strong>
                     </p>
                   )}
-                  {item.adminNote && (
+                  {(item.adminFeedback || item.adminNote) && (
                     <p className="text-[10px] text-amber-600 dark:text-amber-400 font-medium">
-                      Admin Review Note: {item.adminNote}
+                      Admin Review Note: {item.adminFeedback || item.adminNote}
                     </p>
                   )}
                 </div>

@@ -2,10 +2,12 @@ package com.notelagbe.controller;
 
 import com.notelagbe.dto.ReviewResponseDto;
 import com.notelagbe.dto.ReviewSubmitRequest;
+import com.notelagbe.exception.ApiException;
 import com.notelagbe.security.CustomUserDetails;
 import com.notelagbe.service.review.ReviewQueryService;
 import com.notelagbe.service.review.ReviewSubmissionService;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
@@ -35,6 +37,9 @@ public class ReviewController {
     public ResponseEntity<ReviewResponseDto> submitReview(
             @Valid @RequestBody ReviewSubmitRequest request,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
+        if (userDetails == null || userDetails.getUser() == null) {
+            throw new ApiException("Authentication required to submit a review.", HttpStatus.UNAUTHORIZED);
+        }
         return ResponseEntity.ok(reviewSubmissionService.submitReview(request, userDetails.getUser()));
     }
 

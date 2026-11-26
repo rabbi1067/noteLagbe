@@ -4,6 +4,8 @@ import com.notelagbe.dto.NoticeRequest;
 import com.notelagbe.entity.Notice;
 import com.notelagbe.exception.ResourceNotFoundException;
 import com.notelagbe.repository.NoticeRepository;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -20,15 +22,17 @@ public class NoticeService {
     private final NoticeRepository noticeRepository;
     private final LiveSyncService liveSyncService;
 
+    @Autowired(required = false)
+    private CacheManager cacheManager;
+
     public NoticeService(NoticeRepository noticeRepository, LiveSyncService liveSyncService) {
         this.noticeRepository = noticeRepository;
         this.liveSyncService = liveSyncService;
     }
 
     @Cacheable(value = "active_notices", unless = "#result == null || #result.isEmpty()")
-    @Transactional
+    @Transactional(readOnly = true)
     public List<Notice> getActiveNotices() {
-        autoPauseExpiredNotices();
         LocalDateTime now = LocalDateTime.now();
         // Allow up to 1-hour timezone/clock skew tolerance for newly scheduled notices
         LocalDateTime skewNow = now.plusHours(1);
@@ -43,9 +47,8 @@ public class NoticeService {
 
     /**
      * Auto-pauses notices that have passed their expiresAt timestamp.
-     * Runs every 30 seconds and also invoked synchronously on notice fetches.
+     * Runs every 30 seconds and evicts cache only when an expiration state actually changes.
      */
-    @CacheEvict(value = "active_notices", allEntries = true)
     @Scheduled(fixedRate = 30000)
     @Transactional
     public void autoPauseExpiredNotices() {
@@ -56,6 +59,10 @@ public class NoticeService {
                 n.setActive(false);
                 n.setUpdatedAt(now);
                 noticeRepository.save(n);
+            }
+            if (cacheManager != null) {
+                var c = cacheManager.getCache("active_notices");
+                if (c != null) c.clear();
             }
             liveSyncService.broadcast("notice", "expired_auto_paused", null);
         }

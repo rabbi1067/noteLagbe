@@ -155,23 +155,30 @@ function AuthModalContent() {
 
     const scriptId = "google-identity-services";
     const onScriptLoaded = () => setGoogleReady(true);
+    let createdScript: HTMLScriptElement | null = null;
+    let existingScript: HTMLElement | null = null;
 
     if (!(window as any).google?.accounts?.oauth2) {
       if (!document.getElementById(scriptId)) {
-        const script = document.createElement("script");
-        script.id = scriptId;
-        script.src = "https://accounts.google.com/gsi/client";
-        script.async = true;
-        script.defer = true;
-        script.onload = onScriptLoaded;
-        document.body.appendChild(script);
+        createdScript = document.createElement("script");
+        createdScript.id = scriptId;
+        createdScript.src = "https://accounts.google.com/gsi/client";
+        createdScript.async = true;
+        createdScript.defer = true;
+        createdScript.addEventListener("load", onScriptLoaded);
+        document.body.appendChild(createdScript);
       } else {
-        const existing = document.getElementById(scriptId);
-        existing?.addEventListener("load", onScriptLoaded);
+        existingScript = document.getElementById(scriptId);
+        existingScript?.addEventListener("load", onScriptLoaded);
       }
     } else {
       setGoogleReady(true);
     }
+
+    return () => {
+      createdScript?.removeEventListener("load", onScriptLoaded);
+      existingScript?.removeEventListener("load", onScriptLoaded);
+    };
   }, []);
 
   // Safety guard so googleLoading overlay can never freeze UI if a popup is blocked or silently dismissed

@@ -113,7 +113,7 @@ function normalizeResumeDraft(
 }
 
 export default function ResumeMakerTool({ language = "en" }: ResumeMakerToolProps) {
-  const { isAuthenticated, setShowAuthModal } = useAuth();
+  const { user, isAuthenticated, setShowAuthModal } = useAuth();
   const bn = language === "bn";
 
   const requireAuthForDownload = (fileTypeLabel: string = "file"): boolean => {
@@ -129,7 +129,21 @@ export default function ResumeMakerTool({ language = "en" }: ResumeMakerToolProp
     return true;
   };
 
-  const [data, setData] = useState<ResumeData>(() => createSampleStudentResume());
+  const [data, setData] = useState<ResumeData>(() => createEmptyResume());
+
+  useEffect(() => {
+    if (!user) return;
+    setData((prev) => {
+      if (prev.fullName || prev.email || prev.phone) return prev;
+      return {
+        ...prev,
+        fullName: user.name || prev.fullName,
+        email: user.email || prev.email,
+        phone: user.phone || prev.phone,
+        location: user.address || "Dhaka, Bangladesh",
+      };
+    });
+  }, [user]);
   const [design, setDesign] = useState<ResumeDesignConfig>(() => ({
     ...DEFAULT_DESIGN_CONFIG,
     sectionOrder: [...DEFAULT_DESIGN_CONFIG.sectionOrder],

@@ -294,6 +294,9 @@ export default function PDFCanvasViewer({
   useEffect(() => {
     if (!pdfDoc || numPages === 0) return;
 
+    let cancelled = false;
+    const scheduledTimers: number[] = [];
+
     if (viewMode === "single") {
       const pageToRender =
         pageOrder && pageOrder[activePage - 1] !== undefined
@@ -316,14 +319,16 @@ export default function PDFCanvasViewer({
       const firstCanvas = canvasRefs.current.get(firstPage);
       if (firstCanvas) {
         void renderPage(firstPage, firstCanvas).then(() => {
+          if (cancelled) return;
           let delay = 20;
           for (let i = 1; i < orderList.length; i++) {
             const p = orderList[i];
             const canvas = canvasRefs.current.get(p);
             if (canvas) {
-              setTimeout(() => {
-                void renderPage(p, canvas);
+              const tId = window.setTimeout(() => {
+                if (!cancelled) void renderPage(p, canvas);
               }, delay);
+              scheduledTimers.push(tId);
               delay += 35;
             }
           }
@@ -337,6 +342,11 @@ export default function PDFCanvasViewer({
         }
       }
     }
+
+    return () => {
+      cancelled = true;
+      scheduledTimers.forEach((tId) => window.clearTimeout(tId));
+    };
   }, [pdfDoc, numPages, activePage, viewMode, pageOrder, renderPage]);
 
   // Touch Swipe navigation support for mobile single-page flip

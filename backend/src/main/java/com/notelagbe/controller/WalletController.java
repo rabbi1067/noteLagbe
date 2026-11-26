@@ -73,13 +73,19 @@ public class WalletController {
 
         Teacher teacher = null;
         Object teacherIdObj = body.get("teacherId");
-        if (teacherIdObj != null) {
+        if (teacherIdObj != null && !teacherIdObj.toString().isBlank()) {
+            long tId;
             try {
-                Long tId = Long.valueOf(teacherIdObj.toString());
-                if (tId > 0) {
-                    teacher = teacherRepo.findById(tId).orElse(null);
-                }
-            } catch (Exception ignored) {}
+                tId = Long.parseLong(teacherIdObj.toString().trim());
+            } catch (NumberFormatException ex) {
+                throw new ApiException("Invalid faculty ID format", HttpStatus.BAD_REQUEST);
+            }
+            if (tId > 0) {
+                teacher = teacherRepo.findById(tId)
+                        .orElseThrow(() -> new ApiException("Selected faculty not found", HttpStatus.NOT_FOUND));
+            } else if (tId < 0) {
+                throw new ApiException("Invalid faculty ID", HttpStatus.BAD_REQUEST);
+            }
         }
 
         Map<String, Object> result = walletService.unlockCourseWithCredits(user, course, teacher);
@@ -87,9 +93,10 @@ public class WalletController {
         try {
             String teacherName = teacher != null ? teacher.getName() : "All Faculty";
             Object remaining = result.get("remainingBalance");
-            String detailMsg = String.format("Student %s (%s) spent 10 Credits to unlock course %s (%s) for 6 Months. Remaining balance: %s credits",
+            String detailMsg = String.format("Student %s (%s) spent %d Credits to unlock course %s (%s) for 6 Months. Remaining balance: %s credits",
                     user.getName() != null ? user.getName() : "Student",
                     user.getEmail(),
+                    com.notelagbe.service.CreditWalletService.COURSE_UNLOCK_CREDIT_COST,
                     course.getCode(),
                     teacherName,
                     remaining != null ? remaining.toString() : "0");

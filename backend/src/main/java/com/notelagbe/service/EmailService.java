@@ -241,9 +241,23 @@ public class EmailService {
         if (trimmed.contains("..") || trimmed.contains(" ") || trimmed.length() > 500) {
             return false;
         }
-        return trimmed.startsWith("https://")
-                || trimmed.startsWith("http://localhost:")
-                || trimmed.startsWith("http://127.0.0.1:");
+        if (trimmed.startsWith("http://localhost:") || trimmed.startsWith("http://127.0.0.1:")) {
+            return true;
+        }
+        if (!trimmed.startsWith("https://")) {
+            return false;
+        }
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("https://localhost")
+                || lower.startsWith("https://127.")
+                || lower.startsWith("https://10.")
+                || lower.startsWith("https://192.168.")
+                || lower.startsWith("https://169.254.")
+                || lower.startsWith("https://[::1]")
+                || lower.startsWith("https://0.")) {
+            return false;
+        }
+        return true;
     }
 
     private String resolveVercelRelayUrl(EffectiveEmailConfig cfg) {
@@ -712,9 +726,9 @@ public class EmailService {
                         Your payment has been verified by the NoteLagbe administration. Your student access pass and course unlocks are now ready to use!
                     </p>
                     
-                    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%;">
+                    <table width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%%;">
                         <tr>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; width: 38%; vertical-align: middle;">Plan Purchased:</td>
+                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; width: 38%%; vertical-align: middle;">Plan Purchased:</td>
                             <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #0f172a; font-size: 14px; font-weight: 700; text-align: right; vertical-align: middle;">%s</td>
                         </tr>
                         <tr>
@@ -810,9 +824,9 @@ public class EmailService {
                         Your financial aid application has been approved by NoteLagbe administration. You have received the <strong>1-Semester Student Plan</strong> with <strong>%d course unlocks</strong> valid for 3 months!
                     </p>
                     
-                    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%;">
+                    <table width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%%;">
                         <tr>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; width: 38%; vertical-align: middle;">Granted Package:</td>
+                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; width: 38%%; vertical-align: middle;">Granted Package:</td>
                             <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #0f172a; font-size: 14px; font-weight: 700; text-align: right; vertical-align: middle;">1-Semester Plan (6 Courses)</td>
                         </tr>
                         <tr>
@@ -919,9 +933,9 @@ public class EmailService {
                         NoteLagbe Administration has granted you complimentary gift access to materials for the following course and faculty member:
                     </p>
                     
-                    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #0f172a; border: 1px solid #1e293b; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%;">
+                    <table width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #0f172a; border: 1px solid #1e293b; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%%;">
                         <tr>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid #1e293b; color: #94a3b8; font-size: 13px; font-weight: 600; width: 38%; vertical-align: middle;">Course Code:</td>
+                            <td style="padding: 12px 16px; border-bottom: 1px solid #1e293b; color: #94a3b8; font-size: 13px; font-weight: 600; width: 38%%; vertical-align: middle;">Course Code:</td>
                             <td style="padding: 12px 16px; border-bottom: 1px solid #1e293b; color: #60a5fa; font-size: 14px; font-weight: 800; font-family: monospace; text-align: right; vertical-align: middle;">%s</td>
                         </tr>
                         <tr>
@@ -1009,9 +1023,9 @@ public class EmailService {
                         Welcome to NoteLagbe, the comprehensive academic resource, lecture hand note archive, and exam question bank for Southeast University. Your student profile is active and ready to use!
                     </p>
                     
-                    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%;">
+                    <table width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%%;">
                         <tr>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; width: 38%; vertical-align: middle;">Full Name:</td>
+                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; width: 38%%; vertical-align: middle;">Full Name:</td>
                             <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #0f172a; font-size: 14px; font-weight: 700; text-align: right; vertical-align: middle;">%s</td>
                         </tr>
                         <tr>
@@ -1033,7 +1047,7 @@ public class EmailService {
                     </table>
 
                     <div style="font-size: 15px; font-weight: 800; color: #0f172a; margin: 24px 0 12px 0;">What You Can Do on NoteLagbe:</div>
-                    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 20px;">
+                    <table width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 20px;">
                         <tr>
                             <td style="padding: 8px 0; color: #334155; font-size: 14px; line-height: 1.5;">
                                 📚 <strong>Course Archive:</strong> Access lecture hand notes, midterm &amp; final question papers, and lab manuals from all SEU faculty.
@@ -1179,9 +1193,9 @@ public class EmailService {
                         Thank you for contributing to the Southeast University student community! Your uploaded academic material has been verified by the administration and is now live on NoteLagbe.
                     </p>
                     
-                    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%;">
+                    <table width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%%;">
                         <tr>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; width: 38%; vertical-align: middle;">
+                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; width: 38%%; vertical-align: middle;">
                                 Material Title:
                             </td>
                             <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #0f172a; font-size: 14px; font-weight: 700; text-align: right; vertical-align: middle;">
@@ -1646,9 +1660,9 @@ public class EmailService {
                         We have successfully received your payment verification request on NoteLagbe. Your transaction has been logged and queued for administrative review.
                     </p>
                     
-                    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%;">
+                    <table width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%%;">
                         <tr>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; width: 38%; vertical-align: middle;">Plan Selected:</td>
+                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; width: 38%%; vertical-align: middle;">Plan Selected:</td>
                             <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #0f172a; font-size: 14px; font-weight: 700; text-align: right; vertical-align: middle;">%s</td>
                         </tr>
                         <tr>
@@ -1757,9 +1771,9 @@ public class EmailService {
                         We have reviewed your recent payment verification request on NoteLagbe. Unfortunately, our administration team was unable to verify this transaction with our mobile banking records.
                     </p>
                     
-                    <table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%;">
+                    <table width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%%;">
                         <tr>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; width: 38%; vertical-align: middle;">Plan Selected:</td>
+                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; width: 38%%; vertical-align: middle;">Plan Selected:</td>
                             <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #0f172a; font-size: 14px; font-weight: 700; text-align: right; vertical-align: middle;">%s</td>
                         </tr>
                         <tr>

@@ -44,10 +44,10 @@ public class ContributionController {
     public ResponseEntity<Map<String, Object>> uploadContributionFile(
             @RequestParam("file") MultipartFile file,
             @AuthenticationPrincipal CustomUserDetails userDetails) throws IOException {
-        if (userDetails == null) {
-            throw new ApiException("Authentication required to upload contribution files.");
+        if (userDetails == null || userDetails.getUser() == null) {
+            throw new ApiException("Authentication required to upload contribution files.", org.springframework.http.HttpStatus.UNAUTHORIZED);
         }
-        return ResponseEntity.ok(resourceService.uploadMaterialFile(file));
+        return ResponseEntity.ok(resourceService.uploadMaterialFile(file, 100L * 1024 * 1024));
     }
 
     @PostMapping("/submit")
@@ -63,6 +63,9 @@ public class ContributionController {
     @GetMapping("/my")
     public ResponseEntity<List<ContributionRequest>> getMyContributions(
             @AuthenticationPrincipal CustomUserDetails userDetails) {
+        if (userDetails == null || userDetails.getId() == null) {
+            throw new ApiException("Authentication required to view contributions.", org.springframework.http.HttpStatus.UNAUTHORIZED);
+        }
         return ResponseEntity.ok(contributionService.getUserContributions(userDetails.getId()));
     }
 }

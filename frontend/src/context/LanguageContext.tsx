@@ -207,6 +207,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       const savedLang = localStorage.getItem("notelagbe_language") as Language | null;
       if (savedLang === "en" || savedLang === "bn") {
         setLanguageState(savedLang);
+        document.documentElement.lang = savedLang;
       }
     } catch {}
   }, []);
@@ -214,6 +215,7 @@ export const LanguageProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const setLanguage = (lang: Language) => {
     setLanguageState(lang);
     if (typeof window !== "undefined") {
+      document.documentElement.lang = lang;
       try {
         localStorage.setItem("notelagbe_language", lang);
       } catch {}

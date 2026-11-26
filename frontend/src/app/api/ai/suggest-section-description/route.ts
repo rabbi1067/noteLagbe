@@ -205,10 +205,7 @@ export async function POST(request: NextRequest) {
       currentDescription = "",
     } = body;
 
-    const apiKey =
-      process.env.GEMINI_API_KEY ||
-      process.env.NEXT_PUBLIC_GEMINI_API_KEY ||
-      process.env.GOOGLE_API_KEY;
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
 
     // If Gemini API Key is available, invoke live Google Gemini AI
     if (apiKey) {

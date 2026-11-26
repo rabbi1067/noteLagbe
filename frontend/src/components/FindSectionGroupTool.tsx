@@ -113,31 +113,10 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
         if (res.ok) {
           const json = await res.json();
           if (json.groups && Array.isArray(json.groups)) {
-            if (json.groups.length > 0) {
-              setGroups(json.groups);
-              try {
-                localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(json.groups));
-              } catch {}
-            } else {
-              // If server returned empty (e.g. backend waking up), check cached groups to prevent data loss
-              try {
-                const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
-                if (cached) {
-                  const parsed = JSON.parse(cached);
-                  if (Array.isArray(parsed) && parsed.length > 0) {
-                    setGroups(parsed);
-                    // Re-sync local items to server in background
-                    for (const item of parsed) {
-                      fetch("/api/section-groups", {
-                        method: "POST",
-                        headers: { "Content-Type": "application/json" },
-                        body: JSON.stringify(item),
-                      }).catch(() => {});
-                    }
-                  }
-                }
-              } catch {}
-            }
+            setGroups(json.groups);
+            try {
+              localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(json.groups));
+            } catch {}
           }
         }
       } catch (err) {

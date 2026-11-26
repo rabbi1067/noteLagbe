@@ -445,10 +445,17 @@ function calculateAndInjectSemesterBreaks(
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
-    const requestedYear = searchParams.get("year") || "2026";
+    const requestedYearRaw = (searchParams.get("year") || "2026").trim();
+    if (!/^(20\d{2})$/.test(requestedYearRaw)) {
+      return NextResponse.json({ error: "Invalid calendar year parameter" }, { status: 400 });
+    }
+    const requestedYear = requestedYearRaw;
     const forceSync = searchParams.get("force") === "true";
 
     const cacheKey = `year_${requestedYear}`;
+    if (Object.keys(cache).length > 20) {
+      for (const k of Object.keys(cache)) delete cache[k];
+    }
     const now = Date.now();
 
     if (!forceSync && cache[cacheKey] && now - cache[cacheKey].timestamp < CACHE_TTL_MS) {

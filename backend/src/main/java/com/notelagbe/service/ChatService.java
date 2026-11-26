@@ -17,6 +17,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
@@ -71,23 +73,13 @@ public class ChatService {
     }
 
     @jakarta.annotation.PostConstruct
+    @Transactional
     public void sanitizeHistoricalAdminMessages() {
         try {
-            List<ChatMessage> staffMsgs = chatMessageRepository.findAll().stream()
-                    .filter(m -> m.getSenderRole() == Role.ROLE_ADMIN ||
-                                 m.getSenderRole() == Role.ROLE_SUPER_ADMIN ||
-                                 m.getSenderRole() == Role.ROLE_MANAGER)
-                    .filter(m -> !"NoteLagbe Admin".equals(m.getSenderName()) || m.getSenderEmail() != null || m.getSenderAvatarUrl() != null)
-                    .collect(Collectors.toList());
-
-            if (!staffMsgs.isEmpty()) {
-                for (ChatMessage m : staffMsgs) {
-                    m.setSenderName("NoteLagbe Admin");
-                    m.setSenderEmail(null);
-                    m.setSenderAvatarUrl(null);
-                }
-                chatMessageRepository.saveAll(staffMsgs);
-                log.info("Sanitized {} historical staff chat messages: masked name to NoteLagbe Admin and stripped emails & avatars", staffMsgs.size());
+            int updated = chatMessageRepository.maskHistoricalStaffMessages(
+                    List.of(Role.ROLE_ADMIN, Role.ROLE_SUPER_ADMIN, Role.ROLE_MANAGER));
+            if (updated > 0) {
+                log.info("Sanitized {} historical staff chat messages: masked name to NoteLagbe Admin and stripped emails & avatars", updated);
             }
         } catch (Exception e) {
             log.warn("Failed to sanitize historical staff chat messages: {}", e.getMessage());
@@ -103,11 +95,22 @@ public class ChatService {
     private static final long CACHE_TTL_MS = 20000L; // 20 seconds TTL
 
     private void invalidateCache() {
-        synchronized (cacheLock) {
-            cachedMessages = null;
-            cachedPinned = null;
-            cachedMessagesTimestamp = 0L;
-            cachedPinnedTimestamp = 0L;
+        Runnable evictTask = () -> {
+            synchronized (cacheLock) {
+                cachedMessages = null;
+                cachedPinned = null;
+                cachedMessagesTimestamp = 0L;
+                cachedPinnedTimestamp = 0L;
+            }
+        };
+        evictTask.run();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    evictTask.run();
+                }
+            });
         }
     }
 
@@ -296,6 +299,7 @@ public class ChatService {
         });
     }
 
+    @Transactional
     public ChatMessageDto sendVoiceMessage(User sender,
                                           MultipartFile audioFile,
                                           Integer duration,
@@ -317,7 +321,7 @@ public class ChatService {
                 Files.createDirectories(uploadDir);
             }
 
-            String fileName = "voice_" + sender.getId() + "_" + System.currentTimeMillis() + extDot;
+            String fileName = "voice_" + sender.getId() + "_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 8) + extDot;
             Path targetPath = uploadDir.resolve(fileName).normalize();
             if (!targetPath.startsWith(uploadDir)) {
                 throw new ApiException("Invalid audio upload destination.");
@@ -356,6 +360,7 @@ public class ChatService {
         return ChatMessageDto.fromEntity(saved, sender.getId());
     }
 
+    @Transactional
     public ChatMessageDto sendImageMessage(User sender,
                                           MultipartFile imageFile,
                                           String caption,
@@ -392,7 +397,7 @@ public class ChatService {
                 Files.createDirectories(uploadDir);
             }
 
-            String fileName = "chat_img_" + sender.getId() + "_" + System.currentTimeMillis() + extDot;
+            String fileName = "chat_img_" + sender.getId() + "_" + System.currentTimeMillis() + "_" + UUID.randomUUID().toString().substring(0, 8) + extDot;
             Path targetPath = uploadDir.resolve(fileName).normalize();
             if (!targetPath.startsWith(uploadDir)) {
                 throw new ApiException("Invalid image upload destination.");
@@ -430,7 +435,8 @@ public class ChatService {
 
     @Transactional
     public ChatMessageDto toggleLike(Long messageId, User user) {
-        ChatMessage msg = chatMessageRepository.findById(messageId)
+        ChatMessage msg = chatMessageRepository.findByIdForUpdate(messageId)
+                .or(() -> chatMessageRepository.findById(messageId))
                 .orElseThrow(() -> new ResourceNotFoundException("Message not found with ID: " + messageId));
 
         if (msg.isDeleted()) {
@@ -456,7 +462,8 @@ public class ChatService {
 
     @Transactional
     public ChatMessageDto toggleDislike(Long messageId, User user) {
-        ChatMessage msg = chatMessageRepository.findById(messageId)
+        ChatMessage msg = chatMessageRepository.findByIdForUpdate(messageId)
+                .or(() -> chatMessageRepository.findById(messageId))
                 .orElseThrow(() -> new ResourceNotFoundException("Message not found with ID: " + messageId));
 
         if (msg.isDeleted()) {
@@ -556,13 +563,9 @@ public class ChatService {
     @Scheduled(fixedRate = 60000)
     @Transactional
     public void autoUnpinExpiredMessages() {
-        List<ChatMessage> expired = chatMessageRepository.findByPinnedTrueAndPinExpiresAtBefore(LocalDateTime.now());
-        if (!expired.isEmpty()) {
-            for (ChatMessage msg : expired) {
-                msg.setPinned(false);
-                chatMessageRepository.save(msg);
-                log.info("[Chat Auto-Unpin] Message ID {} unpinned after 24 hours.", msg.getId());
-            }
+        int unpinnedCount = chatMessageRepository.unpinExpiredMessages(LocalDateTime.now());
+        if (unpinnedCount > 0) {
+            log.info("[Chat Auto-Unpin] Unpinned {} expired message(s) after 24 hours.", unpinnedCount);
             invalidateCache();
             liveSyncService.broadcast("chat", "auto_unpinned", null);
         }
@@ -635,19 +638,48 @@ public class ChatService {
 
         LocalDateTime cutoff = LocalDateTime.now().minusDays(targetDays);
         List<ChatMessage> expired = chatMessageRepository.findPurgeableMessages(cutoff);
+        List<String> mediaUrlsToDelete = new ArrayList<>();
         int filesDeleted = 0;
 
         if (!expired.isEmpty()) {
             for (ChatMessage msg : expired) {
-                filesDeleted += deleteLocalChatMediaIfPresent(msg);
+                if (msg.getVoiceUrl() != null && !msg.getVoiceUrl().isBlank()) {
+                    mediaUrlsToDelete.add(msg.getVoiceUrl().trim());
+                }
+                if (msg.getImageUrl() != null && !msg.getImageUrl().isBlank()) {
+                    mediaUrlsToDelete.add(msg.getImageUrl().trim());
+                }
                 if (msg.getLikedUserIds() != null) {
                     msg.getLikedUserIds().clear();
+                }
+                if (msg.getDislikedUserIds() != null) {
+                    msg.getDislikedUserIds().clear();
                 }
             }
             chatMessageRepository.deleteAll(expired);
             invalidateCache();
             liveSyncService.broadcast("chat", "messages_purged", expired.size());
-            log.info("[Chat Auto-Purge] Permanently removed {} chat messages older than {} days ({} local media files deleted).",
+
+            if (!mediaUrlsToDelete.isEmpty()) {
+                if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                    filesDeleted = (int) mediaUrlsToDelete.stream()
+                            .filter(u -> (u.contains("cloudinary.com") && cloudinaryService != null && cloudinaryService.isConfigured())
+                                    || (u.startsWith("/uploads/") && !u.contains("..")))
+                            .count();
+                    TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                        @Override
+                        public void afterCommit() {
+                            java.util.concurrent.CompletableFuture.runAsync(() -> {
+                                int deleted = deleteChatMediaUrls(mediaUrlsToDelete);
+                                log.info("[Chat Auto-Purge] Deleted {} expired chat media files post-commit.", deleted);
+                            });
+                        }
+                    });
+                } else {
+                    filesDeleted = deleteChatMediaUrls(mediaUrlsToDelete);
+                }
+            }
+            log.info("[Chat Auto-Purge] Permanently removed {} chat messages older than {} days ({} expired media files handled).",
                     expired.size(), targetDays, filesDeleted);
         }
 
@@ -678,10 +710,10 @@ public class ChatService {
         }
     }
 
-    private int deleteLocalChatMediaIfPresent(ChatMessage msg) {
+    private int deleteChatMediaUrls(List<String> urls) {
         int removed = 0;
         Path uploadsRoot = Paths.get("uploads").toAbsolutePath().normalize();
-        for (String url : Arrays.asList(msg.getVoiceUrl(), msg.getImageUrl())) {
+        for (String url : urls) {
             if (url == null || url.isBlank()) {
                 continue;
             }

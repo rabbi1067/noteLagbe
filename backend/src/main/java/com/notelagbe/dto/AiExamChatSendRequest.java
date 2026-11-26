@@ -1,19 +1,24 @@
 package com.notelagbe.dto;
 
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.Size;
 
 public class AiExamChatSendRequest {
 
     @NotBlank(message = "Course code is required")
+    @Size(max = 32, message = "Course code must be at most 32 characters")
     private String courseCode;
 
     @NotBlank(message = "Message content cannot be blank")
+    @Size(max = 8000, message = "Message must be at most 8000 characters")
     private String message;
 
     private Long teacherId;
 
+    @Size(max = 16)
     private String language = "en";
 
+    @Size(max = 20000, message = "Assistant reply exceeds maximum length")
     private String assistantReply;
 
     public AiExamChatSendRequest() {}

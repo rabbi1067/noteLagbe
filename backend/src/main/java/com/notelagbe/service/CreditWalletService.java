@@ -16,6 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Service
 public class CreditWalletService {
@@ -25,6 +26,7 @@ public class CreditWalletService {
     public static final int CONTRIBUTION_CREDIT_REWARD = 10;
     public static final int DEFAULT_CREDIT_VALIDITY_MONTHS = 6;
 
+    private final Map<Long, Object> inJvmUserLocks = new ConcurrentHashMap<>();
     private final CreditTransactionRepository creditRepo;
     private final UnlockedCourseRepository unlockedCourseRepo;
 
@@ -121,8 +123,12 @@ public class CreditWalletService {
             userRepository.findByIdForUpdate(user.getId());
         }
 
-        // In-JVM lock fallback when running without DB row lock (e.g. mocked unit tests)
-        synchronized (("user-wallet-lock:" + user.getId()).intern()) {
+        // In-JVM lock fallback without pooling user strings in StringTable
+        if (inJvmUserLocks.size() > 5000) {
+            inJvmUserLocks.clear();
+        }
+        Object userLock = inJvmUserLocks.computeIfAbsent(user.getId(), k -> new Object());
+        synchronized (userLock) {
             LocalDateTime now = LocalDateTime.now();
             int activeBalance = getActiveBalance(user.getId());
             if (activeBalance < COURSE_UNLOCK_CREDIT_COST) {
@@ -172,29 +178,31 @@ public class CreditWalletService {
             creditRepo.save(debitTx);
 
             // 3. Unlock the course for 6 months (180 days / Full Semester)
-            LocalDateTime rewardExpiresAt = LocalDateTime.now().plusMonths(DEFAULT_CREDIT_VALIDITY_MONTHS);
+            LocalDateTime effectiveExpiresAt = LocalDateTime.now().plusMonths(DEFAULT_CREDIT_VALIDITY_MONTHS);
 
             if (teacher != null) {
                 Optional<UnlockedCourse> existing = unlockedCourseRepo.findByUserIdAndCourseIdAndTeacherId(user.getId(), course.getId(), teacher.getId());
                 if (existing.isPresent()) {
                     UnlockedCourse uc = existing.get();
                     LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(now)) ? uc.getExpiresAt() : now;
-                    uc.setExpiresAt(base.plusMonths(DEFAULT_CREDIT_VALIDITY_MONTHS));
+                    effectiveExpiresAt = base.plusMonths(DEFAULT_CREDIT_VALIDITY_MONTHS);
+                    uc.setExpiresAt(effectiveExpiresAt);
                     uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
                     unlockedCourseRepo.save(uc);
                 } else {
-                    unlockedCourseRepo.save(new UnlockedCourse(user, course, teacher, UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
+                    unlockedCourseRepo.save(new UnlockedCourse(user, course, teacher, UnlockSource.CONTRIBUTION_REWARD, effectiveExpiresAt));
                 }
             } else {
                 Optional<UnlockedCourse> existing = unlockedCourseRepo.findByUserIdAndCourseIdAndTeacherIsNull(user.getId(), course.getId());
                 if (existing.isPresent()) {
                     UnlockedCourse uc = existing.get();
                     LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(now)) ? uc.getExpiresAt() : now;
-                    uc.setExpiresAt(base.plusMonths(DEFAULT_CREDIT_VALIDITY_MONTHS));
+                    effectiveExpiresAt = base.plusMonths(DEFAULT_CREDIT_VALIDITY_MONTHS);
+                    uc.setExpiresAt(effectiveExpiresAt);
                     uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
                     unlockedCourseRepo.save(uc);
                 } else {
-                    unlockedCourseRepo.save(new UnlockedCourse(user, course, UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
+                    unlockedCourseRepo.save(new UnlockedCourse(user, course, UnlockSource.CONTRIBUTION_REWARD, effectiveExpiresAt));
                 }
             }
 
@@ -204,7 +212,7 @@ public class CreditWalletService {
             Map<String, Object> result = new HashMap<>();
             result.put("success", true);
             result.put("courseCode", course.getCode());
-            result.put("expiresAt", rewardExpiresAt);
+            result.put("expiresAt", effectiveExpiresAt);
             result.put("remainingBalance", remainingBalance);
             if (teacher != null) {
                 result.put("teacherId", teacher.getId());
@@ -229,13 +237,17 @@ public class CreditWalletService {
         if (expiredList.isEmpty()) return;
 
         for (CreditTransaction batch : expiredList) {
+            User u = batch.getUser();
+            if (userRepository != null && u != null && u.getId() != null) {
+                userRepository.findByIdForUpdate(u.getId());
+            }
             int unspent = batch.getRemainingAmount();
             if (unspent > 0) {
                 batch.setRemainingAmount(0);
                 creditRepo.save(batch);
 
                 CreditTransaction expiredTx = new CreditTransaction(
-                        batch.getUser(),
+                        u,
                         -unspent,
                         0,
                         CreditTransactionType.EXPIRED,
@@ -244,7 +256,7 @@ public class CreditWalletService {
                         null
                 );
                 creditRepo.save(expiredTx);
-                log.info("Expired {} unused credits for user {}", unspent, batch.getUser().getEmail());
+                log.info("Expired {} unused credits for user {}", unspent, u != null ? u.getEmail() : "unknown");
             }
         }
     }

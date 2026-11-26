@@ -128,12 +128,11 @@ public class RateLimitFilter implements Filter {
             return;
         }
 
-        // Whitelist static files, h2 console, uploads, SSE sync streams, mail-relay challenge callbacks, chat read polling, and admin read analytics
+        // Whitelist static files, h2 console, uploads, SSE sync streams, chat read polling, and admin read analytics
         if (path.startsWith("/h2-console") ||
             path.startsWith("/static") ||
             path.startsWith("/uploads") ||
             path.startsWith("/api/sync") ||
-            "/api/auth/mail-relay-verify".equals(path) ||
             (path.startsWith("/api/chat") && "GET".equalsIgnoreCase(method)) ||
             (path.startsWith("/api/admin") && "GET".equalsIgnoreCase(method))) {
             filterChain.doFilter(servletRequest, servletResponse);
@@ -157,6 +156,13 @@ public class RateLimitFilter implements Filter {
                              "DELETE".equalsIgnoreCase(method) || "PATCH".equalsIgnoreCase(method);
 
         if (isMutation) {
+            if (lastMutationTimes.size() > 25_000) {
+                long expiry = System.currentTimeMillis() - 60_000L;
+                lastMutationTimes.entrySet().removeIf(e -> e.getValue() < expiry);
+                if (lastMutationTimes.size() > 25_000) {
+                    lastMutationTimes.clear();
+                }
+            }
             String burstKey = clientIdentifier + ":" + method + ":" + path;
             long now = System.currentTimeMillis();
             Long lastTime = lastMutationTimes.put(burstKey, now);
@@ -190,6 +196,15 @@ public class RateLimitFilter implements Filter {
         // 3. Multi-tier Token Bucket Enforcement
         if (buckets.size() > 25_000) {
             cleanupIdleBuckets();
+            if (buckets.size() > 25_000) {
+                // Hard cap against unique-IP flood inside idle window: trim ~20% oldest entries
+                int removed = 0;
+                int targetRemove = 5_000;
+                for (String key : buckets.keySet()) {
+                    buckets.remove(key);
+                    if (++removed >= targetRemove) break;
+                }
+            }
         }
         String tierKey = getTierKey(path, method);
         String bucketKey = clientIdentifier + ":" + tierKey;

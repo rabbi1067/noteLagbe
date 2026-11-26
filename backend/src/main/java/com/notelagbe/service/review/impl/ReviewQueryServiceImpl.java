@@ -37,14 +37,14 @@ public class ReviewQueryServiceImpl implements ReviewQueryService {
     }
 
     @Override
-    @Cacheable(value = "course_reviews", key = "#courseCode.toLowerCase()", unless = "#result == null")
+    @Cacheable(value = "course_reviews", key = "#courseCode.trim().toLowerCase()", unless = "#result == null")
     public List<ReviewResponseDto> getApprovedReviewsForCourse(String courseCode) {
         Course course = courseRepository.findByCodeIgnoreCase(courseCode.trim())
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + courseCode));
 
         List<Review> reviews = reviewRepository.findByCourseIdAndStatusOrderByCreatedAtDesc(
                 course.getId(), ReviewStatus.APPROVED);
-        return reviewMapper.toDtoList(reviews);
+        return sanitizePublicDtos(reviewMapper.toDtoList(reviews));
     }
 
     @Override
@@ -52,7 +52,7 @@ public class ReviewQueryServiceImpl implements ReviewQueryService {
     public List<ReviewResponseDto> getApprovedReviewsForTeacher(Long teacherId) {
         List<Review> reviews = reviewRepository.findByTeacherIdAndStatusOrderByCreatedAtDesc(
                 teacherId, ReviewStatus.APPROVED);
-        return reviewMapper.toDtoList(reviews);
+        return sanitizePublicDtos(reviewMapper.toDtoList(reviews));
     }
 
     @Override
@@ -60,6 +60,17 @@ public class ReviewQueryServiceImpl implements ReviewQueryService {
     public List<ReviewResponseDto> getRecentApprovedReviews() {
         List<Review> reviews = reviewRepository.findByStatusOrderByCreatedAtDesc(
                 ReviewStatus.APPROVED, PageRequest.of(0, 30));
-        return reviewMapper.toDtoList(reviews);
+        return sanitizePublicDtos(reviewMapper.toDtoList(reviews));
+    }
+
+    private List<ReviewResponseDto> sanitizePublicDtos(List<ReviewResponseDto> dtos) {
+        if (dtos == null) return java.util.Collections.emptyList();
+        for (ReviewResponseDto dto : dtos) {
+            if (dto != null) {
+                // Public endpoints must never expose reviewer email addresses
+                dto.setStudentEmail(null);
+            }
+        }
+        return dtos;
     }
 }

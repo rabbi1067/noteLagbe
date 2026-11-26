@@ -44,7 +44,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="dark w-full max-w-full overflow-x-hidden" suppressHydrationWarning>
+    <html lang="en" className="dark w-full max-w-full overflow-x-clip" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://notelagbe-backend.onrender.com" crossOrigin="" />
         <link rel="dns-prefetch" href="https://notelagbe-backend.onrender.com" />
@@ -63,12 +63,12 @@ export default function RootLayout({
           }}
         />
       </head>
-      <body className={`${inter.className} min-h-screen flex flex-col w-full max-w-full overflow-x-hidden bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 antialiased`}>
+      <body className={`${inter.className} min-h-screen flex flex-col w-full max-w-full overflow-x-clip bg-slate-50 dark:bg-[#090d16] text-slate-900 dark:text-slate-100 antialiased`}>
         <ThemeProvider>
           <LanguageProvider>
             <AuthProvider>
               <Navbar />
-              <main className="flex-1 w-full max-w-full min-w-0 overflow-x-hidden pb-20 sm:pb-24 lg:pb-0">
+              <main className="flex-1 w-full max-w-full min-w-0 overflow-x-clip pb-20 sm:pb-24 lg:pb-0">
                 {children}
               </main>
               <Footer />

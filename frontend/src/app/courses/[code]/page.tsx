@@ -148,10 +148,15 @@ export default function CourseDetailPage() {
   const [submittingReview, setSubmittingReview] = useState(false);
   const [hasReviewedCourse, setHasReviewedCourse] = useState(false);
 
+  const courseRef = React.useRef<any>(course);
+  useEffect(() => {
+    courseRef.current = course;
+  }, [course]);
+
   // Silent background revalidation without blocking user or resetting UI
   const loadCourseData = useCallback(async (isSilent = false, forceFresh = false) => {
     if (!code) return;
-    if (!isSilent && !course) {
+    if (!isSilent && !courseRef.current) {
       setLoading(true);
     }
     try {
@@ -186,7 +191,7 @@ export default function CourseDetailPage() {
     } finally {
       setLoading(false);
     }
-  }, [code, course, user?.id]);
+  }, [code, user?.id]);
 
   useEffect(() => {
     if (code) {
@@ -645,12 +650,13 @@ export default function CourseDetailPage() {
   const diffPercent = reviewCount > 0 ? diffStats.percent : 0;
 
   const formatReviewDate = (dateStr?: string) => {
-    if (!dateStr) return "4/16/2026";
+    if (!dateStr) return language === "bn" ? "সাম্প্রতিক" : "Recent";
     try {
       const d = new Date(dateStr);
+      if (Number.isNaN(d.getTime())) return language === "bn" ? "সাম্প্রতিক" : "Recent";
       return `${d.getMonth() + 1}/${d.getDate()}/${d.getFullYear()}`;
     } catch {
-      return "4/16/2026";
+      return language === "bn" ? "সাম্প্রতিক" : "Recent";
     }
   };
 

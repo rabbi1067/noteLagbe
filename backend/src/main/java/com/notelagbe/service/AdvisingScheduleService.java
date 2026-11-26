@@ -218,7 +218,7 @@ public class AdvisingScheduleService {
      */
     @Transactional
     public Map<String, Object> resetToDefaultCatalog(String semester) {
-        String targetSemester = (semester != null && !semester.trim().isEmpty()) ? semester.trim() : DEFAULT_SEMESTER;
+        String targetSemester = DEFAULT_SEMESTER;
         sectionRepository.deleteMasterSectionsBySemester(targetSemester);
         seedDefaultSections();
         long count = sectionRepository.countMasterSectionsBySemester(targetSemester);
@@ -319,6 +319,10 @@ public class AdvisingScheduleService {
                 .filter(c -> !c.isEmpty())
                 .distinct()
                 .collect(Collectors.toList());
+
+        if (cleanCourseCodes.size() > 10) {
+            throw new IllegalArgumentException("You can select up to 10 courses at a time to generate conflict-free routines.");
+        }
 
         // Fetch sections for each course
         List<List<OfferedSection>> courseSectionsList = new ArrayList<>();
@@ -562,7 +566,7 @@ public class AdvisingScheduleService {
         // 1. Gather all active slots
         Map<String, List<TimeSlot>> daySlots = new HashMap<>();
         Set<String> activeDays = new TreeSet<>();
-        int totalCredits = 0;
+        double totalCredits = 0.0;
 
         for (OfferedSection s : sections) {
             totalCredits += (s.getCredits() != null ? s.getCredits() : 3.0);
@@ -797,7 +801,7 @@ public class AdvisingScheduleService {
         public int rank;
         public int activeDaysCount;
         public List<String> activeDays;
-        public int totalCredits;
+        public double totalCredits;
         public double totalGapMinutes;
         public int facultyMatchCount;
         public int outsideWindowCount;
@@ -904,8 +908,12 @@ public class AdvisingScheduleService {
             }
 
             Matcher facM = facPattern.matcher(chunk);
-            String facInit = facM.find() ? facM.group(1).trim().toUpperCase() : "TBA";
-            String facName = facM.group(2) != null ? facM.group(2).trim() : "To Be Announced";
+            String facInit = "TBA";
+            String facName = "To Be Announced";
+            if (facM.find()) {
+                facInit = facM.group(1) != null ? facM.group(1).trim().toUpperCase() : "TBA";
+                facName = facM.group(2) != null && !facM.group(2).trim().isEmpty() ? facM.group(2).trim() : "To Be Announced";
+            }
 
             Matcher seatsM = seatsPattern.matcher(chunk);
             int seats = 40;

@@ -61,7 +61,11 @@ function isSafeInspectionHost(urlStr: string): boolean {
     }
     const isCloudinary = host === "res.cloudinary.com" || host.endsWith(".cloudinary.com");
     const isCloudflareR2 = host.endsWith(".r2.cloudflarestorage.com") || host.endsWith(".r2.dev");
-    const isNoteLagbe = host.endsWith("notelagbe.com") || host.includes("vercel.app") || host.includes("onrender.com");
+    const isNoteLagbe =
+      host === "notelagbe.com" ||
+      host.endsWith(".notelagbe.com") ||
+      host.endsWith(".vercel.app") ||
+      host.endsWith(".onrender.com");
     return isCloudinary || isCloudflareR2 || isNoteLagbe;
   } catch {
     return false;
@@ -78,10 +82,18 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // 🛡️ Sliding Window Rate Limiter: Protect Gemini AI quotas from automated loops
+    // Enforce administrative clearance (matching backend AiReviewController)
     const userRole = authCheck.user?.role;
     const isStaff = userRole === "ROLE_SUPER_ADMIN" || userRole === "ROLE_ADMIN" || userRole === "ROLE_MANAGER";
-    const maxAllowedRequests = isStaff ? 25 : 5;
+    if (!isStaff) {
+      return NextResponse.json(
+        { success: false, error: "Forbidden: Administrator or moderator clearance required." },
+        { status: 403 }
+      );
+    }
+
+    // 🛡️ Sliding Window Rate Limiter: Protect Gemini AI quotas from automated loops
+    const maxAllowedRequests = 25;
 
     const userIdentifier = authCheck.user?.id || authCheck.user?.email;
     const clientKey = getClientIdentifier(req, userIdentifier);
@@ -131,10 +143,7 @@ export async function POST(req: NextRequest) {
     } = body;
 
     const isBangla = language === "bn";
-    const apiKey =
-      process.env.GEMINI_API_KEY ||
-      process.env.GOOGLE_API_KEY ||
-      process.env.NEXT_PUBLIC_GEMINI_API_KEY;
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
 
     // 🛡️ Handle Subscription Payment Rejection Note generation
     if (body.kind === "PAYMENT" || resourceType === "PAYMENT") {
@@ -246,7 +255,16 @@ Keep it under 35 words. Return JSON strictly: { "suggestion": "..." }`;
 
         if (inspectionUrl && /^https?:\/\//i.test(inspectionUrl) && isSafeInspectionHost(inspectionUrl)) {
           try {
-            const fetchRes = await fetch(inspectionUrl, { signal: AbortSignal.timeout(8000) });
+            let fetchRes = await fetch(inspectionUrl, {
+              redirect: "manual",
+              signal: AbortSignal.timeout(8000),
+            });
+            if (fetchRes.status >= 300 && fetchRes.status < 400) {
+              const loc = fetchRes.headers.get("location");
+              if (loc && isSafeInspectionHost(loc)) {
+                fetchRes = await fetch(loc, { redirect: "manual", signal: AbortSignal.timeout(8000) });
+              }
+            }
             if (fetchRes.ok) {
               const arrayBuf = await fetchRes.arrayBuffer();
               const buf = Buffer.from(arrayBuf);
@@ -410,11 +428,15 @@ Return STRICT JSON ONLY matching this schema:
       }
     }
 
-    // 2. Fallback to Backend AI Service (in case GEMINI_API_KEY is configured on Render backend)
+    // 2. Fallback to Backend AI Service (forwarding Authorization header cleanly)
+    const authHeader = req.headers.get("authorization") || "";
     try {
       const backendAiRes = await fetch(`${backendBase}/api/ai/suggest-reject-note`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(authHeader ? { Authorization: authHeader } : {}),
+        },
         body: JSON.stringify(body),
         signal: AbortSignal.timeout(6000),
       });

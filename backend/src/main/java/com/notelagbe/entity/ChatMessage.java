@@ -26,7 +26,7 @@ public class ChatMessage {
     @Column(nullable = false)
     private String senderName;
 
-    @Column(nullable = false)
+    @Column(nullable = true)
     private String senderEmail;
 
     private String senderAvatarUrl;

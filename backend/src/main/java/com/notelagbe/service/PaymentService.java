@@ -144,10 +144,11 @@ public class PaymentService {
     }
 
     public List<Subscription> getSubscriptions(Boolean activeOnly) {
-        List<Subscription> list = subscriptionRepository.findAll(Sort.by(Sort.Direction.DESC, "startDate"));
         List<Subscription> filtered = Boolean.TRUE.equals(activeOnly)
-                ? list.stream().filter(s -> s.isActive() && !s.isExpired()).toList()
-                : list;
+                ? subscriptionRepository.findByActiveTrueOrderByStartDateDesc().stream()
+                        .filter(s -> s.isActive() && !s.isExpired())
+                        .toList()
+                : subscriptionRepository.findAllByOrderByStartDateDesc();
 
         if (filtered.isEmpty()) {
             return filtered;
@@ -256,6 +257,9 @@ public class PaymentService {
         if (pr.getStatus() == PaymentStatus.APPROVED) {
             throw new ApiException("Payment is already approved!");
         }
+        if (pr.getStatus() == PaymentStatus.REJECTED) {
+            throw new ApiException("A rejected payment request cannot be approved. Student must submit a new payment transaction.");
+        }
 
         pr.setStatus(PaymentStatus.APPROVED);
         pr.setAdminNotes(adminNotes);
@@ -302,7 +306,7 @@ public class PaymentService {
                 sub.setUsedCoursesCount(unlockedCount);
                 subscriptionRepository.save(sub);
             } catch (Exception e) {
-                // Ignore parse errors, user can still unlock via quota
+                log.warn("Ignored malformed selectedCoursesJson on payment {}: {}", paymentId, e.getMessage());
             }
         }
 
@@ -343,11 +347,15 @@ public class PaymentService {
     @CacheEvict(value = {"courses", "course_details", "admin_analytics", "admin_stats"}, allEntries = true)
     @Transactional
     public PaymentRequest rejectPayment(Long paymentId, String adminNotes) {
-        PaymentRequest pr = paymentRequestRepository.findById(paymentId)
+        PaymentRequest pr = paymentRequestRepository.findByIdForUpdate(paymentId)
+                .or(() -> paymentRequestRepository.findById(paymentId))
                 .orElseThrow(() -> new ResourceNotFoundException("Payment request not found: " + paymentId));
 
         if (pr.getStatus() == PaymentStatus.APPROVED) {
             throw new ApiException("An already approved payment cannot be rejected directly.");
+        }
+        if (pr.getStatus() == PaymentStatus.REJECTED) {
+            throw new ApiException("Payment request is already rejected.");
         }
 
         pr.setStatus(PaymentStatus.REJECTED);

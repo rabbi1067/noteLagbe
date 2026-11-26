@@ -59,10 +59,10 @@ public class ActivityLogService {
     /**
      * Log an action with detailed metadata, client IP, and device info.
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ActivityLog logActivity(String action, String actionType, String details, String userEmail, String userName, String userRole, String ipAddress, String deviceInfo, String status) {
         try {
-            String safeIp = clip((ipAddress != null && !ipAddress.isBlank()) ? ipAddress : "127.0.0.1", 58);
+            String safeIp = clip(sanitizeIpOrDefault(ipAddress), 58);
             String safeDevice = clip((deviceInfo != null && !deviceInfo.isBlank()) ? deviceInfo : "Web Client", 145);
             ActivityLog entry = new ActivityLog(
                     clip(action != null ? action : "UNKNOWN", 100),
@@ -87,7 +87,7 @@ public class ActivityLogService {
     /**
      * Legacy Overload without deviceInfo.
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ActivityLog logActivity(String action, String actionType, String details, String userEmail, String userName, String userRole, String ipAddress, String status) {
         return logActivity(action, actionType, details, userEmail, userName, userRole, ipAddress, "Web Client", status);
     }
@@ -95,7 +95,7 @@ public class ActivityLogService {
     /**
      * Overload accepting User object and IP.
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ActivityLog logActivity(String action, String actionType, String details, User user, String ipAddress, String status) {
         String email = user != null ? user.getEmail() : "system@seu.edu.bd";
         String name = user != null ? user.getName() : "System Automated";
@@ -106,7 +106,7 @@ public class ActivityLogService {
     /**
      * Overload extracting IP, User-Agent device, and user from HttpServletRequest.
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ActivityLog logActivity(String action, String actionType, String details, User user, HttpServletRequest request) {
         String clientIp = getClientIp(request);
         String deviceInfo = getDeviceInfo(request);
@@ -119,11 +119,33 @@ public class ActivityLogService {
     /**
      * Helper specifically for Authentication actions (Logins, SSO, Register).
      */
-    @Transactional
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
     public ActivityLog logAuth(String action, String details, String email, String name, String role, HttpServletRequest request, String status) {
         String clientIp = getClientIp(request);
         String deviceInfo = getDeviceInfo(request);
         return logActivity(action, "AUTH", details, email, name, role, clientIp, deviceInfo, status != null ? status : "SUCCESS");
+    }
+
+    private static String sanitizeIpCandidate(String raw) {
+        if (raw == null) return null;
+        String trimmed = raw.trim();
+        if (trimmed.isEmpty() || trimmed.length() > 45) return null;
+        for (int i = 0; i < trimmed.length(); i++) {
+            char ch = trimmed.charAt(i);
+            boolean allowed = (ch >= '0' && ch <= '9')
+                    || (ch >= 'a' && ch <= 'f')
+                    || (ch >= 'A' && ch <= 'F')
+                    || ch == '.' || ch == ':';
+            if (!allowed) return null;
+        }
+        return trimmed;
+    }
+
+    private static String sanitizeIpOrDefault(String raw) {
+        String clean = sanitizeIpCandidate(raw);
+        if (clean == null) return "127.0.0.1";
+        if ("0:0:0:0:0:0:0:1".equals(clean) || "::1".equals(clean)) return "127.0.0.1";
+        return clean;
     }
 
     /**
@@ -135,41 +157,37 @@ public class ActivityLogService {
         // Priority 1: Verified Cloudflare tunnel (only trust if CF-Ray is present)
         String cfRay = request.getHeader("CF-Ray");
         if (cfRay != null && !cfRay.isBlank()) {
-            String cfIp = request.getHeader("CF-Connecting-IP");
-            if (cfIp != null && !cfIp.isBlank() && !"unknown".equalsIgnoreCase(cfIp)) {
-                return cfIp.trim();
+            String cfIp = sanitizeIpCandidate(request.getHeader("CF-Connecting-IP"));
+            if (cfIp != null) {
+                return cfIp;
             }
         }
 
         // Priority 2: Reverse Proxy (Render / Vercel):
-        // Reverse proxies append client IP to the end. Parse right-to-left to prevent header spoofing.
+        // Parse right-to-left to pick the closest untrusted hop and reject non-IP header spoofing
         String xf = request.getHeader("X-Forwarded-For");
-        if (xf != null && !xf.isBlank() && !"unknown".equalsIgnoreCase(xf)) {
+        if (xf != null && !xf.isBlank()) {
             String[] ips = xf.split(",");
             for (int i = ips.length - 1; i >= 0; i--) {
-                String clean = ips[i].trim();
-                if (!clean.isEmpty() && !"unknown".equalsIgnoreCase(clean) && !isInternalIp(clean)) {
+                String clean = sanitizeIpCandidate(ips[i]);
+                if (clean != null && !isInternalIp(clean)) {
                     return clean;
                 }
             }
             for (int i = ips.length - 1; i >= 0; i--) {
-                String clean = ips[i].trim();
-                if (!clean.isEmpty() && !"unknown".equalsIgnoreCase(clean)) {
+                String clean = sanitizeIpCandidate(ips[i]);
+                if (clean != null) {
                     return clean;
                 }
             }
         }
 
-        String realIp = request.getHeader("X-Real-IP");
-        if (realIp != null && !realIp.isBlank() && !"unknown".equalsIgnoreCase(realIp)) {
-            return realIp.trim();
+        String realIp = sanitizeIpCandidate(request.getHeader("X-Real-IP"));
+        if (realIp != null) {
+            return realIp;
         }
 
-        String remote = request.getRemoteAddr();
-        if ("0:0:0:0:0:0:0:1".equals(remote) || "::1".equals(remote)) {
-            return "127.0.0.1";
-        }
-        return remote != null ? remote : "127.0.0.1";
+        return sanitizeIpOrDefault(request.getRemoteAddr());
     }
 
     private static boolean isInternalIp(String ip) {

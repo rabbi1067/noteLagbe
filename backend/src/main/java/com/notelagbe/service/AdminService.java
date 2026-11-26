@@ -370,6 +370,7 @@ public class AdminService {
         );
     }
 
+    @org.springframework.cache.annotation.CacheEvict(value = {"courses", "course_details", "admin_analytics", "admin_stats"}, allEntries = true)
     @Transactional
     public void deleteStaff(Long id, User currentUser) {
         if (currentUser.getId().equals(id)) {
@@ -400,8 +401,11 @@ public class AdminService {
         // 4. Delete waiver requests
         waiverRequestRepository.deleteByUserId(userId);
 
-        // 5. Delete payment requests
+        // 5. Delete payment requests and wallet credit transactions
         paymentRequestRepository.deleteByUserId(userId);
+        if (creditTransactionRepository != null) {
+            creditTransactionRepository.deleteByUserId(userId);
+        }
 
         // 6. Delete user course reviews & reviews
         userCourseReviewRepository.deleteByUserId(userId);

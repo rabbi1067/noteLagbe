@@ -247,6 +247,8 @@ public class AdminController {
             throw ex;
         }
         activityLogService.clearAllLogs();
+        logAdminAction(actor, "LOGS_CLEARED", "SYSTEM",
+                formatActorPrefix(actor) + " permanently cleared all historical activity & security audit logs");
         return ResponseEntity.ok(Map.of("message", "All activity & security audit logs have been cleared successfully."));
     }
 
@@ -990,10 +992,17 @@ public class AdminController {
         int quota = 6;
         String notes = "Approved by Admin";
         if (body != null) {
-            if (body.containsKey("grantedCoursesCount")) {
-                quota = Integer.parseInt(body.get("grantedCoursesCount").toString());
+            if (body.get("grantedCoursesCount") != null) {
+                try {
+                    quota = Integer.parseInt(body.get("grantedCoursesCount").toString().trim());
+                } catch (NumberFormatException e) {
+                    throw new ApiException("grantedCoursesCount must be a valid integer between 1 and 200", HttpStatus.BAD_REQUEST);
+                }
+                if (quota < 1 || quota > 200) {
+                    throw new ApiException("grantedCoursesCount must be between 1 and 200", HttpStatus.BAD_REQUEST);
+                }
             }
-            if (body.containsKey("notes")) {
+            if (body.get("notes") != null) {
                 notes = body.get("notes").toString();
             }
         }
@@ -1080,6 +1089,7 @@ public class AdminController {
     // ==========================================
     // System Settings & Admin Profile
     // ==========================================
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
     @GetMapping("/settings")
     public ResponseEntity<Map<String, Object>> getSystemSettings() {
         return ResponseEntity.ok(emailService.getSettingsSummary());
@@ -1118,6 +1128,7 @@ public class AdminController {
         return ResponseEntity.ok(summary);
     }
 
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
     @PostMapping("/settings/send-test-email")
     public ResponseEntity<Map<String, Object>> sendTestEmail(
             @RequestBody(required = false) Map<String, String> body,
@@ -1154,19 +1165,28 @@ public class AdminController {
     @GetMapping("/profile")
     public ResponseEntity<Map<String, Object>> getAdminProfile(
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        return ResponseEntity.ok(adminService.getAdminProfile(userDetails.getUser()));
+        User actor = resolveActor(userDetails);
+        if (actor == null) {
+            throw new ApiException("Authentication required", HttpStatus.UNAUTHORIZED);
+        }
+        return ResponseEntity.ok(adminService.getAdminProfile(actor));
     }
 
     @PutMapping("/profile")
     public ResponseEntity<Map<String, Object>> updateAdminProfile(
-            @RequestBody Map<String, String> body,
+            @RequestBody(required = false) Map<String, String> body,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
+        User actor = resolveActor(userDetails);
+        if (actor == null) {
+            throw new ApiException("Authentication required", HttpStatus.UNAUTHORIZED);
+        }
+        Map<String, String> safeBody = body != null ? body : Map.of();
         return ResponseEntity.ok(adminService.updateAdminProfile(
-                userDetails.getUser(),
-                body.get("name"),
-                body.get("phone"),
-                body.get("address"),
-                body.containsKey("avatarUrl") ? body.get("avatarUrl") : null
+                actor,
+                safeBody.get("name"),
+                safeBody.get("phone"),
+                safeBody.get("address"),
+                safeBody.containsKey("avatarUrl") ? safeBody.get("avatarUrl") : null
         ));
     }
 
@@ -1174,7 +1194,11 @@ public class AdminController {
     public ResponseEntity<Map<String, Object>> uploadAdminAvatar(
             @RequestParam("file") MultipartFile file,
             @AuthenticationPrincipal CustomUserDetails userDetails) throws IOException {
-        com.notelagbe.dto.UserProfileResponse up = authService.uploadAvatar(userDetails.getUser(), file);
+        User actor = resolveActor(userDetails);
+        if (actor == null) {
+            throw new ApiException("Authentication required", HttpStatus.UNAUTHORIZED);
+        }
+        com.notelagbe.dto.UserProfileResponse up = authService.uploadAvatar(actor, file);
         return ResponseEntity.ok(Map.of(
                 "success", true,
                 "avatarUrl", up.getAvatarUrl() != null ? up.getAvatarUrl() : "",
@@ -1185,7 +1209,11 @@ public class AdminController {
     @DeleteMapping("/avatar")
     public ResponseEntity<Map<String, Object>> removeAdminAvatar(
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        authService.removeAvatar(userDetails.getUser());
+        User actor = resolveActor(userDetails);
+        if (actor == null) {
+            throw new ApiException("Authentication required", HttpStatus.UNAUTHORIZED);
+        }
+        authService.removeAvatar(actor);
         return ResponseEntity.ok(Map.of(
                 "success", true,
                 "avatarUrl", "",

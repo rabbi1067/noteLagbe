@@ -776,6 +776,7 @@ export default function AdminDashboardPage() {
   const [loadingTeacherCourses, setLoadingTeacherCourses] = useState(false);
   const [savingCourseVideo, setSavingCourseVideo] = useState(false);
   const [resCourseVideoUrl, setResCourseVideoUrl] = useState("");
+  const initialResCourseVideoRef = useRef<string>("");
   const [resFileUrl, setResFileUrl] = useState("");
   const [resFileName, setResFileName] = useState("");
   const [resFileSize, setResFileSize] = useState("");
@@ -1678,9 +1679,11 @@ export default function AdminDashboardPage() {
               if (Array.isArray(camps)) setPricingCampaigns(camps);
             }).catch(() => {})
           : Promise.resolve(),
-        api.admin.getActivityLogs({ page: 1, size: 15 }).then((logData) => {
-          if (logData?.totalItems !== undefined) setActivityLogsTotalCount(logData.totalItems || 0);
-        }).catch(() => {}),
+        (isSuperAdmin && activeTab !== "activityLogs")
+          ? api.admin.getActivityLogs({ page: 1, size: 15 }).then((logData) => {
+              if (logData?.totalItems !== undefined) setActivityLogsTotalCount(logData.totalItems || 0);
+            }).catch(() => {})
+          : Promise.resolve(),
       ]);
     } catch (err: any) {
       toast.error(err.message || "Failed to load admin data");
@@ -2039,6 +2042,7 @@ export default function AdminDashboardPage() {
     setResFileUrl("");
     setResFileName("");
     setResFileSize("");
+    initialResCourseVideoRef.current = "";
     setResCourseVideoUrl("");
   };
 
@@ -2056,6 +2060,7 @@ export default function AdminDashboardPage() {
     setResFileSize("");
     setResSemester(getCurrentAcademicSemester());
     setResYear(new Date().getFullYear());
+    initialResCourseVideoRef.current = "";
     setResCourseVideoUrl("");
     setShowResourceModal(true);
   };
@@ -2079,6 +2084,7 @@ export default function AdminDashboardPage() {
     setResYear(r.academicYear || 2026);
     const matchedCourse = courses.find((c) => c.code?.toUpperCase() === r.course?.code?.toUpperCase());
     const existingVideo = r.videoUrl || matchedCourse?.videoUrl || "";
+    initialResCourseVideoRef.current = existingVideo;
     setResCourseVideoUrl(existingVideo);
     if (r.teacher?.id && r.course?.code) {
       api.teachers.getCourses(Number(r.teacher.id)).then((tchCourses: any[]) => {
@@ -2086,6 +2092,7 @@ export default function AdminDashboardPage() {
           (tc: any) => (tc.course?.code || tc.code)?.toUpperCase() === r.course?.code?.toUpperCase()
         );
         if (found?.videoUrl) {
+          initialResCourseVideoRef.current = found.videoUrl;
           setResCourseVideoUrl(found.videoUrl);
         }
       }).catch(() => {});
@@ -2190,9 +2197,10 @@ export default function AdminDashboardPage() {
         });
     }
 
-    // If resCourseVideoUrl was modified while editing/uploading, update course video optimistically in background
-    if (resCourseCode && resCourseVideoUrl !== undefined) {
-      const cleanVid = resCourseVideoUrl.trim();
+    // Update course/faculty video ONLY if the video input was actually modified by admin
+    const cleanVid = (resCourseVideoUrl || "").trim();
+    const initialVid = (initialResCourseVideoRef.current || "").trim();
+    if (resCourseCode && cleanVid !== initialVid) {
       setCourses((prev) =>
         prev.map((c) =>
           c.code?.toUpperCase() === resCourseCode.toUpperCase()
@@ -4932,12 +4940,12 @@ export default function AdminDashboardPage() {
                 {/* Logout Action */}
                 <div className="p-1">
                   <button
-                    onClick={() => {
+                    onClick={async () => {
                       setProfileDropdownOpen(false);
+                      await Promise.resolve(logout(false));
                       if (typeof window !== "undefined") {
                         window.location.replace("/");
                       }
-                      logout(false);
                     }}
                     className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 font-bold transition-all group cursor-pointer"
                   >
@@ -5445,11 +5453,11 @@ export default function AdminDashboardPage() {
                 <ExternalLink className="w-3 h-3 text-slate-500 dark:text-slate-400" />
               </Link>
               <button
-                onClick={() => {
+                onClick={async () => {
+                  await Promise.resolve(logout(false));
                   if (typeof window !== "undefined") {
                     window.location.replace("/");
                   }
-                  logout(false);
                 }}
                 className="p-2 rounded-xl bg-white hover:bg-rose-50 dark:bg-slate-800 dark:hover:bg-rose-950/60 text-slate-500 hover:text-rose-600 dark:text-slate-400 dark:hover:text-rose-400 transition-colors border border-slate-200 dark:border-slate-700/60 shadow-2xs cursor-pointer"
                 title="Log out"

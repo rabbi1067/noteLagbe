@@ -163,6 +163,26 @@ export async function computeAutoPortraitRotations(
   files: File[],
   manualRotations?: Record<number, number>
 ): Promise<AutoRotationAnalysis> {
+  // Fast path: if every image already has an explicit rotation override, skip the extra full-bitmap decode pass
+  const allImagesExplicit =
+    Boolean(manualRotations) &&
+    files.every((file, idx) => !isImageFileObject(file) || manualRotations?.[idx] !== undefined);
+  if (allImagesExplicit) {
+    const rotations: Record<number, RotationDegrees> = {};
+    files.forEach((_, idx) => {
+      rotations[idx] =
+        manualRotations?.[idx] !== undefined
+          ? normalizeRotationDegrees(manualRotations[idx])
+          : 0;
+    });
+    return {
+      rotations,
+      autoAlignedIndices: [],
+      hasPortrait: true,
+      landscapeIndices: [],
+    };
+  }
+
   const infos: (ImageOrientationInfo | null)[] = [];
   for (const file of files) {
     if (!isImageFileObject(file)) {

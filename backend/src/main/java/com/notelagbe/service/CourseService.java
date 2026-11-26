@@ -39,6 +39,10 @@ public class CourseService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private org.springframework.cache.CacheManager cacheManager;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    @org.springframework.context.annotation.Lazy
+    private ResourceService resourceService;
+
     public CourseService(CourseRepository courseRepository,
                          TeacherCourseRepository teacherCourseRepository,
                          TeacherRepository teacherRepository,
@@ -75,10 +79,11 @@ public class CourseService {
 
         if (user != null && !isStaff) {
             Optional<Subscription> validSub = subscriptionService.getValidActiveSubscription(user.getId());
-            if (validSub.isPresent() && validSub.get().isUnlimited()) {
+            boolean hasActiveUnpausedSub = validSub.isPresent() && !validSub.get().isPaused();
+            if (hasActiveUnpausedSub && validSub.get().isUnlimited()) {
                 isAllUnlocked = true;
             } else {
-                boolean hasActiveSub = validSub.isPresent();
+                boolean hasActiveSub = hasActiveUnpausedSub;
                 List<UnlockedCourse> userUnlocks = unlockedCourseRepository.findByUserId(user.getId());
                 java.time.LocalDateTime now = java.time.LocalDateTime.now();
                 for (UnlockedCourse uc : userUnlocks) {
@@ -609,7 +614,7 @@ public class CourseService {
         return saved;
     }
 
-    @CacheEvict(value = {"courses", "course_details", "course_codes"}, allEntries = true)
+    @CacheEvict(value = {"courses", "course_details", "course_codes", "teachers", "teacher_details", "teacher_courses", "admin_analytics", "admin_stats"}, allEntries = true)
     @Transactional
     public Course createCourse(Course course, Long initialTeacherId) {
         if (course.getCode() == null || course.getCode().trim().isEmpty()) {
@@ -635,7 +640,7 @@ public class CourseService {
         return saved;
     }
 
-    @CacheEvict(value = {"courses", "course_details", "course_codes"}, allEntries = true)
+    @CacheEvict(value = {"courses", "course_details", "course_codes", "course_resources", "teacher_resources", "teachers", "teacher_details", "teacher_courses", "admin_analytics", "admin_stats"}, allEntries = true)
     @Transactional
     public Course updateCourse(String code, Map<String, Object> payload) {
         Course course = courseRepository.findByCodeIgnoreCase(code.trim())
@@ -715,7 +720,7 @@ public class CourseService {
         return updated;
     }
 
-    @CacheEvict(value = {"courses", "course_details", "course_codes"}, allEntries = true)
+    @CacheEvict(value = {"courses", "course_details", "course_codes", "course_resources", "teacher_resources", "teachers", "teacher_details", "teacher_courses", "admin_analytics", "admin_stats"}, allEntries = true)
     @Transactional
     public void deleteCourse(String code) {
         Course course = courseRepository.findByCodeIgnoreCase(code.trim())
@@ -816,7 +821,8 @@ public class CourseService {
             zos.write(readmeTxt.getBytes(StandardCharsets.UTF_8));
             zos.closeEntry();
 
-            // 3. Process each approved material into categorized folders
+            // 3. Process each approved material into categorized folders with duplicate-safe paths
+            Set<String> usedPaths = new HashSet<>();
             for (Resource r : resources) {
                 String folder = getCategoryFolder(r.getType());
                 String teacherTag = (r.getTeacher() != null && r.getTeacher().getInitial() != null && !r.getTeacher().getInitial().isBlank())
@@ -825,17 +831,40 @@ public class CourseService {
                 String safeTitle = sanitizeFilename(r.getTitle());
                 String baseFileName = teacherTag + " - " + safeTitle;
 
-                // Try downloading original document bytes if available online
-                byte[] downloadedBytes = tryDownloadUrl(r.getFileUrl(), 2500);
+                // Try fetching via ResourceService first (supports R2/local disk), then fallback to URL download
+                byte[] downloadedBytes = null;
+                if (r.getFileUrl() != null && !r.getFileUrl().isBlank()) {
+                    if (resourceService != null) {
+                        try {
+                            downloadedBytes = resourceService.fetchResourceBytes(r.getFileUrl());
+                        } catch (Exception ignored) {}
+                    }
+                    if (downloadedBytes == null) {
+                        downloadedBytes = tryDownloadUrl(r.getFileUrl(), 2500);
+                    }
+                }
                 if (downloadedBytes != null && downloadedBytes.length > 0) {
-                    zos.putNextEntry(new ZipEntry(folder + baseFileName + ".pdf"));
+                    String docExt = detectOfflineExtension(downloadedBytes, r.getFileUrl());
+                    String docPath = folder + baseFileName + docExt;
+                    int docDupe = 1;
+                    while (usedPaths.contains(docPath)) {
+                        docPath = folder + baseFileName + "_" + (docDupe++) + docExt;
+                    }
+                    usedPaths.add(docPath);
+                    zos.putNextEntry(new ZipEntry(docPath));
                     zos.write(downloadedBytes);
                     zos.closeEntry();
                 }
 
                 // Companion offline HTML viewer for this specific resource
+                String htmlPath = folder + baseFileName + ".html";
+                int htmlDupe = 1;
+                while (usedPaths.contains(htmlPath)) {
+                    htmlPath = folder + baseFileName + "_" + (htmlDupe++) + ".html";
+                }
+                usedPaths.add(htmlPath);
                 String resourceViewerHtml = buildSingleResourceOfflineHtml(course, r, baseFileName, downloadedBytes != null);
-                zos.putNextEntry(new ZipEntry(folder + baseFileName + ".html"));
+                zos.putNextEntry(new ZipEntry(htmlPath));
                 zos.write(resourceViewerHtml.getBytes(StandardCharsets.UTF_8));
                 zos.closeEntry();
             }
@@ -843,6 +872,26 @@ public class CourseService {
             zos.finish();
             zos.flush();
         }
+    }
+
+    private String detectOfflineExtension(byte[] bytes, String url) {
+        if (bytes.length >= 3 && (bytes[0] & 0xFF) == 0xFF && (bytes[1] & 0xFF) == 0xD8) return ".jpg";
+        if (bytes.length >= 4 && (bytes[0] & 0xFF) == 0x89 && bytes[1] == 'P' && bytes[2] == 'N' && bytes[3] == 'G') return ".png";
+        String lower = url != null ? url.toLowerCase(java.util.Locale.ROOT) : "";
+        if (lower.endsWith(".docx")) return ".docx";
+        if (lower.endsWith(".zip")) return ".zip";
+        if (lower.endsWith(".txt")) return ".txt";
+        return ".pdf";
+    }
+
+    private String sanitizeWebHref(String url) {
+        if (url == null) return "#";
+        String trimmed = url.trim();
+        String lower = trimmed.toLowerCase(java.util.Locale.ROOT);
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            return trimmed;
+        }
+        return "#";
     }
 
     private String getCategoryFolder(ResourceType type) {
@@ -1331,7 +1380,7 @@ NoteLagbe - By Southeast University Students, For Southeast University Students
                 r.getAcademicYear(),
                 course.getCode() + " - " + escapeHtml(course.getTitle()),
                 hasPdf ? "<a href=\"./" + escapeHtml(baseFileName) + ".pdf\" target=\"_blank\" class=\"btn btn-primary\">📄 Open Downloaded PDF</a>" : "",
-                escapeHtml(r.getFileUrl()),
+                escapeHtml(sanitizeWebHref(r.getFileUrl())),
                 hasPdf ? "<iframe src=\"./" + escapeHtml(baseFileName) + ".pdf\" class=\"viewer-frame\"></iframe>" : "<div style=\"padding: 30px; text-align: center; color: #94a3b8;\">Note summary loaded. Open Cloud Web Version for direct external stream if online.</div>",
                 r.getId()
         );

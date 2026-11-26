@@ -23,6 +23,8 @@ import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpHeaders;
@@ -550,15 +552,32 @@ public class ResourceService {
         List<ContributionRequest> crs = contributionRequestRepository.findByUploadedResourceId(id);
         contributionRequestRepository.deleteAll(crs);
 
+        String rawFileUrl = r.getFileUrl();
         resourceRepository.delete(r);
 
-        // Delete remote file from R2 or Cloudinary if applicable
-        if (r.getFileUrl() != null) {
-            String fileUrl = r.getFileUrl().trim();
-            if (r2Service.isConfigured() && (fileUrl.contains("r2_") || fileUrl.contains(".r2."))) {
-                r2Service.deleteFileByKeyOrUrl(fileUrl);
-            } else if (fileUrl.contains("cloudinary.com")) {
-                cloudinaryService.deleteFileByUrl(fileUrl);
+        // Delete remote file from R2 or Cloudinary only after the DB transaction commits
+        if (rawFileUrl != null && !rawFileUrl.isBlank()) {
+            String fileUrl = rawFileUrl.trim();
+            Runnable cleanupTask = () -> {
+                try {
+                    if (r2Service.isConfigured() && (fileUrl.contains("r2_") || fileUrl.contains(".r2.") || fileUrl.contains("r2.dev"))) {
+                        r2Service.deleteFileByKeyOrUrl(fileUrl);
+                    } else if (fileUrl.contains("cloudinary.com")) {
+                        cloudinaryService.deleteFileByUrl(fileUrl);
+                    }
+                } catch (Exception ex) {
+                    log.warn("Post-commit remote file delete failed for {}: {}", fileUrl, ex.getMessage());
+                }
+            };
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        cleanupTask.run();
+                    }
+                });
+            } else {
+                cleanupTask.run();
             }
         }
 
@@ -724,6 +743,10 @@ public class ResourceService {
                 headers.setCacheControl(CacheControl.noCache().mustRevalidate());
                 headers.add("Pragma", "no-cache");
                 headers.add("Expires", "0");
+                headers.add("X-Content-Type-Options", "nosniff");
+                headers.add("Content-Security-Policy", "sandbox");
+                headers.add("X-Content-Type-Options", "nosniff");
+                headers.add("Content-Security-Policy", "sandbox");
 
                 return ResponseEntity.ok()
                         .headers(headers)
@@ -765,12 +788,40 @@ public class ResourceService {
             } else if (fileBytes.length >= 4 && (fileBytes[0] & 0xFF) == 0x89 && fileBytes[1] == 'P' && fileBytes[2] == 'N' && fileBytes[3] == 'G') {
                 contentType = "image/png";
                 ext = ".png";
-            } else if (targetUrl.toLowerCase().endsWith(".docx")) {
-                contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-                ext = ".docx";
-            } else if (targetUrl.toLowerCase().endsWith(".zip")) {
-                contentType = "application/zip";
-                ext = ".zip";
+            } else if (fileBytes.length >= 12 && fileBytes[0] == 'R' && fileBytes[1] == 'I' && fileBytes[2] == 'F' && fileBytes[3] == 'F'
+                    && fileBytes[8] == 'W' && fileBytes[9] == 'E' && fileBytes[10] == 'B' && fileBytes[11] == 'P') {
+                contentType = "image/webp";
+                ext = ".webp";
+            } else {
+                String lowerTarget = targetUrl.toLowerCase(java.util.Locale.ROOT);
+                if (lowerTarget.endsWith(".docx")) {
+                    contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+                    ext = ".docx";
+                } else if (lowerTarget.endsWith(".doc")) {
+                    contentType = "application/msword";
+                    ext = ".doc";
+                } else if (lowerTarget.endsWith(".pptx")) {
+                    contentType = "application/vnd.openxmlformats-officedocument.presentationml.presentation";
+                    ext = ".pptx";
+                } else if (lowerTarget.endsWith(".ppt")) {
+                    contentType = "application/vnd.ms-powerpoint";
+                    ext = ".ppt";
+                } else if (lowerTarget.endsWith(".xlsx")) {
+                    contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+                    ext = ".xlsx";
+                } else if (lowerTarget.endsWith(".xls")) {
+                    contentType = "application/vnd.ms-excel";
+                    ext = ".xls";
+                } else if (lowerTarget.endsWith(".txt")) {
+                    contentType = "text/plain; charset=utf-8";
+                    ext = ".txt";
+                } else if (lowerTarget.endsWith(".md")) {
+                    contentType = "text/markdown; charset=utf-8";
+                    ext = ".md";
+                } else if (lowerTarget.endsWith(".zip")) {
+                    contentType = "application/zip";
+                    ext = ".zip";
+                }
             }
 
             if (!baseName.toLowerCase().endsWith(ext)) {
@@ -787,12 +838,18 @@ public class ResourceService {
             headers.setCacheControl(CacheControl.noCache().mustRevalidate());
             headers.add("Pragma", "no-cache");
             headers.add("Expires", "0");
+            headers.add("X-Content-Type-Options", "nosniff");
+            headers.add("Content-Security-Policy", "sandbox");
 
             return ResponseEntity.ok()
                     .headers(headers)
                     .contentLength(fileBytes.length)
                     .body(fileBytes);
 
+        } catch (ApiException ex) {
+            throw ex;
+        } catch (SecurityException ex) {
+            throw new ApiException("Blocked unsafe external resource URL", HttpStatus.FORBIDDEN);
         } catch (Exception e) {
             log.error("Failed to stream resource file ID {}: {}", id, e.getMessage(), e);
             if (targetUrl != null && (targetUrl.startsWith("http://") || targetUrl.startsWith("https://"))) {
@@ -801,9 +858,10 @@ public class ResourceService {
                     safeRedirect = r2Service.getPresignedDownloadUrl(targetUrl, 1);
                 }
                 if (!safeRedirect.contains(".r2.cloudflarestorage.com")) {
-                    log.warn("Streaming proxy failed for external file ID {}. Redirecting client directly: {}", id, safeRedirect);
+                    URI validatedRedirect = UrlSecurityValidator.validatePublicHttpUrl(safeRedirect);
+                    log.warn("Streaming proxy failed for external file ID {}. Redirecting client directly: {}", id, validatedRedirect);
                     return ResponseEntity.status(HttpStatus.FOUND)
-                            .location(URI.create(safeRedirect))
+                            .location(validatedRedirect)
                             .build();
                 }
             }
@@ -875,6 +933,10 @@ public class ResourceService {
                 headers.setCacheControl(CacheControl.noCache().mustRevalidate());
                 headers.add("Pragma", "no-cache");
                 headers.add("Expires", "0");
+                headers.add("X-Content-Type-Options", "nosniff");
+                headers.add("Content-Security-Policy", "sandbox");
+                headers.add("X-Content-Type-Options", "nosniff");
+                headers.add("Content-Security-Policy", "sandbox");
                 ResponseEntity.BodyBuilder builder = ResponseEntity.ok().headers(headers);
                 if (s3Stream.response().contentLength() != null && s3Stream.response().contentLength() > 0) {
                     builder.contentLength(s3Stream.response().contentLength());
@@ -906,7 +968,15 @@ public class ResourceService {
                     String ext = ".pdf";
                     if (lower.endsWith(".jpg") || lower.endsWith(".jpeg")) { contentType = "image/jpeg"; ext = ".jpg"; }
                     else if (lower.endsWith(".png")) { contentType = "image/png"; ext = ".png"; }
+                    else if (lower.endsWith(".webp")) { contentType = "image/webp"; ext = ".webp"; }
                     else if (lower.endsWith(".docx")) { contentType = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"; ext = ".docx"; }
+                    else if (lower.endsWith(".doc")) { contentType = "application/msword"; ext = ".doc"; }
+                    else if (lower.endsWith(".pptx")) { contentType = "application/vnd.openxmlformats-officedocument.presentationml.presentation"; ext = ".pptx"; }
+                    else if (lower.endsWith(".ppt")) { contentType = "application/vnd.ms-powerpoint"; ext = ".ppt"; }
+                    else if (lower.endsWith(".xlsx")) { contentType = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"; ext = ".xlsx"; }
+                    else if (lower.endsWith(".xls")) { contentType = "application/vnd.ms-excel"; ext = ".xls"; }
+                    else if (lower.endsWith(".txt")) { contentType = "text/plain; charset=utf-8"; ext = ".txt"; }
+                    else if (lower.endsWith(".md")) { contentType = "text/markdown; charset=utf-8"; ext = ".md"; }
                     else if (lower.endsWith(".zip")) { contentType = "application/zip"; ext = ".zip"; }
                     String fileName = baseName.toLowerCase().endsWith(ext) ? baseName : baseName + ext;
 
@@ -919,6 +989,8 @@ public class ResourceService {
                                     .build()
                     );
                     headers.setCacheControl(CacheControl.noCache().mustRevalidate());
+                    headers.add("X-Content-Type-Options", "nosniff");
+                    headers.add("Content-Security-Policy", "sandbox");
                     StreamingResponseBody body = out -> {
                         try (InputStream is = Files.newInputStream(localPath)) {
                             byte[] buf = new byte[8192];
@@ -1267,7 +1339,23 @@ public class ResourceService {
     // Adaptive Cloud Storage Circuit-Breaker: If Cloudinary storage/quota is exhausted, route directly to Cloudflare R2
     private static volatile long cloudinaryQuotaExhaustedUntil = 0L;
 
+    public static final long DEFAULT_MAX_MATERIAL_BYTES = 150L * 1024 * 1024;
+
+    private boolean isQuotaError(Exception e) {
+        String msg = e != null && e.getMessage() != null ? e.getMessage().toLowerCase(java.util.Locale.ROOT) : "";
+        return msg.contains("quota") || msg.contains("limit") || msg.contains("exceeded")
+                || msg.contains("storage") || msg.contains("full") || msg.contains("507") || msg.contains("420");
+    }
+
     public Map<String, Object> uploadMaterialFile(MultipartFile file) throws IOException {
+        return uploadMaterialFile(file, DEFAULT_MAX_MATERIAL_BYTES);
+    }
+
+    public Map<String, Object> uploadMaterialFile(MultipartFile file, long maxAllowedBytes) throws IOException {
+        long effectiveLimit = maxAllowedBytes > 0 ? maxAllowedBytes : DEFAULT_MAX_MATERIAL_BYTES;
+        // Security validate raw upload FIRST before any image/PDF optimization runs
+        FileUploadSecurityValidator.validateMaterial(file, effectiveLimit);
+
         MultipartFile effectiveFile = file;
         int savingsPercent = 0;
         long originalBytes = file != null ? file.getSize() : 0;
@@ -1277,8 +1365,7 @@ public class ResourceService {
             savingsPercent = opt.getPercentSaved();
         }
 
-        // Admin material uploads have no size limit (0 = unlimited)
-        String extDot = FileUploadSecurityValidator.validateMaterial(effectiveFile, 0);
+        String extDot = FileUploadSecurityValidator.validateMaterial(effectiveFile, effectiveLimit);
         String ext = extDot.startsWith(".") ? extDot.substring(1) : extDot;
         String originalFilename = effectiveFile.getOriginalFilename();
         long bytes = effectiveFile.getSize();
@@ -1304,13 +1391,19 @@ public class ResourceService {
                     log.error("Cloudflare R2 upload failed ({}), attempting Cloudinary fallback: {}", e.getMessage(), e);
                 }
             }
-            if (fileUrl == null && cloudinaryService.isConfigured()) {
+            boolean isCloudinaryCoolingDown = System.currentTimeMillis() < cloudinaryQuotaExhaustedUntil;
+            if (fileUrl == null && !isCloudinaryCoolingDown && cloudinaryService.isConfigured()) {
                 try {
                     fileUrl = cloudinaryService.uploadFile(effectiveFile, "notelagbe/materials", isImg);
                     storageProvider = "CLOUDINARY";
                     log.info("Uploaded large material to Cloudinary on fallback: {}", fileUrl);
                 } catch (Exception e) {
-                    log.warn("Cloudinary fallback failed for large file: {}", e.getMessage());
+                    if (isQuotaError(e)) {
+                        cloudinaryQuotaExhaustedUntil = System.currentTimeMillis() + 15 * 60 * 1000L;
+                        log.warn("[Storage Failover] Cloudinary quota reached during large-file fallback. Activating 15-minute cooldown.");
+                    } else {
+                        log.warn("Cloudinary fallback failed for large file: {}", e.getMessage());
+                    }
                 }
             }
         } else {
@@ -1322,8 +1415,7 @@ public class ResourceService {
                     storageProvider = "CLOUDINARY";
                     log.info("Uploaded standard academic material ({}, {} MB) to Cloudinary: {}", ext, String.format(java.util.Locale.US, "%.2f", bytes / (1024.0 * 1024.0)), fileUrl);
                 } catch (Exception e) {
-                    String msg = e.getMessage() != null ? e.getMessage().toLowerCase() : "";
-                    if (msg.contains("quota") || msg.contains("limit") || msg.contains("exceeded") || msg.contains("storage") || msg.contains("full") || msg.contains("507") || msg.contains("420")) {
+                    if (isQuotaError(e)) {
                         cloudinaryQuotaExhaustedUntil = System.currentTimeMillis() + 15 * 60 * 1000L;
                         log.warn("🚨 [Storage Failover] Cloudinary storage limit/quota reached. Activating 15-minute failover routing directly to Cloudflare R2.");
                     } else {
