@@ -7,6 +7,7 @@ import {
   getRollingAcademicSemesters,
 } from "@/lib/academicSemester";
 import { SEU_OFFICIAL_COURSE_TITLES } from "@/data/seuCourseTitles";
+import { isBatch72Course } from "@/lib/courseCatalogHelper";
 import teachersDirectoryData from "@/data/teachers_directory.json";
 import defaultGroups from "@/data/defaultSectionGroups.json";
 import { SectionGroupItem, detectPlatform } from "@/types/sectionGroup";
@@ -1099,7 +1100,7 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
                               {c.code}
                             </span>
                             {(() => {
-                              const isBatch72 = /\d{4}/.test(c.code || "");
+                              const isBatch72 = isBatch72Course(c.code);
                               return isBatch72 ? (
                                 <span className="text-[9px] font-extrabold px-1.5 py-0.2 rounded bg-emerald-50 dark:bg-emerald-950/70 text-emerald-600 dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-800/60 shrink-0">
                                   {language === "bn" ? "ব্যাচ ৭২+" : "Batch 72+"}

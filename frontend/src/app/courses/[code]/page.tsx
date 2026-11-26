@@ -13,6 +13,7 @@ import CreditUnlockModal from "@/components/CreditUnlockModal";
 import StudentPackUpgradePrompt from "@/components/StudentPackUpgradePrompt";
 import FacultyAvatar from "@/components/FacultyAvatar";
 import { formatSemesterDisplay } from "@/lib/academicSemester";
+import { isBatch72Course } from "@/lib/courseCatalogHelper";
 import { 
   BookOpen, 
   ArrowLeft,
@@ -966,7 +967,7 @@ function sortMaterialsBySemesterDesc(materials: any[]): any[] {
                 {course.department || "CSE"} {t("course.department", "Department")}
               </span>
               {(() => {
-                const isBatch72 = /\d{4}/.test(course.code || "");
+                const isBatch72 = isBatch72Course(course.code);
                 return isBatch72 ? (
                   <span className="text-xs font-extrabold px-2.5 py-1 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs">
                     ✨ {language === "bn" ? "ব্যাচ ৭২+ (OBE কারিকুলাম)" : "Batch 72+ (OBE Curriculum)"}

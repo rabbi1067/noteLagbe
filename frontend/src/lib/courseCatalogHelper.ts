@@ -1,19 +1,31 @@
 import catalogCourses from "@/data/courses_catalog.json";
 
+/**
+ * Determines whether a course belongs to the Batch 72+ (141 Cr New OBE) curriculum.
+ * Batch 72+ courses use 4-digit codes (e.g. CSE1101, EEE2305) or level-4 major wildcard slots (e.g. CSE4XXX),
+ * whereas Batch 60-71 (150 Cr Legacy) courses strictly use 3-digit codes (e.g. CSE141, CSE341).
+ */
+export function isBatch72Course(codeOrCourse?: string | { code?: string | null } | null): boolean {
+  const raw = typeof codeOrCourse === "string" ? codeOrCourse : codeOrCourse?.code;
+  const normalized = (raw || "").trim().toUpperCase();
+  if (!normalized) return false;
+  return /\d{4}|\dX{2,}/.test(normalized);
+}
+
 export function sortCoursesNaturally<T extends { code: string; title?: string }>(courses: T[]): T[] {
   if (!Array.isArray(courses)) return [];
   return [...courses].filter(Boolean).sort((a, b) => {
     const codeA = (a.code || "").toUpperCase().trim();
     const codeB = (b.code || "").toUpperCase().trim();
 
-    const matchA = codeA.match(/^([A-Z]+)(\d+)(.*)$/);
-    const matchB = codeB.match(/^([A-Z]+)(\d+)(.*)$/);
+    const matchA = codeA.match(/^([A-Z]+)(\d[\dX]*)(.*)$/);
+    const matchB = codeB.match(/^([A-Z]+)(\d[\dX]*)(.*)$/);
 
     if (matchA && matchB) {
       const deptA = matchA[1];
       const deptB = matchB[1];
-      const numA = parseInt(matchA[2], 10);
-      const numB = parseInt(matchB[2], 10);
+      const numA = parseInt(matchA[2].replace(/X/g, "9"), 10);
+      const numB = parseInt(matchB[2].replace(/X/g, "9"), 10);
       const suffixA = matchA[3];
       const suffixB = matchB[3];
 
@@ -122,13 +134,11 @@ export function filterCourseList(
     if (filterType === "has_notes" && !c.hasNotes) return false;
     if (filterType === "has_questions" && !c.hasQuestions) return false;
 
-    // Batch 72+ (4-digit course codes) vs Batch 60-71 (3-digit course codes)
+    // Batch 72+ (4-digit / major wildcard codes) vs Batch 60-71 (3-digit legacy codes)
     if (batchFilter === "batch_72_plus") {
-      const isBatch72 = /\d{4}/.test(c.code || "");
-      if (!isBatch72) return false;
+      if (!isBatch72Course(c.code)) return false;
     } else if (batchFilter === "batch_60_71") {
-      const isBatch72 = /\d{4}/.test(c.code || "");
-      if (isBatch72) return false;
+      if (isBatch72Course(c.code)) return false;
     }
 
     if (q) {

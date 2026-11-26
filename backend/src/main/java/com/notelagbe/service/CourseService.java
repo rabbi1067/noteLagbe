@@ -756,15 +756,15 @@ public class CourseService {
         if (c1 == null) return 1;
         if (c2 == null) return -1;
 
-        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("^([a-zA-Z]+)(\\d+)(.*)$");
+        java.util.regex.Pattern pattern = java.util.regex.Pattern.compile("^([a-zA-Z]+)(\\d[\\dXx]*)(.*)$");
         java.util.regex.Matcher m1 = pattern.matcher(c1.trim().toUpperCase());
         java.util.regex.Matcher m2 = pattern.matcher(c2.trim().toUpperCase());
 
         if (m1.matches() && m2.matches()) {
             String dept1 = m1.group(1);
             String dept2 = m2.group(1);
-            int num1 = Integer.parseInt(m1.group(2));
-            int num2 = Integer.parseInt(m2.group(2));
+            int num1 = Integer.parseInt(m1.group(2).replace('X', '9'));
+            int num2 = Integer.parseInt(m2.group(2).replace('X', '9'));
             String suffix1 = m1.group(3);
             String suffix2 = m2.group(3);
 

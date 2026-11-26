@@ -108,7 +108,7 @@ import { toast } from "sonner";
 import confetti from "canvas-confetti";
 import SearchableCourseSelect, { sortCoursesNaturally } from "@/components/SearchableCourseSelect";
 import coursesCatalogData from "@/data/courses_catalog.json";
-import { mergeCoursesWithCatalog } from "@/lib/courseCatalogHelper";
+import { mergeCoursesWithCatalog, isBatch72Course } from "@/lib/courseCatalogHelper";
 import SearchableTeacherSelect from "@/components/SearchableTeacherSelect";
 import SearchableDepartmentSelect, { type DeptStatCount } from "@/components/SearchableDepartmentSelect";
 import SearchableResourceTypeSelect from "@/components/SearchableResourceTypeSelect";
@@ -4120,7 +4120,7 @@ export default function AdminDashboardPage() {
         (courseSemesterGroup === "1-4" && sem >= 1 && sem <= 4) ||
         (courseSemesterGroup === "5-8" && sem >= 5 && sem <= 8) ||
         (courseSemesterGroup === "9-12" && sem >= 9 && sem <= 12);
-      const isBatch72 = /\d{4}/.test(c.code || "");
+      const isBatch72 = isBatch72Course(c.code);
       const matchBatch =
         adminBatchFilter === "ALL" ||
         (adminBatchFilter === "BATCH_72_PLUS" && isBatch72) ||
@@ -6368,7 +6368,7 @@ export default function AdminDashboardPage() {
                       : "bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-blue-500"
                   }`}
                 >
-                  Batch 60 - 71 ({courses.filter(c => !/\d{4}/.test(c.code)).length})
+                  Batch 60 - 71 ({courses.filter(c => !isBatch72Course(c.code)).length})
                 </button>
 
                 <button
@@ -6379,7 +6379,7 @@ export default function AdminDashboardPage() {
                       : "bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-emerald-500"
                   }`}
                 >
-                  Batch 72+ OBE ({courses.filter(c => /\d{4}/.test(c.code)).length})
+                  Batch 72+ OBE ({courses.filter(c => isBatch72Course(c.code)).length})
                 </button>
 
                 <div className="h-4 w-px bg-slate-200 dark:border-slate-800 shrink-0 mx-1" />

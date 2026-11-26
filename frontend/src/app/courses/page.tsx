@@ -12,7 +12,7 @@ import { CourseGridSkeleton } from "@/components/skeletons/CardSkeletons";
 import { useSeuDepartments } from "@/lib/seuDepartments";
 import coursesCatalogData from "@/data/courses_catalog.json";
 import { sortCoursesNaturally } from "@/components/SearchableCourseSelect";
-import { mergeCoursesWithCatalog } from "@/lib/courseCatalogHelper";
+import { mergeCoursesWithCatalog, isBatch72Course } from "@/lib/courseCatalogHelper";
 
 export default function CoursesPage() {
   const { user } = useAuth();
@@ -105,13 +105,11 @@ export default function CoursesPage() {
       if (filterType === "has_notes" && !c.hasNotes) return false;
       if (filterType === "has_questions" && !c.hasQuestions) return false;
 
-      // Curriculum Batch filter: Batch 72+ (4-digit codes) vs Batch 60-71 (3-digit codes)
+      // Curriculum Batch filter: Batch 72+ (4-digit / major wildcard codes) vs Batch 60-71 (3-digit legacy codes)
       if (selectedBatchFilter === "batch_72_plus") {
-        const isBatch72 = /\d{4}/.test(c.code || "");
-        if (!isBatch72) return false;
+        if (!isBatch72Course(c.code)) return false;
       } else if (selectedBatchFilter === "batch_60_71") {
-        const isBatch72 = /\d{4}/.test(c.code || "");
-        if (isBatch72) return false;
+        if (isBatch72Course(c.code)) return false;
       }
       if (searchQuery.trim()) {
         const q = searchQuery.trim().toLowerCase();
@@ -247,7 +245,10 @@ export default function CoursesPage() {
               🎓 <span>{language === "bn" ? "ব্যাচ ৬০ - ৭১ (১৫০ ক্রেডিট লেগ্যাসি)" : "Batch 60 - 71 (150 Cr Legacy)"}</span>
             </button>
             <button
-              onClick={() => setSelectedBatchFilter("batch_72_plus")}
+              onClick={() => {
+                setSelectedBatchFilter("batch_72_plus");
+                setSelectedGroup(null);
+              }}
               className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition-all border ${
                 selectedBatchFilter === "batch_72_plus"
                   ? "bg-emerald-600 text-white border-emerald-600 shadow-2xs"
@@ -288,26 +289,30 @@ export default function CoursesPage() {
                 {language === "bn" ? `সেমিস্টার ${sem}` : `Sem ${sem}`}
               </button>
             ))}
-            <button
-              onClick={() => { setSelectedSemester(null); setSelectedGroup("A"); }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                selectedGroup === "A"
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
-              }`}
-            >
-              {language === "bn" ? "গ্রুপ এ" : "Elective A"}
-            </button>
-            <button
-              onClick={() => { setSelectedSemester(null); setSelectedGroup("B"); }}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                selectedGroup === "B"
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
-              }`}
-            >
-              {language === "bn" ? "গ্রুপ বি" : "Elective B"}
-            </button>
+            {selectedBatchFilter !== "batch_72_plus" && (
+              <>
+                <button
+                  onClick={() => { setSelectedSemester(null); setSelectedGroup("A"); }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                    selectedGroup === "A"
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+                  }`}
+                >
+                  {language === "bn" ? "গ্রুপ এ" : "Elective A"}
+                </button>
+                <button
+                  onClick={() => { setSelectedSemester(null); setSelectedGroup("B"); }}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
+                    selectedGroup === "B"
+                      ? "bg-blue-600 text-white shadow-sm"
+                      : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700"
+                  }`}
+                >
+                  {language === "bn" ? "গ্রুপ বি" : "Elective B"}
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -466,7 +471,7 @@ export default function CoursesPage() {
                     {course.code}
                   </span>
                   {(() => {
-                    const isBatch72 = /\d{4}/.test(course.code || "");
+                    const isBatch72 = isBatch72Course(course.code);
                     return isBatch72 ? (
                       <span className="text-[10px] font-extrabold px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-800/60 shadow-2xs">
                         {language === "bn" ? "ব্যাচ ৭২+ (OBE)" : "Batch 72+ (OBE)"}

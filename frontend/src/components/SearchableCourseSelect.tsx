@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useMemo } from "react";
 import { BookOpen, Check, ChevronDown, Search, X } from "lucide-react";
-import { sortCoursesNaturally } from "@/lib/courseCatalogHelper";
+import { sortCoursesNaturally, isBatch72Course } from "@/lib/courseCatalogHelper";
 export { sortCoursesNaturally };
 
 export interface CourseOption {
@@ -287,7 +287,7 @@ export default function SearchableCourseSelect({
                         {c.code}
                       </span>
                       {(() => {
-                        const isBatch72 = /\d{4}/.test(c.code || "");
+                        const isBatch72 = isBatch72Course(c.code);
                         return isBatch72 ? (
                           <span className="text-[9px] font-extrabold px-1.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 text-emerald-600 dark:text-emerald-400 border border-emerald-200/80 dark:border-emerald-800/60 shrink-0">
                             {language === "bn" ? "ব্যাচ ৭২+" : "Batch 72+"}

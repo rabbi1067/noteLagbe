@@ -228,5 +228,9 @@ class Phase2HardeningAndPerformanceTest {
             if (migratedCodes.contains(code)) seenInCatalog.add(code);
         }
         assertEquals(migratedCodes, seenInCatalog);
+        assertTrue(CourseService.compareCoursesNaturally("CSE141", "CSE4XXX") < 0,
+                "CSE141 must sort before Batch 72+ placeholder CSE4XXX");
+        assertTrue(CourseService.compareCoursesNaturally("CSE4499", "CSE4XXX") < 0,
+                "Concrete 4000-level courses must sort before CSE4XXX");
     }
 }
