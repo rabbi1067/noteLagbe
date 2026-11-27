@@ -119,7 +119,8 @@ class Phase2HardeningAndPerformanceTest {
                 userCourseReviewRepository,
                 liveSyncService,
                 notificationService,
-                emailService
+                emailService,
+                org.mockito.Mockito.mock(ActivityLogRepository.class)
         );
 
         when(paymentRequestRepository.countAndSumGroupedByStatus()).thenReturn(List.of(

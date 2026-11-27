@@ -6,6 +6,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.YearMonth;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.ArrayList;
@@ -53,6 +54,7 @@ public class AdminService {
     private final LiveSyncService liveSyncService;
     private final NotificationService notificationService;
     private final EmailService emailService;
+    private final ActivityLogRepository activityLogRepository;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.notelagbe.security.UserDetailsServiceImpl userDetailsServiceImpl;
@@ -105,7 +107,8 @@ public class AdminService {
                         UserCourseReviewRepository userCourseReviewRepository,
                         LiveSyncService liveSyncService,
                         NotificationService notificationService,
-                        EmailService emailService) {
+                        EmailService emailService,
+                        ActivityLogRepository activityLogRepository) {
         this.userRepository = userRepository;
         this.teacherRepository = teacherRepository;
         this.courseRepository = courseRepository;
@@ -122,6 +125,7 @@ public class AdminService {
         this.liveSyncService = liveSyncService;
         this.notificationService = notificationService;
         this.emailService = emailService;
+        this.activityLogRepository = activityLogRepository;
     }
 
     public AdminDashboardStats getDashboardStats() {
@@ -1061,8 +1065,57 @@ public class AdminService {
         }
         dto.setUserGrowthTrend6Months(user6m);
 
-        // 13. Recent Transactions (Top 10 directly from DB) — convert timestamps explicitly to Asia/Dhaka (UTC+6)
+        // 13. Hourly Traffic (last 24 hours) — derived from ActivityLog
+        //     ActivityLog timestamps are stored in UTC (server clock).
+        //     Dhaka is UTC+6, so we offset the cutoff accordingly.
         ZoneId dhakaZone = ZoneId.of("Asia/Dhaka");
+        LocalDateTime nowDhaka = LocalDateTime.now(dhakaZone);
+        // cutoff = 24h ago in UTC (what the DB column holds)
+        LocalDateTime cutoff24h = LocalDateTime.now(java.time.ZoneOffset.UTC).minusHours(24);
+
+        List<Object[]> hourlyReqRows = activityLogRepository.countByHourSince(cutoff24h);
+        List<Object[]> hourlyIpRows  = activityLogRepository.countUniqueIpsByHourSince(cutoff24h);
+
+        // Build lookup maps keyed by UTC hour (0-23)
+        Map<Integer, Long> reqByHour = new HashMap<>();
+        if (hourlyReqRows != null) {
+            for (Object[] row : hourlyReqRows) {
+                if (row != null && row.length >= 2 && row[0] instanceof Number h && row[1] instanceof Number c) {
+                    reqByHour.put(h.intValue(), c.longValue());
+                }
+            }
+        }
+        Map<Integer, Long> ipByHour = new HashMap<>();
+        if (hourlyIpRows != null) {
+            for (Object[] row : hourlyIpRows) {
+                if (row != null && row.length >= 2 && row[0] instanceof Number h && row[1] instanceof Number c) {
+                    ipByHour.put(h.intValue(), c.longValue());
+                }
+            }
+        }
+
+        // Build 24-point list ordered by Dhaka local hour (oldest first)
+        // e.g. if nowDhaka hour = 10, we show hours 11..23, 00..10 → 24 points
+        List<AdminAnalyticsDto.HourlyTrafficPoint> hourly24h = new ArrayList<>();
+        long totalReq24h = 0L;
+        long peakUnique = 0L;
+        int startDhakaHour = (nowDhaka.getHour() + 1) % 24; // oldest hour to show
+        for (int i = 0; i < 24; i++) {
+            int dhakaHour = (startDhakaHour + i) % 24;
+            // Convert Dhaka hour → UTC hour for DB lookup
+            int utcHour = (dhakaHour - 6 + 24) % 24;
+            long req = reqByHour.getOrDefault(utcHour, 0L);
+            long ips = ipByHour.getOrDefault(utcHour, 0L);
+            totalReq24h += req;
+            if (ips > peakUnique) peakUnique = ips;
+            String label = String.format("%02d:00", dhakaHour);
+            hourly24h.add(new AdminAnalyticsDto.HourlyTrafficPoint(label, req, ips));
+        }
+        dto.setHourlyTraffic24h(hourly24h);
+        dto.setTotalRequests24h(totalReq24h);
+        dto.setPeakConcurrentUsers(peakUnique);
+
+        // 14. Recent Transactions (Top 10 directly from DB) — convert timestamps explicitly to Asia/Dhaka (UTC+6)
         DateTimeFormatter txFmt = DateTimeFormatter.ofPattern("yyyy-MM-dd hh:mm a", Locale.ENGLISH);
         List<PaymentRequest> top10Payments = paymentRequestRepository.findTop10ByOrderByCreatedAtDesc();
         List<AdminAnalyticsDto.RecentTransactionDto> recentTx = (top10Payments != null ? top10Payments : List.<PaymentRequest>of()).stream()

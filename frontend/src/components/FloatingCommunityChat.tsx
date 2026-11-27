@@ -8,6 +8,7 @@ import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
 import { api, ChatMessageDto } from "@/lib/api";
 import { subscribeToSync, notifyDataChanged } from "@/lib/sync";
+import { acquireScrollLock, releaseScrollLock } from "@/lib/scrollLock";
 import { toast } from "sonner";
 import {
   MessageSquare,
@@ -552,10 +553,16 @@ export default function FloatingCommunityChat() {
     };
   }, [scrollToMessage]);
 
-  // Broadcast chat state to MobileBottomNav and other components
+  // Broadcast chat state to MobileBottomNav and enforce mutual drawer/dropdown exclusion
   useEffect(() => {
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("notelagbe-chat-state", { detail: { isOpen } }));
+      if (isOpen) {
+        window.dispatchEvent(new CustomEvent("notelagbe-close-mobile-drawer"));
+        window.dispatchEvent(
+          new CustomEvent("notelagbe-close-dropdowns", { detail: { source: "campus-live" } })
+        );
+      }
     }
   }, [isOpen]);
 
@@ -567,21 +574,18 @@ export default function FloatingCommunityChat() {
     }
   }, [unseenCount, isAuthenticated, user?.id]);
 
-  // Lock background page scroll on mobile and tablet when full-page chat is open
+  // Lock background page scroll cleanly on mobile and tablet when full-page chat is open
   useEffect(() => {
     if (isOpen && isMobileScreen) {
       if (typeof window !== "undefined") {
         window.scrollTo(0, 0);
       }
-      const prevBodyOverflow = document.body.style.overflow;
-      const prevHtmlOverflow = document.documentElement.style.overflow;
-      document.body.style.overflow = "hidden";
-      document.documentElement.style.overflow = "hidden";
+      acquireScrollLock("campus-live-mobile", true);
       return () => {
-        document.body.style.overflow = prevBodyOverflow;
-        document.documentElement.style.overflow = prevHtmlOverflow;
+        releaseScrollLock("campus-live-mobile");
       };
     }
+    releaseScrollLock("campus-live-mobile");
   }, [isOpen, isMobileScreen]);
 
   // Auto-close chat view on route change when on mobile
@@ -1894,10 +1898,11 @@ export default function FloatingCommunityChat() {
                   right: 0,
                   width: "100%",
                   maxWidth: "100vw",
-                  height: pathname?.startsWith("/admin") ? "100dvh" : "calc(100dvh - 64px - env(safe-area-inset-bottom, 0px))",
+                  height: "auto",
                   maxHeight: "none",
+                  paddingTop: "env(safe-area-inset-top, 0px)",
                   transform: "none",
-                  zIndex: 55,
+                  zIndex: 48,
                   willChange: "auto",
                   transition: "none",
                 }
@@ -2616,7 +2621,7 @@ export default function FloatingCommunityChat() {
 
           {/* Voice Preview Bar */}
           {voiceBlob && (
-            <div className="px-4 py-2.5 bg-emerald-950/90 border-t border-emerald-500/40 flex items-center justify-between shadow-inner">
+            <div className={`px-4 py-2.5 ${isMobileScreen && !pathname?.startsWith("/admin") ? "pb-7" : ""} bg-emerald-950/90 border-t border-emerald-500/40 flex items-center justify-between shadow-inner`}>
               <div className="flex items-center gap-2.5 text-xs text-emerald-300">
                 <button
                   type="button"
@@ -2668,7 +2673,7 @@ export default function FloatingCommunityChat() {
 
           {/* Recording in Progress Bar */}
           {isRecording && (
-            <div className="px-4 py-2 bg-rose-950/90 border-t border-rose-500/40 flex items-center justify-between animate-pulse">
+            <div className={`px-4 py-2 ${isMobileScreen && !pathname?.startsWith("/admin") ? "pb-7" : ""} bg-rose-950/90 border-t border-rose-500/40 flex items-center justify-between animate-pulse`}>
               <div className="flex items-center gap-2 text-xs text-rose-300 font-mono font-bold">
                 <span className="w-2.5 h-2.5 rounded-full bg-rose-500 animate-ping" />
                 <span>
@@ -2699,7 +2704,7 @@ export default function FloatingCommunityChat() {
           {!isRecording && !voiceBlob && (
             <form
               onSubmit={handleSendMessage}
-              className={`p-2.5 border-t flex items-center gap-2 transition-colors ${
+              className={`p-2.5 ${isMobileScreen && !pathname?.startsWith("/admin") ? "pb-7" : ""} border-t flex items-center gap-2 transition-colors ${
                 isDark ? "bg-slate-950/90 border-white/10" : "bg-slate-100/90 border-slate-200"
               }`}
             >

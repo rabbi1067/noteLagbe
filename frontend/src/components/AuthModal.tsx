@@ -628,7 +628,7 @@ function AuthModalContent() {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
+    <div className="fixed inset-0 z-[12000] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-in fade-in duration-200">
       <div 
         className="w-full max-w-[430px] rounded-[28px] bg-white dark:bg-[#0b0f19] border border-slate-200/90 dark:border-white/10 shadow-2xl p-6 sm:p-7 relative max-h-[92vh] overflow-y-auto transition-all"
         onClick={(e) => e.stopPropagation()}

@@ -7,6 +7,7 @@ import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
 import { warmupBackend } from "@/lib/api";
+import { acquireScrollLock, releaseScrollLock } from "@/lib/scrollLock";
 import { 
   BookOpen, 
   GraduationCap, 
@@ -42,30 +43,56 @@ export default function MobileBottomNav() {
   const [isChatOpen, setIsChatOpen] = useState(false);
   const [chatUnseenCount, setChatUnseenCount] = useState(0);
 
-  // Sync chat state with FloatingCommunityChat (SEU Campus Live)
+  // Sync chat state & mutual exclusivity with FloatingCommunityChat (SEU Campus Live)
   useEffect(() => {
-    const handleChatState = (e: any) => {
-      if (typeof e.detail?.isOpen === "boolean") {
-        setIsChatOpen(e.detail.isOpen);
+    const handleChatState = (e: Event) => {
+      const detail = (e as CustomEvent<{ isOpen?: boolean }>).detail;
+      if (typeof detail?.isOpen === "boolean") {
+        setIsChatOpen(detail.isOpen);
+        if (detail.isOpen) {
+          setDrawerOpen(false);
+        }
       }
     };
-    const handleChatUnseen = (e: any) => {
-      if (typeof e.detail?.count === "number") {
-        setChatUnseenCount(e.detail.count);
+    const handleChatUnseen = (e: Event) => {
+      const detail = (e as CustomEvent<{ count?: number }>).detail;
+      if (typeof detail?.count === "number") {
+        setChatUnseenCount(detail.count);
       }
+    };
+    const handleCloseDrawer = () => {
+      setDrawerOpen(false);
     };
 
     window.addEventListener("notelagbe-chat-state", handleChatState);
     window.addEventListener("notelagbe-chat-unseen", handleChatUnseen);
+    window.addEventListener("notelagbe-close-mobile-drawer", handleCloseDrawer);
     return () => {
       window.removeEventListener("notelagbe-chat-state", handleChatState);
       window.removeEventListener("notelagbe-chat-unseen", handleChatUnseen);
+      window.removeEventListener("notelagbe-close-mobile-drawer", handleCloseDrawer);
     };
   }, []);
+
+  const handleToggleDrawer = () => {
+    const next = !drawerOpen;
+    setDrawerOpen(next);
+    if (next && typeof window !== "undefined") {
+      if (isChatOpen) {
+        window.dispatchEvent(new CustomEvent("notelagbe-close-chat"));
+      }
+      window.dispatchEvent(
+        new CustomEvent("notelagbe-close-dropdowns", { detail: { source: "mobile-drawer" } })
+      );
+    }
+  };
 
   const handleToggleCampusLive = () => {
     if (typeof window !== "undefined") {
       setDrawerOpen(false);
+      window.dispatchEvent(
+        new CustomEvent("notelagbe-close-dropdowns", { detail: { source: "campus-live" } })
+      );
       if (isChatOpen) {
         window.dispatchEvent(new CustomEvent("notelagbe-close-chat"));
       } else {
@@ -79,19 +106,19 @@ export default function MobileBottomNav() {
     setDrawerOpen(false);
   }, [pathname]);
 
-  // Prevent background scroll when bottom drawer is open
+  // Prevent background scroll cleanly via ref-counted lock when drawer is open
   useEffect(() => {
     if (drawerOpen) {
-      document.body.style.overflow = "hidden";
+      acquireScrollLock("mobile-drawer");
       if (!isAuthenticated) {
         void warmupBackend();
         router.prefetch("/dashboard");
       }
     } else {
-      document.body.style.overflow = "";
+      releaseScrollLock("mobile-drawer");
     }
     return () => {
-      document.body.style.overflow = "";
+      releaseScrollLock("mobile-drawer");
     };
   }, [drawerOpen, isAuthenticated, router]);
 
@@ -113,9 +140,9 @@ export default function MobileBottomNav() {
          ========================================================================= */}
       <nav
         aria-label="Mobile and Tablet Navigation"
-        className="lg:hidden fixed bottom-0 left-0 right-0 z-40 w-full h-16 bg-white/95 dark:bg-[#0b1120]/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800/80 shadow-[0_-4px_25px_rgba(0,0,0,0.12)] pb-[env(safe-area-inset-bottom)] transition-colors select-none print:hidden"
+        className="lg:hidden fixed bottom-0 left-0 right-0 z-[55] w-full min-h-16 bg-white/95 dark:bg-[#0b1120]/95 backdrop-blur-xl border-t border-slate-200 dark:border-slate-800/80 shadow-[0_-4px_25px_rgba(0,0,0,0.12)] pb-[env(safe-area-inset-bottom,0px)] transition-colors select-none print:hidden"
       >
-        <div className="max-w-md mx-auto h-full flex items-center justify-around px-2 sm:px-4">
+        <div className="max-w-md mx-auto h-16 flex items-center justify-around px-2 sm:px-4">
           
           {/* 1. Courses & Notes */}
           <Link
@@ -167,7 +194,8 @@ export default function MobileBottomNav() {
           <div className="flex flex-col items-center justify-center flex-1 h-full relative">
             <button
               type="button"
-              onClick={() => setDrawerOpen(!drawerOpen)}
+              onClick={handleToggleDrawer}
+              aria-expanded={drawerOpen}
               className={`w-12 h-12 -mt-5 rounded-full flex items-center justify-center text-white shadow-lg transition-all active:scale-90 cursor-pointer ${
                 drawerOpen
                   ? "bg-slate-900 dark:bg-slate-800 text-white ring-4 ring-blue-500/30"
@@ -257,15 +285,20 @@ export default function MobileBottomNav() {
           2. AFTER CLICK DRAWER / BOTTOM SHEET OVERLAY (Exact match to diagram)
          ========================================================================= */}
       {drawerOpen && (
-        <div className="lg:hidden fixed inset-0 z-50 flex flex-col justify-end">
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={language === "bn" ? "নোটলাগবে কুইক মেনু" : "NoteLagbe Quick Hub"}
+          className="lg:hidden fixed inset-0 z-[70] flex flex-col justify-end"
+        >
           {/* Backdrop */}
           <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+            className="fixed inset-0 bg-black/65 backdrop-blur-sm animate-in fade-in duration-200"
             onClick={() => setDrawerOpen(false)}
           />
 
           {/* Sheet Container */}
-          <div className="relative z-10 w-full max-h-[85vh] overflow-y-auto rounded-t-[32px] bg-white dark:bg-[#0c1222] border-t border-slate-200 dark:border-slate-800 shadow-2xl p-5 pb-10 space-y-5 animate-in slide-in-from-bottom duration-250">
+          <div className="relative z-10 w-full max-h-[85dvh] overflow-y-auto rounded-t-[32px] bg-white dark:bg-[#0c1222] border-t border-slate-200 dark:border-slate-800 shadow-2xl p-5 pb-[calc(2.5rem+env(safe-area-inset-bottom,0px))] space-y-5 animate-in slide-in-from-bottom duration-250">
             {/* Top Drag Handle Pill */}
             <div className="w-12 h-1.5 rounded-full bg-slate-300 dark:bg-slate-700 mx-auto -mt-1 mb-1" />
 

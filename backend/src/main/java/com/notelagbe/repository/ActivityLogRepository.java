@@ -11,6 +11,7 @@ import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Repository
 public interface ActivityLogRepository extends JpaRepository<ActivityLog, Long> {
@@ -36,6 +37,28 @@ public interface ActivityLogRepository extends JpaRepository<ActivityLog, Long> 
 
     @Query("SELECT COUNT(DISTINCT a.ipAddress) FROM ActivityLog a WHERE a.createdAt >= :cutoff")
     long countDistinctIpAddressesAfter(@Param("cutoff") LocalDateTime cutoff);
+
+    /**
+     * Returns hourly event counts for the last 24 hours.
+     * Result rows: [hourOfDay (int 0-23), count (long)].
+     * Note: uses DB server hour extraction (UTC); caller converts to Dhaka offset.
+     */
+    @Query("SELECT FUNCTION('HOUR', a.createdAt), COUNT(a.id) " +
+           "FROM ActivityLog a " +
+           "WHERE a.createdAt >= :cutoff " +
+           "GROUP BY FUNCTION('HOUR', a.createdAt) " +
+           "ORDER BY FUNCTION('HOUR', a.createdAt)")
+    List<Object[]> countByHourSince(@Param("cutoff") LocalDateTime cutoff);
+
+    /**
+     * Returns distinct IP count per hour in the last 24h as a proxy for concurrent users.
+     */
+    @Query("SELECT FUNCTION('HOUR', a.createdAt), COUNT(DISTINCT a.ipAddress) " +
+           "FROM ActivityLog a " +
+           "WHERE a.createdAt >= :cutoff " +
+           "GROUP BY FUNCTION('HOUR', a.createdAt) " +
+           "ORDER BY FUNCTION('HOUR', a.createdAt)")
+    List<Object[]> countUniqueIpsByHourSince(@Param("cutoff") LocalDateTime cutoff);
 
     @Transactional
     @Modifying

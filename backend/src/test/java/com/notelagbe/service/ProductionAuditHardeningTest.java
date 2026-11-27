@@ -136,7 +136,8 @@ class ProductionAuditHardeningTest {
                 paymentRequestRepository, contributionRequestRepository, waiverRequestRepository,
                 reviewRepository, passwordEncoder, notificationRepository, unlockedCourseRepository,
                 subscriptionRepository, userCourseReviewRepository, liveSyncService, notificationService,
-                createConfiguredEmailService()
+                createConfiguredEmailService(),
+                org.mockito.Mockito.mock(ActivityLogRepository.class)
         );
         ReflectionTestUtils.setField(adminService, "creditTransactionRepository", creditTransactionRepository);
 

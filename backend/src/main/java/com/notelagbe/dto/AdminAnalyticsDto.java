@@ -40,6 +40,11 @@ public class AdminAnalyticsDto {
     private List<TimePointData> userGrowthTrend30Days;
     private List<TimePointData> userGrowthTrend6Months;
 
+    // 2b. Hourly traffic data (last 24 hours, activity-log based)
+    private List<HourlyTrafficPoint> hourlyTraffic24h;
+    private long totalRequests24h;
+    private long peakConcurrentUsers;
+
     // 3. Distributions & Breakdowns
     private Map<String, Long> paymentMethodBreakdown;
     private Map<String, Double> paymentMethodRevenue;
@@ -79,6 +84,27 @@ public class AdminAnalyticsDto {
 
         public long getSecondaryValue() { return secondaryValue; }
         public void setSecondaryValue(long secondaryValue) { this.secondaryValue = secondaryValue; }
+    }
+
+    // Inner DTO for Hourly Traffic (24h window)
+    public static class HourlyTrafficPoint {
+        private String hour;      // e.g. "00:00", "01:00" … "23:00" (Dhaka time)
+        private long requests;    // total activity-log events in that hour
+        private long uniqueIps;   // distinct IP addresses (concurrent user proxy)
+
+        public HourlyTrafficPoint() {}
+        public HourlyTrafficPoint(String hour, long requests, long uniqueIps) {
+            this.hour = hour;
+            this.requests = requests;
+            this.uniqueIps = uniqueIps;
+        }
+
+        public String getHour() { return hour; }
+        public void setHour(String hour) { this.hour = hour; }
+        public long getRequests() { return requests; }
+        public void setRequests(long requests) { this.requests = requests; }
+        public long getUniqueIps() { return uniqueIps; }
+        public void setUniqueIps(long uniqueIps) { this.uniqueIps = uniqueIps; }
     }
 
     // Inner DTO for Recent Transactions
@@ -224,6 +250,15 @@ public class AdminAnalyticsDto {
 
     public List<TimePointData> getUserGrowthTrend6Months() { return userGrowthTrend6Months; }
     public void setUserGrowthTrend6Months(List<TimePointData> userGrowthTrend6Months) { this.userGrowthTrend6Months = userGrowthTrend6Months; }
+
+    public List<HourlyTrafficPoint> getHourlyTraffic24h() { return hourlyTraffic24h; }
+    public void setHourlyTraffic24h(List<HourlyTrafficPoint> hourlyTraffic24h) { this.hourlyTraffic24h = hourlyTraffic24h; }
+
+    public long getTotalRequests24h() { return totalRequests24h; }
+    public void setTotalRequests24h(long totalRequests24h) { this.totalRequests24h = totalRequests24h; }
+
+    public long getPeakConcurrentUsers() { return peakConcurrentUsers; }
+    public void setPeakConcurrentUsers(long peakConcurrentUsers) { this.peakConcurrentUsers = peakConcurrentUsers; }
 
     public Map<String, Long> getPaymentMethodBreakdown() { return paymentMethodBreakdown; }
     public void setPaymentMethodBreakdown(Map<String, Long> paymentMethodBreakdown) { this.paymentMethodBreakdown = paymentMethodBreakdown; }

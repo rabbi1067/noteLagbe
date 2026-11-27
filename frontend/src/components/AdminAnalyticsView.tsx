@@ -1408,8 +1408,162 @@ export default function AdminAnalyticsView({
               </div>
             </div>
           </div>
+
+          {/* ── User Traffic Hit Velocity & Request Curve (Real 24h Activity Log Data) ── */}
+          {data.hourlyTraffic24h && data.hourlyTraffic24h.length > 0 && (() => {
+            const pts = data.hourlyTraffic24h as Array<{ hour: string; requests: number; uniqueIps: number }>;
+            const maxReq  = Math.max(...pts.map((p) => p.requests), 1);
+            const maxUniq = Math.max(...pts.map((p) => p.uniqueIps), 1);
+            const W = 700, H = 220, padL = 42, padR = 10, padT = 20, padB = 36;
+            const innerW = W - padL - padR;
+            const innerH = H - padT - padB;
+
+            // Map index → canvas coord
+            const toX = (i: number) => padL + (i / (pts.length - 1)) * innerW;
+            const toYReq  = (v: number) => padT + (1 - v / maxReq)  * innerH;
+            const toYUniq = (v: number) => padT + (1 - v / maxUniq) * innerH;
+
+            // Build smooth bezier paths
+            let reqLine = `M ${toX(0)} ${toYReq(pts[0].requests)}`;
+            let uniqLine = `M ${toX(0)} ${toYUniq(pts[0].uniqueIps)}`;
+            for (let i = 0; i < pts.length - 1; i++) {
+              const cx = (toX(i) + toX(i + 1)) / 2;
+              reqLine  += ` C ${cx} ${toYReq(pts[i].requests)}, ${cx} ${toYReq(pts[i+1].requests)}, ${toX(i+1)} ${toYReq(pts[i+1].requests)}`;
+              uniqLine += ` C ${cx} ${toYUniq(pts[i].uniqueIps)}, ${cx} ${toYUniq(pts[i+1].uniqueIps)}, ${toX(i+1)} ${toYUniq(pts[i+1].uniqueIps)}`;
+            }
+            const lastX = toX(pts.length - 1);
+            const reqArea  = `${reqLine}  L ${lastX} ${padT + innerH} L ${padL} ${padT + innerH} Z`;
+            const uniqArea = `${uniqLine} L ${lastX} ${padT + innerH} L ${padL} ${padT + innerH} Z`;
+
+            const totalReq = data.totalRequests24h as number ?? 0;
+            const peak     = data.peakConcurrentUsers as number ?? 0;
+
+            return (
+              <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm mt-6 space-y-4">
+                {/* Header */}
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+                  <div>
+                    <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                      <Activity className="w-4 h-4 text-cyan-500" />
+                      <span>
+                        {language === "bn"
+                          ? "ব্যবহারকারী ট্র্যাফিক ভেলোসিটি ও রিকোয়েস্ট কার্ভ"
+                          : "User Traffic Hit Velocity & Request Curve"}
+                      </span>
+                    </h3>
+                    <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                      {language === "bn"
+                        ? "বিগত ২৪ ঘণ্টার ঘণ্টাভিত্তিক অ্যাক্টিভিটি লগ রিকোয়েস্ট ও কনকারেন্ট ব্যবহারকারী (ঢাকা সময়)"
+                        : "Hourly student traffic requests & peak concurrent activity over 24h (Dhaka time)"}
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-3 text-[11px] font-bold text-slate-500 self-start sm:self-auto">
+                    <span className="flex items-center gap-1.5">
+                      <span className="inline-block w-3 h-0.5 bg-cyan-400 rounded" />
+                      Requests
+                    </span>
+                    <span className="flex items-center gap-1.5">
+                      <span className="inline-block w-3 h-0.5 bg-purple-400 rounded" />
+                      Concurrent Users
+                    </span>
+                    <span className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+                      24 Hours
+                    </span>
+                  </div>
+                </div>
+
+                {/* SVG Chart */}
+                <div className="relative w-full h-56 select-none">
+                  <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-full overflow-visible" preserveAspectRatio="xMidYMid meet">
+                    <defs>
+                      <linearGradient id="trafficReqGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%"   stopColor="#06b6d4" stopOpacity="0.35" />
+                        <stop offset="100%" stopColor="#06b6d4" stopOpacity="0.0"  />
+                      </linearGradient>
+                      <linearGradient id="trafficUniqGrad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%"   stopColor="#a855f7" stopOpacity="0.25" />
+                        <stop offset="100%" stopColor="#a855f7" stopOpacity="0.0"  />
+                      </linearGradient>
+                    </defs>
+
+                    {/* Grid lines */}
+                    {[0, 0.25, 0.5, 0.75, 1].map((pct, idx) => {
+                      const y = padT + (1 - pct) * innerH;
+                      const val = Math.round(pct * maxReq);
+                      return (
+                        <g key={idx}>
+                          <line x1={padL} y1={y} x2={W - padR} y2={y}
+                            stroke="currentColor" className="text-slate-100 dark:text-slate-800"
+                            strokeDasharray="4 4" strokeWidth="1" />
+                          <text x={padL - 5} y={y + 3} textAnchor="end"
+                            className="text-[9px] fill-slate-400 font-mono font-medium">
+                            {val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val}
+                          </text>
+                        </g>
+                      );
+                    })}
+
+                    {/* Concurrent users area (behind) */}
+                    <path d={uniqArea} fill="url(#trafficUniqGrad)" />
+                    <path d={uniqLine} fill="none" stroke="#a855f7" strokeWidth="1.8"
+                      strokeLinecap="round" strokeLinejoin="round" strokeDasharray="6 3" />
+
+                    {/* Request area (front) */}
+                    <path d={reqArea} fill="url(#trafficReqGrad)" />
+                    <path d={reqLine} fill="none" stroke="#06b6d4" strokeWidth="2.5"
+                      strokeLinecap="round" strokeLinejoin="round" />
+
+                    {/* Hover dots + X labels every 3 hours */}
+                    {pts.map((pt, i) => {
+                      const x = toX(i);
+                      const y = toYReq(pt.requests);
+                      const show = i % 3 === 0 || i === pts.length - 1;
+                      return (
+                        <g key={i}>
+                          {pt.requests > 0 && (
+                            <circle cx={x} cy={y} r="3.5"
+                              className="fill-cyan-500 stroke-white dark:stroke-slate-900"
+                              strokeWidth="1.5" />
+                          )}
+                          {show && (
+                            <text x={x} y={H - 4} textAnchor="middle"
+                              className="text-[8px] fill-slate-400 font-mono">
+                              {pt.hour}
+                            </text>
+                          )}
+                        </g>
+                      );
+                    })}
+                  </svg>
+                </div>
+
+                {/* Footer stats */}
+                <div className="grid grid-cols-3 gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-center">
+                  <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+                    <p className="text-[10px] text-slate-400 uppercase font-bold">Total Requests (24h)</p>
+                    <p className="text-sm font-black text-cyan-600 dark:text-cyan-400 mt-0.5">
+                      {totalReq.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+                    <p className="text-[10px] text-slate-400 uppercase font-bold">Peak Concurrent Users</p>
+                    <p className="text-sm font-black text-purple-600 dark:text-purple-400 mt-0.5">
+                      {peak.toLocaleString()}
+                    </p>
+                  </div>
+                  <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50">
+                    <p className="text-[10px] text-slate-400 uppercase font-bold">Avg Requests / Hour</p>
+                    <p className="text-sm font-black text-slate-900 dark:text-white mt-0.5">
+                      {totalReq > 0 ? Math.round(totalReq / 24).toLocaleString() : "—"}
+                    </p>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
+
 
       {/* 6. RECENT TRANSACTIONS & REVENUE AUDIT TABLE (STRICTLY RESTRICTED TO SUPER ADMIN) */}
       {isSuperAdmin && (

@@ -62,7 +62,8 @@ class FacultyGiftAccessTest {
                 paymentRequestRepository, contributionRequestRepository, waiverRequestRepository,
                 reviewRepository, passwordEncoder, notificationRepository, unlockedCourseRepository,
                 subscriptionRepository, userCourseReviewRepository, liveSyncService,
-                notificationService, emailService);
+                notificationService, emailService,
+                org.mockito.Mockito.mock(ActivityLogRepository.class));
 
         student = new User();
         student.setId(10L);

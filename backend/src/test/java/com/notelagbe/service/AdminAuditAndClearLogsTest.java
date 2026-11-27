@@ -80,7 +80,8 @@ class AdminAuditAndClearLogsTest {
                 paymentRequestRepository, contributionRequestRepository, waiverRequestRepository,
                 reviewRepository, passwordEncoder, notificationRepository, unlockedCourseRepository,
                 subscriptionRepository, userCourseReviewRepository, liveSyncService,
-                notificationService, emailService);
+                notificationService, emailService,
+                org.mockito.Mockito.mock(ActivityLogRepository.class));
 
         adminController = new AdminController(
                 adminServiceMock, paymentService, contributionService, waiverService,
