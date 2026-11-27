@@ -1,6 +1,7 @@
 package com.notelagbe.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.notelagbe.dto.AdminAnalyticsDto;
 import com.notelagbe.dto.CourseSearchResponse;
 import com.notelagbe.entity.*;
 import com.notelagbe.exception.ApiException;
@@ -310,5 +311,35 @@ class ProductionAuditHardeningTest {
         ContributionRequest rejected = contributionService.rejectContribution(88L, "Blurry photo");
         assertEquals(ResourceStatus.REJECTED, rejected.getStatus());
         assertNull(res.getFileUrl(), "Rejected resource must clear fileUrl cleanly instead of storing a magic placeholder");
+    }
+
+    @Test
+    void platformTelemetryServiceTracksRealRequestsAndFlushesToDatabase() {
+        TelemetryBucketRepository telemetryRepo = mock(TelemetryBucketRepository.class);
+        when(telemetryRepo.findById(anyString())).thenReturn(Optional.empty());
+        when(telemetryRepo.findByBucketStartUtcGreaterThanEqualOrderByBucketStartUtcAsc(any()))
+                .thenReturn(Collections.emptyList());
+
+        PlatformTelemetryService telemetryService = new PlatformTelemetryService(
+                telemetryRepo, new com.fasterxml.jackson.databind.ObjectMapper()
+        );
+
+        telemetryService.recordRequest("/api/courses", 200, 24, "103.10.20.1");
+        telemetryService.recordRequest("/api/courses/CSE141", 200, 36, "103.10.20.2");
+        telemetryService.recordRequest("/api/ai/exam-chat/send", 500, 120, "103.10.20.1");
+
+        AdminAnalyticsDto dto = new AdminAnalyticsDto();
+        telemetryService.populateTelemetry(dto, Collections.emptyList());
+
+        assertEquals(3L, dto.getTotalRequests24h());
+        assertEquals(2L, dto.getPeakConcurrentUsers());
+        assertEquals(2L, dto.getStatus2xxCount());
+        assertEquals(1L, dto.getStatus5xxCount());
+        assertEquals(24, dto.getHourlyTraffic24h().size());
+        assertEquals(30, dto.getDailyTraffic30d().size());
+        assertTrue(dto.getEndpointMetrics().stream().anyMatch(e -> e.getEndpoint().contains("/api/courses")));
+
+        telemetryService.flushToDatabase();
+        verify(telemetryRepo, times(1)).save(any(TelemetryBucket.class));
     }
 }

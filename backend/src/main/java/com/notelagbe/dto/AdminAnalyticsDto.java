@@ -40,10 +40,22 @@ public class AdminAnalyticsDto {
     private List<TimePointData> userGrowthTrend30Days;
     private List<TimePointData> userGrowthTrend6Months;
 
-    // 2b. Hourly traffic data (last 24 hours, activity-log based)
+    // 2b. Real HTTP Telemetry & Traffic Analytics (DB persisted + live deltas)
     private List<HourlyTrafficPoint> hourlyTraffic24h;
+    private List<DailyTrafficPoint> dailyTraffic30d;
     private long totalRequests24h;
     private long peakConcurrentUsers;
+    private long status2xxCount;
+    private long status3xxCount;
+    private long status4xxCount;
+    private long status5xxCount;
+    private long avgLatencyMs24h;
+    private long p50LatencyMs24h;
+    private long p95LatencyMs24h;
+    private long p99LatencyMs24h;
+    private double slaUptimePct30d;
+    private long errors5xxCount30d;
+    private List<EndpointMetricDto> endpointMetrics;
 
     // 3. Distributions & Breakdowns
     private Map<String, Long> paymentMethodBreakdown;
@@ -89,14 +101,21 @@ public class AdminAnalyticsDto {
     // Inner DTO for Hourly Traffic (24h window)
     public static class HourlyTrafficPoint {
         private String hour;      // e.g. "00:00", "01:00" … "23:00" (Dhaka time)
-        private long requests;    // total activity-log events in that hour
+        private long requests;    // total requests / events in that hour
         private long uniqueIps;   // distinct IP addresses (concurrent user proxy)
+        private long errorCount;  // 4xx + 5xx count
+        private long avgLatencyMs;
 
         public HourlyTrafficPoint() {}
         public HourlyTrafficPoint(String hour, long requests, long uniqueIps) {
+            this(hour, requests, uniqueIps, 0L, 0L);
+        }
+        public HourlyTrafficPoint(String hour, long requests, long uniqueIps, long errorCount, long avgLatencyMs) {
             this.hour = hour;
             this.requests = requests;
             this.uniqueIps = uniqueIps;
+            this.errorCount = errorCount;
+            this.avgLatencyMs = avgLatencyMs;
         }
 
         public String getHour() { return hour; }
@@ -105,6 +124,72 @@ public class AdminAnalyticsDto {
         public void setRequests(long requests) { this.requests = requests; }
         public long getUniqueIps() { return uniqueIps; }
         public void setUniqueIps(long uniqueIps) { this.uniqueIps = uniqueIps; }
+        public long getErrorCount() { return errorCount; }
+        public void setErrorCount(long errorCount) { this.errorCount = errorCount; }
+        public long getAvgLatencyMs() { return avgLatencyMs; }
+        public void setAvgLatencyMs(long avgLatencyMs) { this.avgLatencyMs = avgLatencyMs; }
+    }
+
+    // Inner DTO for 30-day Daily Traffic & Heartbeat
+    public static class DailyTrafficPoint {
+        private String date;
+        private String fullDate;
+        private long requests;
+        private long uniqueIps;
+        private long errors5xx;
+        private double uptimePct;
+
+        public DailyTrafficPoint() {}
+        public DailyTrafficPoint(String date, String fullDate, long requests, long uniqueIps, long errors5xx, double uptimePct) {
+            this.date = date;
+            this.fullDate = fullDate;
+            this.requests = requests;
+            this.uniqueIps = uniqueIps;
+            this.errors5xx = errors5xx;
+            this.uptimePct = uptimePct;
+        }
+
+        public String getDate() { return date; }
+        public void setDate(String date) { this.date = date; }
+        public String getFullDate() { return fullDate; }
+        public void setFullDate(String fullDate) { this.fullDate = fullDate; }
+        public long getRequests() { return requests; }
+        public void setRequests(long requests) { this.requests = requests; }
+        public long getUniqueIps() { return uniqueIps; }
+        public void setUniqueIps(long uniqueIps) { this.uniqueIps = uniqueIps; }
+        public long getErrors5xx() { return errors5xx; }
+        public void setErrors5xx(long errors5xx) { this.errors5xx = errors5xx; }
+        public double getUptimePct() { return uptimePct; }
+        public void setUptimePct(double uptimePct) { this.uptimePct = uptimePct; }
+    }
+
+    // Inner DTO for Per-Endpoint Telemetry
+    public static class EndpointMetricDto {
+        private String endpoint;
+        private long avgLatencyMs;
+        private long requests;
+        private long errorCount;
+        private String statusLabel;
+
+        public EndpointMetricDto() {}
+        public EndpointMetricDto(String endpoint, long avgLatencyMs, long requests, long errorCount, String statusLabel) {
+            this.endpoint = endpoint;
+            this.avgLatencyMs = avgLatencyMs;
+            this.requests = requests;
+            this.errorCount = errorCount;
+            this.statusLabel = statusLabel;
+        }
+
+        public String getEndpoint() { return endpoint; }
+        public void setEndpoint(String endpoint) { this.endpoint = endpoint; }
+        public long getAvgLatencyMs() { return avgLatencyMs; }
+        public void setAvgLatencyMs(long avgLatencyMs) { this.avgLatencyMs = avgLatencyMs; }
+        public long getRequests() { return requests; }
+        public void setRequests(long requests) { this.requests = requests; }
+        public long getErrorCount() { return errorCount; }
+        public void setErrorCount(long errorCount) { this.errorCount = errorCount; }
+        public String getStatusLabel() { return statusLabel; }
+        public void setStatusLabel(String statusLabel) { this.statusLabel = statusLabel; }
     }
 
     // Inner DTO for Recent Transactions
@@ -254,11 +339,47 @@ public class AdminAnalyticsDto {
     public List<HourlyTrafficPoint> getHourlyTraffic24h() { return hourlyTraffic24h; }
     public void setHourlyTraffic24h(List<HourlyTrafficPoint> hourlyTraffic24h) { this.hourlyTraffic24h = hourlyTraffic24h; }
 
+    public List<DailyTrafficPoint> getDailyTraffic30d() { return dailyTraffic30d; }
+    public void setDailyTraffic30d(List<DailyTrafficPoint> dailyTraffic30d) { this.dailyTraffic30d = dailyTraffic30d; }
+
     public long getTotalRequests24h() { return totalRequests24h; }
     public void setTotalRequests24h(long totalRequests24h) { this.totalRequests24h = totalRequests24h; }
 
     public long getPeakConcurrentUsers() { return peakConcurrentUsers; }
     public void setPeakConcurrentUsers(long peakConcurrentUsers) { this.peakConcurrentUsers = peakConcurrentUsers; }
+
+    public long getStatus2xxCount() { return status2xxCount; }
+    public void setStatus2xxCount(long status2xxCount) { this.status2xxCount = status2xxCount; }
+
+    public long getStatus3xxCount() { return status3xxCount; }
+    public void setStatus3xxCount(long status3xxCount) { this.status3xxCount = status3xxCount; }
+
+    public long getStatus4xxCount() { return status4xxCount; }
+    public void setStatus4xxCount(long status4xxCount) { this.status4xxCount = status4xxCount; }
+
+    public long getStatus5xxCount() { return status5xxCount; }
+    public void setStatus5xxCount(long status5xxCount) { this.status5xxCount = status5xxCount; }
+
+    public long getAvgLatencyMs24h() { return avgLatencyMs24h; }
+    public void setAvgLatencyMs24h(long avgLatencyMs24h) { this.avgLatencyMs24h = avgLatencyMs24h; }
+
+    public long getP50LatencyMs24h() { return p50LatencyMs24h; }
+    public void setP50LatencyMs24h(long p50LatencyMs24h) { this.p50LatencyMs24h = p50LatencyMs24h; }
+
+    public long getP95LatencyMs24h() { return p95LatencyMs24h; }
+    public void setP95LatencyMs24h(long p95LatencyMs24h) { this.p95LatencyMs24h = p95LatencyMs24h; }
+
+    public long getP99LatencyMs24h() { return p99LatencyMs24h; }
+    public void setP99LatencyMs24h(long p99LatencyMs24h) { this.p99LatencyMs24h = p99LatencyMs24h; }
+
+    public double getSlaUptimePct30d() { return slaUptimePct30d; }
+    public void setSlaUptimePct30d(double slaUptimePct30d) { this.slaUptimePct30d = slaUptimePct30d; }
+
+    public long getErrors5xxCount30d() { return errors5xxCount30d; }
+    public void setErrors5xxCount30d(long errors5xxCount30d) { this.errors5xxCount30d = errors5xxCount30d; }
+
+    public List<EndpointMetricDto> getEndpointMetrics() { return endpointMetrics; }
+    public void setEndpointMetrics(List<EndpointMetricDto> endpointMetrics) { this.endpointMetrics = endpointMetrics; }
 
     public Map<String, Long> getPaymentMethodBreakdown() { return paymentMethodBreakdown; }
     public void setPaymentMethodBreakdown(Map<String, Long> paymentMethodBreakdown) { this.paymentMethodBreakdown = paymentMethodBreakdown; }

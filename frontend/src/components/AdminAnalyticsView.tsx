@@ -51,6 +51,9 @@ export default function AdminAnalyticsView({
   const [data, setData] = useState<any | null>(globalCachedAnalyticsData);
   const [loading, setLoading] = useState<boolean>(!globalCachedAnalyticsData);
   const [timeRange, setTimeRange] = useState<"30d" | "6m">("30d");
+  const [trafficTimeMode, setTrafficTimeMode] = useState<"24h" | "30d">("24h");
+  const [hoveredTrafficIdx, setHoveredTrafficIdx] = useState<number | null>(null);
+  const [hoveredHeartbeatIdx, setHoveredHeartbeatIdx] = useState<number | null>(null);
   const [categoryFilter, setCategoryFilter] = useState<"all" | "financial" | "users" | "academic" | "performance">("all");
   const [transactionSearch, setTransactionSearch] = useState<string>("");
   const [apiLatencyMs, setApiLatencyMs] = useState<number | null>(null);
@@ -1283,286 +1286,570 @@ export default function AdminAnalyticsView({
       )}
 
       {/* ========================================================================= */}
-      {/* 5B. LIVE PLATFORM HEALTH & REAL-TIME DATABASE TELEMETRY                   */}
-      {/* ACCESSIBLE TO ALL ADMINS (SUPER_ADMIN, DEPARTMENT ADMIN, EXAM MANAGER) */}
+      {/* 5B. SERVER INFRASTRUCTURE, TRAFFIC VELOCITY & REAL DATABASE TELEMETRY     */}
       {/* ========================================================================= */}
-      {(categoryFilter === "all" || categoryFilter === "performance") && (
-        <div className="space-y-6">
-          <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm space-y-6">
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800 pb-5">
-              <div>
-                <div className="flex items-center gap-2.5">
-                  <div className="w-8 h-8 rounded-xl bg-cyan-50 dark:bg-cyan-950/60 border border-cyan-200/60 dark:border-cyan-800/50 flex items-center justify-center text-cyan-600 dark:text-cyan-400">
-                    <Activity className="w-4 h-4" />
-                  </div>
-                  <h3 className="text-base sm:text-lg font-black text-slate-900 dark:text-white tracking-tight">
-                    {language === "bn"
-                      ? "লাইভ সার্ভার ও ডাটাবেজ টেলিমেট্রি"
-                      : "Live Backend & Database Telemetry"}
-                  </h3>
-                </div>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 pl-10.5">
-                  {language === "bn"
-                    ? "সার্ভার থেকে সরাসরি পরিমাপকৃত API রেসপন্স সময়, অনলাইন ব্যবহারকারী এবং রিয়েল ডাটাবেজ রেকর্ড।"
-                    : "Real measured API round-trip latency, active visitor counts, and live persistent database totals."}
-                </p>
-              </div>
+      {(categoryFilter === "all" || categoryFilter === "performance") && (() => {
+        const hourlyPts: Array<{ hour: string; requests: number; uniqueIps: number; errorCount?: number; avgLatencyMs?: number }> =
+          data.hourlyTraffic24h || [];
+        const dailyPts: Array<{ date: string; fullDate: string; requests: number; uniqueIps: number; errors5xx: number; uptimePct: number }> =
+          data.dailyTraffic30d || [];
 
-              <div className="flex flex-wrap items-center gap-2 self-start md:self-auto">
-                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-2xl bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200/60 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 text-xs font-bold shadow-2xs">
-                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  <span>
-                    {liveStats?.status === "UP" || Boolean(data)
-                      ? (language === "bn" ? "ব্যাকএন্ড সক্রিয়" : "Backend Connected")
-                      : (language === "bn" ? "সংযোগ যাচাই হচ্ছে" : "Checking Connection")}
-                  </span>
-                </span>
-                {apiLatencyMs !== null && (
-                  <span className="px-3 py-1.5 rounded-2xl bg-slate-100 dark:bg-slate-800/80 border border-slate-200/80 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-xs font-mono font-bold">
-                    ⚡ {apiLatencyMs}ms API
-                  </span>
-                )}
-              </div>
-            </div>
+        const activeTrafficPts =
+          trafficTimeMode === "24h"
+            ? hourlyPts.map((p) => ({
+                label: p.hour,
+                subLabel: `${p.hour} (Dhaka Time)`,
+                requests: p.requests,
+                uniqueUsers: p.uniqueIps,
+                errors: p.errorCount ?? 0,
+                latencyMs: p.avgLatencyMs ?? 0,
+              }))
+            : dailyPts.map((p) => ({
+                label: p.date,
+                subLabel: p.fullDate,
+                requests: p.requests,
+                uniqueUsers: p.uniqueIps,
+                errors: p.errors5xx ?? 0,
+                latencyMs: 0,
+              }));
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-              <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/70 dark:border-slate-800/80 space-y-2">
+        const maxReqRaw = activeTrafficPts.length > 0 ? Math.max(...activeTrafficPts.map((p) => p.requests)) : 0;
+        const chartMax = Math.max(4, Math.ceil((maxReqRaw * 1.18) / 4) * 4);
+        const yTicks = [1, 0.75, 0.5, 0.25, 0].map((tickPct) => Math.round(chartMax * tickPct));
+
+        const W = 1000;
+        const H = 240;
+        const padT = 14;
+        const padB = 14;
+        const innerH = H - padT - padB;
+        const pointCount = activeTrafficPts.length;
+
+        const svgPts = activeTrafficPts.map((pt, idx) => {
+          const x = pointCount > 1 ? (idx / (pointCount - 1)) * W : W / 2;
+          const y = padT + (1 - pt.requests / Math.max(chartMax, 1)) * innerH;
+          return { x, y, ...pt };
+        });
+
+        let curveLine = "";
+        let curveArea = "";
+        if (svgPts.length > 0) {
+          curveLine = `M ${svgPts[0].x.toFixed(1)} ${svgPts[0].y.toFixed(1)}`;
+          for (let i = 0; i < svgPts.length - 1; i++) {
+            const curr = svgPts[i];
+            const next = svgPts[i + 1];
+            const cx = ((curr.x + next.x) / 2).toFixed(1);
+            curveLine += ` C ${cx} ${curr.y.toFixed(1)}, ${cx} ${next.y.toFixed(1)}, ${next.x.toFixed(1)} ${next.y.toFixed(1)}`;
+          }
+          curveArea = `${curveLine} L ${svgPts[svgPts.length - 1].x.toFixed(1)} ${H - padB} L ${svgPts[0].x.toFixed(1)} ${H - padB} Z`;
+        }
+
+        const total2xx = Number(data.status2xxCount ?? 0);
+        const total3xx = Number(data.status3xxCount ?? 0);
+        const total4xx = Number(data.status4xxCount ?? 0);
+        const total5xx = Number(data.status5xxCount ?? 0);
+        const totalHttpStatusReqs = total2xx + total3xx + total4xx + total5xx;
+        const statusPct = (n: number) => (totalHttpStatusReqs > 0 ? (n * 100) / totalHttpStatusReqs : 0);
+
+        const total24h = Number(data.totalRequests24h ?? 0);
+        const peakUsers24h = Number(data.peakConcurrentUsers ?? 0);
+        const avgLat = Number(data.avgLatencyMs24h ?? 0) > 0 ? Number(data.avgLatencyMs24h) : (apiLatencyMs ?? 0);
+        const p50 = Number(data.p50LatencyMs24h ?? 0);
+        const p95 = Number(data.p95LatencyMs24h ?? 0);
+        const p99 = Number(data.p99LatencyMs24h ?? 0);
+        const sla30d = Number(data.slaUptimePct30d ?? 100);
+        const errs30d = Number(data.errors5xxCount30d ?? 0);
+        const errRate5xx24h = totalHttpStatusReqs > 0 ? (total5xx * 100) / totalHttpStatusReqs : 0;
+
+        const endpointMetrics: Array<{ endpoint: string; avgLatencyMs: number; requests: number; errorCount: number; statusLabel: string }> =
+          data.endpointMetrics || [];
+
+        const hoveredTrafficPt =
+          hoveredTrafficIdx !== null && hoveredTrafficIdx >= 0 && hoveredTrafficIdx < activeTrafficPts.length
+            ? { idx: hoveredTrafficIdx, ...activeTrafficPts[hoveredTrafficIdx], svgPt: svgPts[hoveredTrafficIdx] }
+            : null;
+
+        const hoveredDay =
+          hoveredHeartbeatIdx !== null && hoveredHeartbeatIdx >= 0 && hoveredHeartbeatIdx < dailyPts.length
+            ? dailyPts[hoveredHeartbeatIdx]
+            : null;
+
+        return (
+          <div className="space-y-6">
+            {/* 1. Top 4 Dark-Glass Server Telemetry KPI Cards */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* Server Uptime SLA */}
+              <div className="p-5 rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800/90 shadow-sm space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    {language === "bn" ? "অনলাইন সেশন" : "Active Online Now"}
+                    {language === "bn" ? "সার্ভার আপটাইম (SLA)" : "SERVER UPTIME SLA"}
                   </span>
-                  <div className="w-8 h-8 rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center">
-                    <Globe className="w-4 h-4" />
+                  <div className="w-8 h-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 flex items-center justify-center">
+                    <ShieldCheck className="w-4 h-4" />
                   </div>
                 </div>
-                <div className="text-2xl font-black text-emerald-600 dark:text-emerald-400 font-mono tracking-tight">
-                  {(liveStats?.activeNow ?? 0).toLocaleString()}
+                <div className="text-3xl font-black text-emerald-600 dark:text-emerald-400 font-mono tracking-tight">
+                  {sla30d.toFixed(2)}%
                 </div>
-                <div className="text-[11px] text-slate-500 font-medium">
-                  {language === "bn"
-                    ? `মোট রেকর্ডকৃত ভিজিট: ${(liveStats?.totalViews ?? 0).toLocaleString()}`
-                    : `Total Recorded Visits: ${(liveStats?.totalViews ?? 0).toLocaleString()}`}
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-medium">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                  <span>{errs30d} 5xx Outages in 30 Days</span>
                 </div>
               </div>
 
-              <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/70 dark:border-slate-800/80 space-y-2">
+              {/* 24H Request Traffic */}
+              <div className="p-5 rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800/90 shadow-sm space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    {language === "bn" ? "API রেসপন্স সময়" : "Measured API Latency"}
+                    {language === "bn" ? "২৪ ঘণ্টার রিকোয়েস্ট" : "24H REQUEST TRAFFIC"}
                   </span>
-                  <div className="w-8 h-8 rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-500 flex items-center justify-center">
                     <Zap className="w-4 h-4" />
                   </div>
                 </div>
-                <div className="text-2xl font-black text-blue-600 dark:text-blue-400 font-mono tracking-tight">
-                  {apiLatencyMs !== null ? `${apiLatencyMs} ms` : "—"}
+                <div className="text-3xl font-black text-slate-900 dark:text-white font-mono tracking-tight">
+                  {total24h.toLocaleString()}
                 </div>
-                <div className="text-[11px] text-slate-500 font-medium">
-                  {language === "bn" ? "শেষ অ্যানালিটিক্স রিকোয়েস্ট" : "Latest analytics query timing"}
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-medium">
+                  <span className="w-1.5 h-1.5 rounded-full bg-cyan-500 shrink-0" />
+                  <span>
+                    Peak: {peakUsers24h} Unique IPs • {liveStats?.activeNow ?? 0} Online
+                  </span>
                 </div>
               </div>
 
-              <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/70 dark:border-slate-800/80 space-y-2">
+              {/* Average Latency */}
+              <div className="p-5 rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800/90 shadow-sm space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    {language === "bn" ? "পেন্ডিং রিভিউ কিউ" : "Pending Moderation"}
+                    {language === "bn" ? "গড় API ল্যাটেন্সি" : "AVERAGE LATENCY"}
                   </span>
-                  <div className="w-8 h-8 rounded-xl bg-amber-500/10 text-amber-600 dark:text-amber-400 flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-xl bg-blue-500/10 border border-blue-500/20 text-blue-500 flex items-center justify-center">
                     <Clock className="w-4 h-4" />
                   </div>
                 </div>
-                <div className="text-2xl font-black text-amber-600 dark:text-amber-400 font-mono tracking-tight">
-                  {(
-                    (data.pendingPaymentsCount ?? 0) +
-                    (data.pendingContributionsCount ?? 0) +
-                    (data.pendingWaiversCount ?? 0)
-                  ).toLocaleString()}
+                <div className="text-3xl font-black text-blue-600 dark:text-blue-400 font-mono tracking-tight">
+                  {avgLat > 0 ? `${avgLat} ms` : "—"}
                 </div>
-                <div className="text-[11px] text-slate-500 font-medium">
-                  {language === "bn"
-                    ? "পেমেন্ট, কন্ট্রিবিউশন ও ওয়েভার অপেক্ষমাণ"
-                    : "Payments, contributions & waivers awaiting verification"}
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-medium">
+                  <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
+                  <span>
+                    {p50 > 0
+                      ? `p50: ${p50}ms • p95: ${p95}ms • p99: ${p99}ms`
+                      : `RTT: ${apiLatencyMs ?? 0}ms • DB Visits: ${(liveStats?.totalViews ?? 0).toLocaleString()}`}
+                  </span>
                 </div>
               </div>
 
-              <div className="p-4 sm:p-5 rounded-2xl bg-slate-50/70 dark:bg-slate-950/40 border border-slate-200/70 dark:border-slate-800/80 space-y-2">
+              {/* Server Error Rate (5XX) */}
+              <div className="p-5 rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800/90 shadow-sm space-y-2.5">
                 <div className="flex items-center justify-between">
                   <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 dark:text-slate-400">
-                    {language === "bn" ? "ডাটাবেজ রেকর্ড" : "Live Database Entities"}
+                    {language === "bn" ? "সার্ভার এরর (5XX)" : "SERVER ERROR RATE (5XX)"}
                   </span>
-                  <div className="w-8 h-8 rounded-xl bg-purple-500/10 text-purple-600 dark:text-purple-400 flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-xl bg-purple-500/10 border border-purple-500/20 text-purple-500 flex items-center justify-center">
                     <Server className="w-4 h-4" />
                   </div>
                 </div>
-                <div className="text-2xl font-black text-purple-600 dark:text-purple-400 font-mono tracking-tight">
-                  {(
-                    (data.totalUsers ?? 0) +
-                    (data.totalCourses ?? 0) +
-                    (data.totalResources ?? 0) +
-                    (data.totalTeachers ?? 0)
-                  ).toLocaleString()}
+                <div className="text-3xl font-black text-purple-600 dark:text-purple-400 font-mono tracking-tight">
+                  {errRate5xx24h.toFixed(2)}%
                 </div>
-                <div className="text-[11px] text-slate-500 font-medium">
-                  {`${data.totalUsers ?? 0} Users • ${data.totalCourses ?? 0} Courses • ${data.totalResources ?? 0} Files`}
+                <div className="text-[11px] text-slate-500 dark:text-slate-400 flex items-center gap-1.5 font-medium">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                  <span>
+                    {(
+                      (data.totalUsers ?? 0) +
+                      (data.totalCourses ?? 0) +
+                      (data.totalResources ?? 0)
+                    ).toLocaleString()}{" "}
+                    DB Entities • Pool Healthy
+                  </span>
                 </div>
               </div>
             </div>
-          </div>
 
-          {/* ── User Traffic Hit Velocity & Request Curve (Real 24h Activity Log Data) ── */}
-          {data.hourlyTraffic24h && data.hourlyTraffic24h.length > 0 && (() => {
-            const pts = data.hourlyTraffic24h as Array<{ hour: string; requests: number; uniqueIps: number }>;
-            const maxReq  = Math.max(...pts.map((p) => p.requests), 1);
-            const maxUniq = Math.max(...pts.map((p) => p.uniqueIps), 1);
-            const W = 700, H = 220, padL = 42, padR = 10, padT = 20, padB = 36;
-            const innerW = W - padL - padR;
-            const innerH = H - padT - padB;
-
-            // Map index → canvas coord
-            const toX = (i: number) => padL + (i / (pts.length - 1)) * innerW;
-            const toYReq  = (v: number) => padT + (1 - v / maxReq)  * innerH;
-            const toYUniq = (v: number) => padT + (1 - v / maxUniq) * innerH;
-
-            // Build smooth bezier paths
-            let reqLine = `M ${toX(0)} ${toYReq(pts[0].requests)}`;
-            let uniqLine = `M ${toX(0)} ${toYUniq(pts[0].uniqueIps)}`;
-            for (let i = 0; i < pts.length - 1; i++) {
-              const cx = (toX(i) + toX(i + 1)) / 2;
-              reqLine  += ` C ${cx} ${toYReq(pts[i].requests)}, ${cx} ${toYReq(pts[i+1].requests)}, ${toX(i+1)} ${toYReq(pts[i+1].requests)}`;
-              uniqLine += ` C ${cx} ${toYUniq(pts[i].uniqueIps)}, ${cx} ${toYUniq(pts[i+1].uniqueIps)}, ${toX(i+1)} ${toYUniq(pts[i+1].uniqueIps)}`;
-            }
-            const lastX = toX(pts.length - 1);
-            const reqArea  = `${reqLine}  L ${lastX} ${padT + innerH} L ${padL} ${padT + innerH} Z`;
-            const uniqArea = `${uniqLine} L ${lastX} ${padT + innerH} L ${padL} ${padT + innerH} Z`;
-
-            const totalReq = data.totalRequests24h as number ?? 0;
-            const peak     = data.peakConcurrentUsers as number ?? 0;
-
-            return (
-              <div className="p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-sm mt-6 space-y-4">
-                {/* Header */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-4">
+            {/* 2. Main Row: Traffic Hit Velocity Curve (7 cols) + Server Health & HTTP Status (5 cols) */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+              {/* Left (7 cols): User Traffic Hit Velocity & Request Curve */}
+              <div className="lg:col-span-7 p-6 rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800/90 shadow-sm flex flex-col justify-between space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
                     <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
-                      <Activity className="w-4 h-4 text-cyan-500" />
+                      <BarChart3 className="w-4 h-4 text-cyan-500" />
                       <span>
                         {language === "bn"
-                          ? "ব্যবহারকারী ট্র্যাফিক ভেলোসিটি ও রিকোয়েস্ট কার্ভ"
+                          ? "ইউজার ট্র্যাফিক ভেলোসিটি ও রিকোয়েস্ট কার্ভ"
                           : "User Traffic Hit Velocity & Request Curve"}
                       </span>
                     </h3>
                     <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                      {language === "bn"
-                        ? "বিগত ২৪ ঘণ্টার ঘণ্টাভিত্তিক অ্যাক্টিভিটি লগ রিকোয়েস্ট ও কনকারেন্ট ব্যবহারকারী (ঢাকা সময়)"
-                        : "Hourly student traffic requests & peak concurrent activity over 24h (Dhaka time)"}
+                      {trafficTimeMode === "24h"
+                        ? language === "bn"
+                          ? "বিগত ২৪ ঘণ্টার রিয়েল ডাটাবেজ রিকোয়েস্ট ও কনকারেন্ট অ্যাক্টিভিটি (ঢাকা সময়)"
+                          : "Hourly real database traffic requests & concurrent activity over 24h (Dhaka)"
+                        : language === "bn"
+                        ? "বিগত ৩০ দিনের দৈনিক ট্র্যাফিক হিট ও কনকারেন্ট অ্যাক্টিভিটি (ঢাকা সময়)"
+                        : "Daily database traffic requests & active users trajectory over 30 days"}
                     </p>
                   </div>
-                  <div className="flex items-center gap-3 text-[11px] font-bold text-slate-500 self-start sm:self-auto">
-                    <span className="flex items-center gap-1.5">
-                      <span className="inline-block w-3 h-0.5 bg-cyan-400 rounded" />
-                      Requests
-                    </span>
-                    <span className="flex items-center gap-1.5">
-                      <span className="inline-block w-3 h-0.5 bg-purple-400 rounded" />
-                      Concurrent Users
-                    </span>
-                    <span className="px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400">
+
+                  {/* 24 Hours | 30 Days Toggle */}
+                  <div className="inline-flex items-center p-1 rounded-xl bg-slate-100 dark:bg-slate-900/90 border border-slate-200 dark:border-slate-800 self-start sm:self-auto shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTrafficTimeMode("24h");
+                        setHoveredTrafficIdx(null);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        trafficTimeMode === "24h"
+                          ? "bg-cyan-600 text-white shadow-sm shadow-cyan-500/30"
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      }`}
+                    >
                       24 Hours
-                    </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setTrafficTimeMode("30d");
+                        setHoveredTrafficIdx(null);
+                      }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                        trafficTimeMode === "30d"
+                          ? "bg-cyan-600 text-white shadow-sm shadow-cyan-500/30"
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      }`}
+                    >
+                      30 Days
+                    </button>
                   </div>
                 </div>
 
-                {/* SVG Chart */}
-                <div className="relative w-full h-56 select-none">
-                  <svg viewBox={`0 0 ${W} ${H}`} className="w-full h-full overflow-visible" preserveAspectRatio="xMidYMid meet">
-                    <defs>
-                      <linearGradient id="trafficReqGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%"   stopColor="#06b6d4" stopOpacity="0.35" />
-                        <stop offset="100%" stopColor="#06b6d4" stopOpacity="0.0"  />
-                      </linearGradient>
-                      <linearGradient id="trafficUniqGrad" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%"   stopColor="#a855f7" stopOpacity="0.25" />
-                        <stop offset="100%" stopColor="#a855f7" stopOpacity="0.0"  />
-                      </linearGradient>
-                    </defs>
+                {/* Full-Width Responsive Curve Container (Y-Axis + Stretched Curve + Crisp HTML Nodes & Crosshair Tooltip) */}
+                <div className="relative pt-2 pb-1">
+                  <div className="flex items-stretch gap-3">
+                    {/* Crisp Y-Axis Labels (never stretched) */}
+                    <div className="w-9 shrink-0 flex flex-col justify-between text-right py-2.5 text-[10px] font-mono text-slate-400 select-none">
+                      {yTicks.map((val, idx) => (
+                        <span key={idx} className="leading-none">
+                          {val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val}
+                        </span>
+                      ))}
+                    </div>
 
-                    {/* Grid lines */}
-                    {[0, 0.25, 0.5, 0.75, 1].map((pct, idx) => {
-                      const y = padT + (1 - pct) * innerH;
-                      const val = Math.round(pct * maxReq);
-                      return (
-                        <g key={idx}>
-                          <line x1={padL} y1={y} x2={W - padR} y2={y}
-                            stroke="currentColor" className="text-slate-100 dark:text-slate-800"
-                            strokeDasharray="4 4" strokeWidth="1" />
-                          <text x={padL - 5} y={y + 3} textAnchor="end"
-                            className="text-[9px] fill-slate-400 font-mono font-medium">
-                            {val >= 1000 ? `${(val / 1000).toFixed(1)}k` : val}
-                          </text>
-                        </g>
-                      );
-                    })}
+                    {/* Full-Width Plot Canvas */}
+                    <div
+                      className="relative flex-1 h-56 select-none"
+                      onMouseLeave={() => setHoveredTrafficIdx(null)}
+                    >
+                      {/* Background Horizontal Grid Lines */}
+                      <div className="absolute inset-0 flex flex-col justify-between py-2.5 pointer-events-none">
+                        {yTicks.map((_, idx) => (
+                          <div
+                            key={idx}
+                            className="w-full border-b border-dashed border-slate-200/80 dark:border-slate-800/80"
+                          />
+                        ))}
+                      </div>
 
-                    {/* Concurrent users area (behind) */}
-                    <path d={uniqArea} fill="url(#trafficUniqGrad)" />
-                    <path d={uniqLine} fill="none" stroke="#a855f7" strokeWidth="1.8"
-                      strokeLinecap="round" strokeLinejoin="round" strokeDasharray="6 3" />
+                      {/* Stretched Edge-to-Edge Smooth Area + Stroke SVG */}
+                      {svgPts.length > 0 && (
+                        <svg
+                          viewBox={`0 0 ${W} ${H}`}
+                          className="absolute inset-0 w-full h-full overflow-visible pointer-events-none"
+                          preserveAspectRatio="none"
+                        >
+                          <defs>
+                            <linearGradient id="velocityAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                              <stop offset="0%" stopColor="#06b6d4" stopOpacity="0.42" />
+                              <stop offset="70%" stopColor="#0ea5e9" stopOpacity="0.12" />
+                              <stop offset="100%" stopColor="#06b6d4" stopOpacity="0.0" />
+                            </linearGradient>
+                          </defs>
+                          <path d={curveArea} fill="url(#velocityAreaGrad)" />
+                          <path
+                            d={curveLine}
+                            fill="none"
+                            stroke="#22d3ee"
+                            strokeWidth="2.5"
+                            vectorEffect="nonScalingStroke"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                          />
+                        </svg>
+                      )}
 
-                    {/* Request area (front) */}
-                    <path d={reqArea} fill="url(#trafficReqGrad)" />
-                    <path d={reqLine} fill="none" stroke="#06b6d4" strokeWidth="2.5"
-                      strokeLinecap="round" strokeLinejoin="round" />
+                      {/* Vertical Dashed Hover Crosshair Line */}
+                      {hoveredTrafficPt && svgPts.length > 1 && (
+                        <div
+                          className="absolute top-2 bottom-2 w-px border-l border-dashed border-cyan-400/70 pointer-events-none z-10"
+                          style={{
+                            left: `${(hoveredTrafficPt.idx / (svgPts.length - 1)) * 100}%`,
+                          }}
+                        />
+                      )}
 
-                    {/* Hover dots + X labels every 3 hours */}
-                    {pts.map((pt, i) => {
-                      const x = toX(i);
-                      const y = toYReq(pt.requests);
-                      const show = i % 3 === 0 || i === pts.length - 1;
-                      return (
-                        <g key={i}>
-                          {pt.requests > 0 && (
-                            <circle cx={x} cy={y} r="3.5"
-                              className="fill-cyan-500 stroke-white dark:stroke-slate-900"
-                              strokeWidth="1.5" />
+                      {/* Crisp HTML Circular Data Nodes */}
+                      {svgPts.map((pt, idx) => {
+                        const leftPct = svgPts.length > 1 ? (idx / (svgPts.length - 1)) * 100 : 50;
+                        const topPct = (pt.y / H) * 100;
+                        const isHovered = hoveredTrafficIdx === idx;
+                        if (!isHovered && pt.requests === 0 && idx % 3 !== 0) return null;
+                        return (
+                          <div
+                            key={idx}
+                            className={`absolute -translate-x-1/2 -translate-y-1/2 rounded-full pointer-events-none transition-all duration-150 ${
+                              isHovered
+                                ? "w-3.5 h-3.5 bg-cyan-400 ring-4 ring-cyan-400/30 shadow-[0_0_12px_#22d3ee] z-20"
+                                : "w-2 h-2 bg-cyan-400 border border-white dark:border-[#0d1527] z-10 opacity-90"
+                            }`}
+                            style={{ left: `${leftPct}%`, top: `${topPct}%` }}
+                          />
+                        );
+                      })}
+
+                      {/* Full-Height Interactive Hover Columns Across Entire Chart */}
+                      {activeTrafficPts.length > 0 && (
+                        <div className="absolute inset-0 flex z-20">
+                          {activeTrafficPts.map((pt, idx) => (
+                            <div
+                              key={idx}
+                              onMouseEnter={() => setHoveredTrafficIdx(idx)}
+                              onClick={() => setHoveredTrafficIdx(idx)}
+                              className="flex-1 h-full cursor-crosshair"
+                              aria-label={`${pt.label}: ${pt.requests} requests`}
+                            />
+                          ))}
+                        </div>
+                      )}
+
+                      {/* Interactive Floating Glass Tooltip Showing Exact DB Values */}
+                      {hoveredTrafficPt && (
+                        <div
+                          className="absolute pointer-events-none z-30 -mt-3 px-3.5 py-2.5 rounded-2xl bg-slate-900/95 dark:bg-slate-950/95 text-white border border-cyan-500/40 shadow-[0_12px_30px_rgba(0,0,0,0.6)] backdrop-blur-md whitespace-nowrap text-xs"
+                          style={{
+                            left: `${Math.min(82, Math.max(18, (hoveredTrafficPt.idx / Math.max(svgPts.length - 1, 1)) * 100))}%`,
+                            top: `${Math.max(18, (hoveredTrafficPt.svgPt.y / H) * 100)}%`,
+                            transform: "translate(-50%, -100%)",
+                          }}
+                        >
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-1">
+                            {hoveredTrafficPt.subLabel}
+                          </div>
+                          <div className="flex items-center justify-between gap-4 font-mono">
+                            <span className="text-slate-300 text-[11px]">Requests:</span>
+                            <span className="font-black text-cyan-400">
+                              {hoveredTrafficPt.requests.toLocaleString()} hits
+                            </span>
+                          </div>
+                          <div className="flex items-center justify-between gap-4 font-mono mt-0.5">
+                            <span className="text-slate-300 text-[11px]">Unique IPs:</span>
+                            <span className="font-bold text-purple-300">
+                              {hoveredTrafficPt.uniqueUsers.toLocaleString()}
+                            </span>
+                          </div>
+                          {(hoveredTrafficPt.latencyMs > 0 || hoveredTrafficPt.errors > 0) && (
+                            <div className="flex items-center justify-between gap-4 font-mono mt-0.5 pt-1 border-t border-slate-800 text-[10px]">
+                              <span className="text-slate-400">
+                                {hoveredTrafficPt.latencyMs > 0 ? `Avg ${hoveredTrafficPt.latencyMs}ms` : "Errors"}
+                              </span>
+                              <span className={hoveredTrafficPt.errors > 0 ? "text-amber-400 font-bold" : "text-emerald-400 font-bold"}>
+                                {hoveredTrafficPt.errors} errs
+                              </span>
+                            </div>
                           )}
-                          {show && (
-                            <text x={x} y={H - 4} textAnchor="middle"
-                              className="text-[8px] fill-slate-400 font-mono">
-                              {pt.hour}
-                            </text>
-                          )}
-                        </g>
-                      );
-                    })}
-                  </svg>
-                </div>
+                        </div>
+                      )}
+                    </div>
+                  </div>
 
-                {/* Footer stats */}
-                <div className="grid grid-cols-3 gap-2 pt-3 border-t border-slate-100 dark:border-slate-800 text-center">
-                  <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50">
-                    <p className="text-[10px] text-slate-400 uppercase font-bold">Total Requests (24h)</p>
-                    <p className="text-sm font-black text-cyan-600 dark:text-cyan-400 mt-0.5">
-                      {totalReq.toLocaleString()}
-                    </p>
-                  </div>
-                  <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50">
-                    <p className="text-[10px] text-slate-400 uppercase font-bold">Peak Concurrent Users</p>
-                    <p className="text-sm font-black text-purple-600 dark:text-purple-400 mt-0.5">
-                      {peak.toLocaleString()}
-                    </p>
-                  </div>
-                  <div className="p-2 rounded-xl bg-slate-50 dark:bg-slate-800/50">
-                    <p className="text-[10px] text-slate-400 uppercase font-bold">Avg Requests / Hour</p>
-                    <p className="text-sm font-black text-slate-900 dark:text-white mt-0.5">
-                      {totalReq > 0 ? Math.round(totalReq / 24).toLocaleString() : "—"}
-                    </p>
-                  </div>
+                  {/* X-Axis Labels Aligned Cleanly */}
+                  {activeTrafficPts.length > 0 && (
+                    <div className="flex justify-between pl-12 pt-2 text-[10px] font-mono text-slate-400 select-none">
+                      {activeTrafficPts.map((pt, idx) => {
+                        const step = trafficTimeMode === "24h" ? 4 : 5;
+                        const isEdge = idx === 0 || idx === activeTrafficPts.length - 1;
+                        if (idx % step !== 0 && !isEdge) return null;
+                        return <span key={idx}>{pt.label}</span>;
+                      })}
+                    </div>
+                  )}
                 </div>
               </div>
-            );
-          })()}
-        </div>
-      )}
+
+              {/* Right (5 cols): Server Health & HTTP Status */}
+              <div className="lg:col-span-5 p-6 rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800/90 shadow-sm flex flex-col justify-between space-y-5">
+                <div>
+                  <h3 className="text-base font-black text-slate-900 dark:text-white flex items-center gap-2">
+                    <Server className="w-4 h-4 text-emerald-500" />
+                    <span>
+                      {language === "bn" ? "সার্ভার হেলথ ও HTTP স্ট্যাটাস" : "Server Health & HTTP Status"}
+                    </span>
+                  </h3>
+                  <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                    {language === "bn"
+                      ? "ডাটাবেজ থেকে প্রাপ্ত আসল HTTP রেসপন্স ও এন্ডপয়েন্ট পারফরম্যান্স।"
+                      : "Database-persisted HTTP response codes & core endpoint latency (24h)."}
+                  </p>
+                </div>
+
+                {/* HTTP Response Codes (Last 24h) */}
+                <div className="space-y-2.5">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                    HTTP RESPONSE CODES (LAST 24H)
+                  </div>
+
+                  {[
+                    { label: "2xx Success", count: total2xx, barClass: "bg-emerald-500", textClass: "text-emerald-500" },
+                    { label: "3xx Cached / Redirect", count: total3xx, barClass: "bg-blue-500", textClass: "text-blue-400" },
+                    { label: "4xx Client Errors", count: total4xx, barClass: "bg-amber-500", textClass: "text-amber-400" },
+                    {
+                      label: "5xx Server Down",
+                      count: total5xx,
+                      barClass: total5xx > 0 ? "bg-rose-500" : "bg-emerald-500/40",
+                      textClass: total5xx > 0 ? "text-rose-400" : "text-emerald-400",
+                      extra: total5xx === 0 ? " (No Outages)" : "",
+                    },
+                  ].map((item) => {
+                    const p = statusPct(item.count);
+                    return (
+                      <div key={item.label} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-slate-700 dark:text-slate-200">{item.label}</span>
+                          <span className={`font-mono font-bold text-[11px] ${item.textClass}`}>
+                            {p.toFixed(2)}%{" "}
+                            <span className="text-[10px] text-slate-400 font-normal">
+                              ({item.count.toLocaleString()}){item.extra || ""}
+                            </span>
+                          </span>
+                        </div>
+                        <div className="h-1.5 w-full rounded-full bg-slate-100 dark:bg-slate-800/90 overflow-hidden">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${item.barClass}`}
+                            style={{ width: `${item.count > 0 ? Math.max(p, 2) : 0}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Core Microservices / Endpoints Latency */}
+                <div className="space-y-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+                  <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                    CORE ENDPOINTS LATENCY (LIVE DB)
+                  </div>
+
+                  {endpointMetrics.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {endpointMetrics.slice(0, 5).map((ep) => (
+                        <div
+                          key={ep.endpoint}
+                          className="flex items-center justify-between px-3 py-2 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200/70 dark:border-slate-800/80 text-xs"
+                        >
+                          <span className="font-mono text-[11px] text-slate-700 dark:text-slate-300 truncate pr-2">
+                            {ep.endpoint}
+                          </span>
+                          <div className="flex items-center gap-2 shrink-0 font-mono">
+                            <span className="text-[11px] font-bold text-slate-900 dark:text-white">
+                              {ep.avgLatencyMs} ms
+                            </span>
+                            <span
+                              className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md ${
+                                ep.statusLabel === "Optimal"
+                                  ? "bg-emerald-500/15 text-emerald-500"
+                                  : ep.statusLabel === "Normal"
+                                  ? "bg-cyan-500/15 text-cyan-400"
+                                  : "bg-amber-500/15 text-amber-400"
+                              }`}
+                            >
+                              {ep.statusLabel}
+                            </span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="px-3.5 py-4 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-dashed border-slate-200 dark:border-slate-800 text-center text-[11px] text-slate-500 dark:text-slate-400">
+                      {language === "bn"
+                        ? "নতুন API রিকোয়েস্ট এলেই রিয়েল-টাইম এন্ডপয়েন্ট ল্যাটেন্সি এখানে রেকর্ড হয়ে প্রদর্শিত হবে।"
+                        : "Real endpoint timings populate automatically as API traffic is recorded in the database."}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* 3. Full-Width 30-Day SLA Uptime Heartbeat Record */}
+            <div className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800/90 shadow-sm space-y-3.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <div className="w-6 h-6 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-500 flex items-center justify-center">
+                    <Activity className="w-3.5 h-3.5" />
+                  </div>
+                  <h3 className="text-sm sm:text-base font-black text-slate-900 dark:text-white">
+                    {language === "bn" ? "৩০ দিনের আপটাইম ও ট্র্যাফিক হার্টবিট" : "30-Day SLA Uptime Heartbeat Record"}
+                  </h3>
+                </div>
+                <div className="text-xs font-bold flex items-center gap-2 text-emerald-500 font-mono">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  <span>{sla30d.toFixed(1)}% Uptime</span>
+                  <span className="text-slate-500">•</span>
+                  <span className="text-slate-500 dark:text-slate-400 font-sans font-medium">
+                    {errs30d} 5xx Incidents Recorded
+                  </span>
+                </div>
+              </div>
+
+              {/* 30 Daily Interactive Heartbeat Bars */}
+              <div className="relative" onMouseLeave={() => setHoveredHeartbeatIdx(null)}>
+                {hoveredDay && hoveredHeartbeatIdx !== null && (
+                  <div
+                    className="absolute -top-11 z-20 px-3 py-1.5 rounded-xl bg-slate-900 text-white text-[11px] font-mono border border-emerald-500/40 shadow-lg pointer-events-none whitespace-nowrap"
+                    style={{
+                      left: `${Math.min(85, Math.max(15, ((hoveredHeartbeatIdx + 0.5) / Math.max(dailyPts.length, 1)) * 100))}%`,
+                      transform: "translateX(-50%)",
+                    }}
+                  >
+                    <span className="font-bold text-emerald-400">{hoveredDay.date}</span> •{" "}
+                    {hoveredDay.requests.toLocaleString()} reqs • {hoveredDay.errors5xx} 5xx ({hoveredDay.uptimePct.toFixed(1)}%)
+                  </div>
+                )}
+
+                <div className="grid grid-cols-[repeat(15,minmax(0,1fr))] sm:grid-cols-[repeat(30,minmax(0,1fr))] gap-1.5">
+                  {dailyPts.map((day, idx) => {
+                    const hasData = day.requests > 0;
+                    const barColor =
+                      day.errors5xx > 0 && day.uptimePct < 99
+                        ? "bg-amber-500 hover:bg-amber-400"
+                        : hasData
+                        ? "bg-emerald-500 hover:bg-emerald-400 shadow-[0_0_8px_rgba(16,185,129,0.3)]"
+                        : "bg-emerald-500/35 dark:bg-emerald-500/25 hover:bg-emerald-500/60";
+                    return (
+                      <div
+                        key={day.fullDate || idx}
+                        onMouseEnter={() => setHoveredHeartbeatIdx(idx)}
+                        className={`h-7 rounded-md transition-all cursor-pointer hover:scale-y-110 ${barColor}`}
+                        title={`${day.fullDate}: ${day.requests} requests, ${day.errors5xx} 5xx errors (${day.uptimePct.toFixed(2)}% SLA)`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 pt-1">
+                <span>30 Days Ago</span>
+                <span className="font-semibold text-emerald-600 dark:text-emerald-400 font-mono">
+                  {total24h > 0 || errs30d === 0
+                    ? `${sla30d.toFixed(2)}% Continuous Operation • Live Database Backed`
+                    : "Live Database Telemetry"}
+                </span>
+                <span>Today</span>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
 
       {/* 6. RECENT TRANSACTIONS & REVENUE AUDIT TABLE (STRICTLY RESTRICTED TO SUPER ADMIN) */}

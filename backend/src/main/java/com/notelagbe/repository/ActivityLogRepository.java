@@ -39,26 +39,11 @@ public interface ActivityLogRepository extends JpaRepository<ActivityLog, Long> 
     long countDistinctIpAddressesAfter(@Param("cutoff") LocalDateTime cutoff);
 
     /**
-     * Returns hourly event counts for the last 24 hours.
-     * Result rows: [hourOfDay (int 0-23), count (long)].
-     * Note: uses DB server hour extraction (UTC); caller converts to Dhaka offset.
+     * Dialect-portable projection returning [createdAt, ipAddress] since cutoff.
+     * Works identically on PostgreSQL, MySQL/TiDB, and H2 without DB-specific date functions.
      */
-    @Query("SELECT FUNCTION('HOUR', a.createdAt), COUNT(a.id) " +
-           "FROM ActivityLog a " +
-           "WHERE a.createdAt >= :cutoff " +
-           "GROUP BY FUNCTION('HOUR', a.createdAt) " +
-           "ORDER BY FUNCTION('HOUR', a.createdAt)")
-    List<Object[]> countByHourSince(@Param("cutoff") LocalDateTime cutoff);
-
-    /**
-     * Returns distinct IP count per hour in the last 24h as a proxy for concurrent users.
-     */
-    @Query("SELECT FUNCTION('HOUR', a.createdAt), COUNT(DISTINCT a.ipAddress) " +
-           "FROM ActivityLog a " +
-           "WHERE a.createdAt >= :cutoff " +
-           "GROUP BY FUNCTION('HOUR', a.createdAt) " +
-           "ORDER BY FUNCTION('HOUR', a.createdAt)")
-    List<Object[]> countUniqueIpsByHourSince(@Param("cutoff") LocalDateTime cutoff);
+    @Query("SELECT a.createdAt, a.ipAddress FROM ActivityLog a WHERE a.createdAt >= :cutoff")
+    List<Object[]> findTrafficSamplesSince(@Param("cutoff") LocalDateTime cutoff);
 
     @Transactional
     @Modifying
