@@ -34,6 +34,7 @@ import {
 import { api } from "@/lib/api";
 import { useLanguage } from "@/context/LanguageContext";
 import { toast } from "sonner";
+import "katex/dist/katex.min.css";
 import katex from "katex";
 
 interface TeacherOption {

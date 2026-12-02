@@ -299,15 +299,15 @@ public class AdminController {
         AdminDashboardStats stats = adminService.getDashboardStats();
         Map<String, Object> settings = canViewSettings ? emailService.getSettingsSummary() : Map.of();
 
-        List<Resource> allResources = resourceService.getAllResourcesForAdmin();
-        List<Resource> recentResources = allResources != null
-                ? allResources.stream().limit(5).toList()
-                : List.of();
+        List<Resource> recentResources = resourceService.getRecentResourcesForAdmin(5);
+        if (recentResources == null) {
+            recentResources = List.of();
+        }
 
-        List<ReviewResponseDto> pendingReviews = reviewModerationService.getAllReviewsForAdmin(ReviewStatus.PENDING);
-        List<ReviewResponseDto> recentPendingReviews = pendingReviews != null
-                ? pendingReviews.stream().limit(15).toList()
-                : List.of();
+        List<ReviewResponseDto> recentPendingReviews = reviewModerationService.getRecentReviewsForAdmin(ReviewStatus.PENDING, 15);
+        if (recentPendingReviews == null) {
+            recentPendingReviews = List.of();
+        }
 
         Map<String, Object> bundle = new java.util.LinkedHashMap<>();
         bundle.put("stats", stats);
@@ -561,11 +561,11 @@ public class AdminController {
         } catch (ResourceNotFoundException e) {
             response.setStatus(HttpServletResponse.SC_NOT_FOUND);
             response.setContentType("application/json;charset=UTF-8");
-            response.getOutputStream().write(("{\"success\":false,\"message\":\"" + e.getMessage() + "\"}").getBytes(StandardCharsets.UTF_8));
+            response.getOutputStream().write("{\"success\":false,\"message\":\"Requested faculty record was not found.\"}".getBytes(StandardCharsets.UTF_8));
         } catch (Exception e) {
             response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
             response.setContentType("application/json;charset=UTF-8");
-            response.getOutputStream().write(("{\"success\":false,\"message\":\"Failed to generate faculty materials archive: " + e.getMessage() + "\"}").getBytes(StandardCharsets.UTF_8));
+            response.getOutputStream().write("{\"success\":false,\"message\":\"Failed to generate faculty materials archive. Please try again later.\"}".getBytes(StandardCharsets.UTF_8));
         }
     }
 
@@ -734,6 +734,7 @@ public class AdminController {
         return ResponseEntity.ok(res);
     }
 
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     @GetMapping("/users/{userId}/unlocked-courses")
     public ResponseEntity<List<Map<String, Object>>> getStudentUnlockedCourses(
             @PathVariable Long userId,
@@ -976,9 +977,11 @@ public class AdminController {
             evictAnalyticsCache();
             return ResponseEntity.ok(c);
         } catch (ResourceNotFoundException ex) {
-            return ResponseEntity.status(404).body(Map.of("message", ex.getMessage()));
+            return ResponseEntity.status(404).body(Map.of("message", "Contribution submission not found."));
+        } catch (ApiException ex) {
+            return ResponseEntity.status(ex.getStatus()).body(Map.of("message", ex.getMessage()));
         } catch (Exception ex) {
-            return ResponseEntity.status(400).body(Map.of("message", "Failed to reject submission: " + ex.getMessage()));
+            return ResponseEntity.status(500).body(Map.of("message", "Failed to reject submission. Please refresh and try again."));
         }
     }
 

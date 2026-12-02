@@ -634,7 +634,7 @@ export default function FloatingCommunityChat() {
             href={part}
             className="text-amber-300 underline font-semibold hover:text-amber-200 transition-colors inline-flex items-center gap-0.5"
             onClick={(e) => e.stopPropagation()}
-          >
+          prefetch={false}>
             <span>{part}</span>
             <ExternalLink className="w-2.5 h-2.5 inline shrink-0 ml-0.5" />
           </Link>
@@ -2153,7 +2153,7 @@ export default function FloatingCommunityChat() {
                         : "bg-amber-600 hover:bg-amber-700 text-white border-amber-700 shadow-sm"
                     }`}
                     title={isBn ? "নোটিশ পেজে যান" : "Go to notice destination"}
-                  >
+                  prefetch={false}>
                     <span>{isBn ? "যান" : "Go"}</span>
                     <ExternalLink className="w-2.5 h-2.5" />
                   </Link>

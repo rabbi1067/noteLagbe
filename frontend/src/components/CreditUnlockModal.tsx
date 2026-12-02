@@ -337,6 +337,7 @@ export default function CreditUnlockModal({
           ) : (
             <Link
               href="/contribute"
+              prefetch={false}
               className="flex-1 py-3 px-4 rounded-xl text-xs font-black text-slate-950 bg-gradient-to-r from-emerald-400 to-teal-500 hover:from-emerald-500 hover:to-teal-600 shadow-lg shadow-emerald-500/25 transition-all flex items-center justify-center gap-1.5 cursor-pointer text-center"
             >
               <span>{language === "bn" ? "নোট দিয়ে ক্রেডিট নিন" : "Contribute & Earn"}</span>

@@ -823,7 +823,11 @@ export default function PDFViewerModal({
     return () => {
       cancelled = true;
       controller.abort();
-      if (activeBlobUrlRef.current) {
+      const keepingJustSaved =
+        justSavedResourceIdRef.current &&
+        String(justSavedResourceIdRef.current) === String(resource?.id) &&
+        Date.now() - justSavedTimeRef.current < 15000;
+      if (!keepingJustSaved && activeBlobUrlRef.current) {
         URL.revokeObjectURL(activeBlobUrlRef.current);
         activeBlobUrlRef.current = null;
       }
@@ -833,13 +837,17 @@ export default function PDFViewerModal({
   const handleRotateActivePdfPage = useCallback(
     (deltaDeg: number) => {
       if (!rawPdfBytes || pdfPageCount === 0) return;
-      const currentEffective = pageExtraRotations[activePdfPage] ?? 0;
+      const origPageNum =
+        pageOrder && pageOrder[activePdfPage - 1] !== undefined
+          ? pageOrder[activePdfPage - 1]
+          : activePdfPage;
+      const currentEffective = pageExtraRotations[origPageNum] ?? 0;
       const nextRot = normalizeRotationDegrees(currentEffective + deltaDeg);
-      const nextMap = { ...pageExtraRotations, [activePdfPage]: nextRot };
+      const nextMap = { ...pageExtraRotations, [origPageNum]: nextRot };
       setPageExtraRotations(nextMap);
       setPdfChangedFromRaw(true);
     },
-    [rawPdfBytes, pdfPageCount, pageExtraRotations, activePdfPage]
+    [rawPdfBytes, pdfPageCount, pageOrder, pageExtraRotations, activePdfPage]
   );
 
   const handleResetPdfRotations = useCallback(() => {
@@ -1784,7 +1792,7 @@ export default function PDFViewerModal({
                   : "min-h-[72vh] sm:min-h-[80vh] h-[78vh] sm:h-[82vh]"
               }`}
               style={
-                detectedKind === "pdf"
+                detectedKind === "pdf" || detectedKind === "image"
                   ? undefined
                   : {
                       transform: `rotate(${cssRotationDeg}deg) scale(${zoom / 100})`,
@@ -2060,7 +2068,7 @@ export default function PDFViewerModal({
                             href="/contribute"
                             className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:text-amber-500 underline"
                           >
-                            Upload lecture notes to earn +2 credits per note →
+                            Upload lecture notes to earn +10 credits per note →
                           </a>
                         </div>
                       )}

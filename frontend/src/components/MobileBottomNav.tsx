@@ -2,7 +2,7 @@
 
 import React, { useState, useEffect } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -35,7 +35,6 @@ import BrandLogo, { NoteLagbeIcon } from "@/components/BrandLogo";
 
 export default function MobileBottomNav() {
   const pathname = usePathname() || "";
-  const router = useRouter();
   const { user, isAuthenticated, isAdmin, logout, setShowAuthModal } = useAuth();
   const { language, toggleLanguage, t } = useLanguage();
   const { toggleTheme, isDark } = useTheme();
@@ -112,7 +111,6 @@ export default function MobileBottomNav() {
       acquireScrollLock("mobile-drawer");
       if (!isAuthenticated) {
         void warmupBackend();
-        router.prefetch("/dashboard");
       }
     } else {
       releaseScrollLock("mobile-drawer");
@@ -120,7 +118,7 @@ export default function MobileBottomNav() {
     return () => {
       releaseScrollLock("mobile-drawer");
     };
-  }, [drawerOpen, isAuthenticated, router]);
+  }, [drawerOpen, isAuthenticated]);
 
   // Don't render on admin dashboard
   if (pathname.startsWith("/admin")) {

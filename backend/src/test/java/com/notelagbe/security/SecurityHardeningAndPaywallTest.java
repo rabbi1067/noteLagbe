@@ -565,5 +565,90 @@ class SecurityHardeningAndPaywallTest {
                 .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
         assertNotNull(rejectAiAuth);
         assertTrue(rejectAiAuth.value().contains("ADMIN"));
+
+        var unlockedCoursesAuth = com.notelagbe.controller.AdminController.class
+                .getMethod("getStudentUnlockedCourses", Long.class, CustomUserDetails.class)
+                .getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        assertNotNull(unlockedCoursesAuth);
+        assertEquals("hasRole('SUPER_ADMIN')", unlockedCoursesAuth.value());
+    }
+
+    @Test
+    void uploaderCannotStreamPendingResourceAndContributionCannotReuseExistingFileUrl() {
+        ResourceService resourceService = new ResourceService(
+                resourceRepository, courseRepository, teacherRepository, unlockedCourseRepository,
+                subscriptionRepository, subscriptionService, liveSyncService, contributionRequestRepository,
+                cloudinaryService, teacherCourseRepository, cacheManager
+        );
+
+        User uploaderStudent = new User("Uploader", "uploader@seu.edu.bd", "hash", "202400088", Role.ROLE_STUDENT);
+        uploaderStudent.setId(88L);
+        Course course = new Course();
+        course.setId(10L);
+        course.setCode("CSE201");
+
+        Resource pendingOwn = new Resource();
+        pendingOwn.setId(99L);
+        pendingOwn.setTitle("Attempted Bypass");
+        pendingOwn.setStatus(ResourceStatus.PENDING);
+        pendingOwn.setCourse(course);
+        pendingOwn.setUploader(uploaderStudent);
+        pendingOwn.setFileUrl("/uploads/materials/secret_paid.pdf");
+
+        when(resourceRepository.findById(99L)).thenReturn(Optional.of(pendingOwn));
+        ApiException ex = assertThrows(ApiException.class,
+                () -> resourceService.streamResourceFile(99L, false, uploaderStudent));
+        assertEquals(HttpStatus.FORBIDDEN, ex.getStatus());
+
+        ResourceDuplicateService dupSvc = mock(ResourceDuplicateService.class);
+        CloudflareR2Service r2Svc = mock(CloudflareR2Service.class);
+        ContributionService contribService = new ContributionService(
+                contributionRequestRepository, resourceRepository, courseRepository, teacherRepository,
+                teacherCourseRepository, unlockedCourseRepository, liveSyncService,
+                inputSanitizationService, notificationService, dupSvc, r2Svc, cloudinaryService
+        );
+
+        com.notelagbe.dto.ContributionSubmitRequest submitReq = new com.notelagbe.dto.ContributionSubmitRequest();
+        submitReq.setCourseCode("CSE201");
+        submitReq.setTitle("Stolen File Path");
+        submitReq.setSemesterName("Spring 2026");
+        submitReq.setResourceType(ResourceType.NOTE);
+        submitReq.setFileUrl("/uploads/materials/secret_paid.pdf");
+
+        when(inputSanitizationService.validateGenuineText(anyString(), anyString(), anyInt(), anyInt(), anyBoolean()))
+                .thenReturn("Stolen File Path");
+        when(inputSanitizationService.sanitizePlainText(anyString())).thenReturn("Spring 2026");
+        when(dupSvc.normalizeSemesterName(anyString())).thenReturn("Spring 2026");
+        when(resourceRepository.existsByFileUrl("/uploads/materials/secret_paid.pdf")).thenReturn(true);
+
+        assertThrows(ApiException.class, () -> contribService.submitContribution(submitReq, uploaderStudent));
+        verify(contributionRequestRepository, never()).save(any());
+    }
+
+    @Test
+    void jwtFilterRejectsRevokedSessionAfterTokenVersionBump() throws Exception {
+        UserDetailsServiceImpl uds = mock(UserDetailsServiceImpl.class);
+        JwtAuthenticationFilter filter = new JwtAuthenticationFilter(tokenProvider, uds);
+
+        User student = new User("Student", "revoked@seu.edu.bd", "hash", "202400077", Role.ROLE_STUDENT);
+        student.setId(77L);
+        student.setEnabled(true);
+        student.setTokenVersion(2);
+        CustomUserDetails details = new CustomUserDetails(student);
+
+        when(tokenProvider.validateToken("stale.jwt.token")).thenReturn(true);
+        when(tokenProvider.getUsernameFromToken("stale.jwt.token")).thenReturn("revoked@seu.edu.bd");
+        when(uds.loadUserByUsername("revoked@seu.edu.bd")).thenReturn(details);
+        when(tokenProvider.getTokenVersionFromToken("stale.jwt.token")).thenReturn(1);
+
+        org.springframework.mock.web.MockHttpServletRequest req =
+                new org.springframework.mock.web.MockHttpServletRequest("GET", "/api/auth/me");
+        req.addHeader("Authorization", "Bearer stale.jwt.token");
+        org.springframework.mock.web.MockHttpServletResponse res =
+                new org.springframework.mock.web.MockHttpServletResponse();
+
+        filter.doFilter(req, res, new org.springframework.mock.web.MockFilterChain());
+        assertEquals(401, res.getStatus());
+        assertTrue(res.getContentAsString().contains("SESSION_REVOKED"));
     }
 }

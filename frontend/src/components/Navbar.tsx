@@ -2,7 +2,7 @@
 
 import React, { useState, useRef, useEffect, useCallback } from "react";
 import Link from "next/link";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -29,7 +29,6 @@ import GlobalCampaignBanner from "@/components/GlobalCampaignBanner";
 
 export default function Navbar() {
   const pathname = usePathname() || "";
-  const router = useRouter();
   const { user, isAuthenticated, isAdmin, logout, setShowAuthModal } = useAuth();
   const { language, toggleLanguage, t } = useLanguage();
   const { theme, toggleTheme, isDark } = useTheme();
@@ -41,10 +40,8 @@ export default function Navbar() {
   const handlePrewarmAuth = useCallback(() => {
     if (!isAuthenticated) {
       void warmupBackend();
-      router.prefetch("/dashboard");
-      router.prefetch("/admin");
     }
-  }, [isAuthenticated, router]);
+  }, [isAuthenticated]);
 
   // Auto-close dropdown when navigating routes
   useEffect(() => {
@@ -199,7 +196,7 @@ export default function Navbar() {
                 href="/dashboard?tab=wallet"
                 className="flex items-center gap-1 px-2 py-1 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 text-amber-600 dark:text-amber-400 border border-amber-500/30 text-[11px] font-black transition-all shrink-0 cursor-pointer shadow-xs"
                 title={language === "bn" ? `আপনার ওয়ালেটে ${user.creditBalance} ক্রেডিট রয়েছে` : `You have ${user.creditBalance} Credits in Wallet`}
-              >
+              prefetch={false}>
                 <span>🪙</span>
                 <span>{user.creditBalance}</span>
                 <span className="hidden md:inline text-[9px] uppercase font-bold text-amber-600/80 dark:text-amber-400/80">{language === "bn" ? "ক্রেডিট" : "Credits"}</span>
@@ -298,7 +295,7 @@ export default function Navbar() {
                           <Link
                             href="/admin"
                             className="flex items-center gap-2 px-4 py-2.5 text-purple-600 dark:text-purple-400 hover:bg-purple-50 dark:hover:bg-purple-950/30 font-bold"
-                          >
+                          prefetch={false}>
                             <ShieldCheck className="w-4 h-4" />
                             {t("nav.adminPanel", "Admin Control Center")}
                           </Link>
@@ -307,14 +304,14 @@ export default function Navbar() {
                             <Link
                               href="/dashboard"
                               className="flex items-center gap-2 px-4 py-2.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold"
-                            >
+                            prefetch={false}>
                               <GraduationCap className="w-4 h-4 text-blue-500" />
                               {t("nav.dashboard", "Student Dashboard")}
                             </Link>
                             <Link
                               href="/dashboard?tab=wallet"
                               className="flex items-center justify-between px-4 py-2.5 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10 dark:hover:bg-amber-500/10 font-bold transition-colors"
-                            >
+                            prefetch={false}>
                               <div className="flex items-center gap-2">
                                 <span>🪙</span>
                                 <span>{language === "bn" ? "ক্রেডিট ওয়ালেট" : "Credit Wallet"}</span>
@@ -326,7 +323,7 @@ export default function Navbar() {
                             <Link
                               href="/dashboard?tab=profile"
                               className="flex items-center gap-2 px-4 py-2.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold"
-                            >
+                            prefetch={false}>
                               <User className="w-4 h-4 text-slate-400" />
                               <span>{language === "bn" ? "প্রোফাইল ও পাসওয়ার্ড" : "Student Profile & Settings"}</span>
                             </Link>
@@ -336,7 +333,7 @@ export default function Navbar() {
                         <Link
                           href="/pricing"
                           className="flex items-center gap-2 px-4 py-2.5 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 font-semibold"
-                        >
+                        prefetch={false}>
                           <Sparkles className="w-4 h-4" />
                           {t("nav.subscription", "Subscription & Plans")}
                         </Link>

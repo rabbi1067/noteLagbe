@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage, localizeErrorMessage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -53,7 +52,6 @@ function AuthModalContent() {
   const { setShowAuthModal, login, loginWithGoogle, register } = useAuth();
   const { language } = useLanguage();
   const { isDark } = useTheme();
-  const router = useRouter();
   
   // Modes: "signin" | "register" | "forgot"
   const [authMode, setAuthMode] = useState<"signin" | "register" | "forgot">("signin");
@@ -107,9 +105,7 @@ function AuthModalContent() {
 
   useEffect(() => {
     void warmupBackend();
-    router.prefetch("/admin");
-    router.prefetch("/dashboard");
-  }, [router]);
+  }, []);
 
   useEffect(() => {
     if (!isAnyAuthPending) return;

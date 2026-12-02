@@ -89,7 +89,7 @@ public class AdvisingScheduleController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "error", e.getMessage()));
         } catch (Exception e) {
-            return ResponseEntity.internalServerError().body(Map.of("success", false, "error", "Master upload failed: " + e.getMessage()));
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "error", "Master upload failed. Please verify the HTML format and try again."));
         }
     }
 
@@ -103,7 +103,7 @@ public class AdvisingScheduleController {
         try {
             return ResponseEntity.ok(advisingScheduleService.purgeMasterCatalog(semester));
         } catch (Exception e) {
-            return ResponseEntity.internalServerError().body(Map.of("success", false, "error", "Failed to purge semester catalog: " + e.getMessage()));
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "error", "Failed to purge semester catalog."));
         }
     }
 
@@ -119,7 +119,7 @@ public class AdvisingScheduleController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "error", e.getMessage()));
         } catch (Exception e) {
-            return ResponseEntity.internalServerError().body(Map.of("success", false, "error", "Failed to delete section: " + e.getMessage()));
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "error", "Failed to delete section."));
         }
     }
 
@@ -133,7 +133,7 @@ public class AdvisingScheduleController {
         try {
             return ResponseEntity.ok(advisingScheduleService.resetToDefaultCatalog(semester));
         } catch (Exception e) {
-            return ResponseEntity.internalServerError().body(Map.of("success", false, "error", "Failed to reset default catalog: " + e.getMessage()));
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "error", "Failed to reset default catalog."));
         }
     }
 
@@ -181,7 +181,7 @@ public class AdvisingScheduleController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "error", e.getMessage()));
         } catch (Exception e) {
-            return ResponseEntity.internalServerError().body(Map.of("success", false, "error", "An error occurred while processing the advising table: " + e.getMessage()));
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "error", "An error occurred while processing the advising table."));
         }
     }
 
@@ -212,7 +212,7 @@ public class AdvisingScheduleController {
         } catch (IllegalArgumentException e) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "error", e.getMessage()));
         } catch (Exception e) {
-            return ResponseEntity.internalServerError().body(Map.of("success", false, "error", "Failed to compute optimal routines: " + e.getMessage()));
+            return ResponseEntity.internalServerError().body(Map.of("success", false, "error", "Failed to compute optimal routines."));
         }
     }
 

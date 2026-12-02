@@ -116,4 +116,25 @@ class RateLimitAndAdminBypassTest {
             assertEquals(200, googleRes.getStatus(), "Concurrent mobile CG-NAT Google SSO #" + (i + 1) + " should not be burst-dropped");
         }
     }
+
+    @Test
+    void publicRemoteIpCannotSpoofForwardedHeaders() throws Exception {
+        MockHttpServletRequest req1 = new MockHttpServletRequest("POST", "/api/reviews");
+        req1.setRemoteAddr("198.51.100.55");
+        req1.addHeader("CF-Ray", "fake-ray");
+        req1.addHeader("CF-Connecting-IP", "1.2.3.4");
+        req1.addHeader("X-Forwarded-For", "1.2.3.4");
+        MockHttpServletResponse res1 = new MockHttpServletResponse();
+        rateLimitFilter.doFilter(req1, res1, new MockFilterChain());
+        assertEquals(200, res1.getStatus());
+
+        MockHttpServletRequest req2 = new MockHttpServletRequest("POST", "/api/reviews");
+        req2.setRemoteAddr("198.51.100.55");
+        req2.addHeader("CF-Ray", "fake-ray-2");
+        req2.addHeader("CF-Connecting-IP", "5.6.7.8");
+        req2.addHeader("X-Forwarded-For", "5.6.7.8");
+        MockHttpServletResponse res2 = new MockHttpServletResponse();
+        rateLimitFilter.doFilter(req2, res2, new MockFilterChain());
+        assertEquals(429, res2.getStatus(), "Direct public IP must not bypass rate limits using spoofed proxy headers");
+    }
 }

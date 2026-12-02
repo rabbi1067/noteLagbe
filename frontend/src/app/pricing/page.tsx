@@ -182,11 +182,19 @@ export default function PricingPage() {
   const p2 = getPlanDetails("SEMESTER_2");
   const p3 = getPlanDetails("YEAR_1_UNLIMITED");
 
-  const handleCopyNumber = () => {
-    navigator.clipboard.writeText(paymentNumber);
-    setCopiedNumber(true);
-    toast.success("Payment number copied: 01779326236");
-    setTimeout(() => setCopiedNumber(false), 2000);
+  const handleCopyNumber = async () => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(paymentNumber);
+      } else {
+        throw new Error("Clipboard unavailable");
+      }
+      setCopiedNumber(true);
+      toast.success("Payment number copied: 01779326236");
+      setTimeout(() => setCopiedNumber(false), 2000);
+    } catch {
+      toast.info(`bKash / Nagad Personal Number: ${paymentNumber}`);
+    }
   };
 
   const handleOpenCheckout = (planKey: "SEMESTER_1" | "SEMESTER_2" | "YEAR_1_UNLIMITED") => {
@@ -199,6 +207,14 @@ export default function PricingPage() {
         language === "bn"
           ? "অ্যাডমিন হিসেবে আপনার অ্যাকাউন্টে ইতোমধ্যে সকল ১৯০+ কোর্সের স্থায়ী আনলিমিটেড অ্যাক্সেস সক্রিয় রয়েছে।"
           : "Your administrative staff account already has permanent unrestricted access to all 190+ courses."
+      );
+      return;
+    }
+    if (myPendingPayment) {
+      toast.info(
+        language === "bn"
+          ? `আপনার একটি পেমেন্ট (TrxID: ${myPendingPayment.transactionId}) ইতোমধ্যে যাচাই চলছে। অনুমোদনের পর নতুন পেমেন্ট করতে পারবেন।`
+          : `You already have a payment (TrxID: ${myPendingPayment.transactionId}) under admin review. Please wait for verification.`
       );
       return;
     }
@@ -270,7 +286,10 @@ export default function PricingPage() {
   }, [user]);
 
   const fetchMyPayments = React.useCallback(async () => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) {
+      setMyPendingPayment(null);
+      return;
+    }
     try {
       const list = await api.payments.getMy();
       if (list && list.length > 0) {
@@ -289,7 +308,11 @@ export default function PricingPage() {
   }, [fetchMyPayments]);
 
   const fetchMyWaiver = React.useCallback(async () => {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) {
+      setMyWaiver(null);
+      setIsReapplying(false);
+      return;
+    }
     try {
       const list = await api.waivers.getMy();
       if (list && list.length > 0) {
@@ -306,8 +329,17 @@ export default function PricingPage() {
     fetchMyWaiver();
   }, [fetchMyWaiver]);
 
-  // Enterprise Live Sync: Instantly updates waiver approval & payment status
-  useDataSync(() => {
+  // Enterprise Live Sync: Updates only for pricing, payment, waiver, or subscription changes
+  useDataSync((payload) => {
+    if (payload?.action === "connected") return;
+    if (
+      payload?.entity &&
+      !["pricing", "pricing_campaign", "campaign", "payment", "waiver", "subscription", "all"].includes(
+        payload.entity
+      )
+    ) {
+      return;
+    }
     fetchMyWaiver();
     fetchMyPayments();
     if (isAuthenticated) {
@@ -319,6 +351,14 @@ export default function PricingPage() {
     e.preventDefault();
     if (!isAuthenticated) {
       setShowAuthModal(true);
+      return;
+    }
+    if (isStaff) {
+      toast.info(
+        language === "bn"
+          ? "অ্যাডমিন অ্যাকাউন্টের জন্য ফিন্যান্সিয়াল এইড আবেদনের প্রয়োজন নেই।"
+          : "Staff accounts already have full unlimited access and do not need financial aid waivers."
+      );
       return;
     }
 
@@ -543,7 +583,7 @@ export default function PricingPage() {
           <Link
             href={`/courses/${encodeURIComponent(contextCourseCode)}`}
             className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0 self-end sm:self-center"
-          >
+          prefetch={false}>
             {language === "bn" ? `← ${contextCourseCode}-এ ফিরুন` : `← Back to ${contextCourseCode}`}
           </Link>
         </div>
@@ -987,7 +1027,7 @@ export default function PricingPage() {
         <Link
           href="/contribute"
           className="shrink-0 py-3.5 px-6 rounded-2xl font-bold text-xs text-white bg-emerald-600 hover:bg-emerald-700 active:scale-95 shadow-md shadow-emerald-600/20 transition-all flex items-center gap-2"
-        >
+        prefetch={false}>
           <Upload className="w-4 h-4" />
           <span>{language === "bn" ? "আপলোড করুন ও ফ্রি আনলক নিন" : "Upload & Earn +2 Free Courses"}</span>
         </Link>
@@ -1008,9 +1048,9 @@ export default function PricingPage() {
             </p>
             <p className="text-slate-500 text-[11px] leading-relaxed">
               {language === "bn" ? (
-                <><strong>01779326236</strong> নম্বরে ৳৯৯ (৩ মাস), ৳১৪৯ (৬ মাস) বা ৳৪৯৯ (১ বছর) সেন্ড মানি করুন এবং TrxID জমা দিন।</>
+                <><strong>01779326236</strong> নম্বরে ৳{p1.price} (৩ মাস), ৳{p2.price} (৬ মাস) বা ৳{p3.price} (১ বছর) সেন্ড মানি করুন এবং TrxID জমা দিন।</>
               ) : (
-                <>Send ৳99 (3 mos), ৳149 (6 mos), or ৳499 (1 yr) to <strong>01779326236</strong> and submit your TrxID.</>
+                <>Send ৳{p1.price} (3 mos), ৳{p2.price} (6 mos), or ৳{p3.price} (1 yr) to <strong>01779326236</strong> and submit your TrxID.</>
               )}
             </p>
           </div>
@@ -1036,8 +1076,8 @@ export default function PricingPage() {
             </p>
             <p className="text-slate-500 text-[11px] leading-relaxed">
               {language === "bn"
-                ? "৩ মাস (৳৯৯), ৬ মাস (৳১৪৯) বা ১ বছর (৳৪৯৯) শেষ হলে আনলককৃত কোর্সগুলো স্বয়ংক্রিয়ভাবে পুনরায় লক হয়ে যাবে।"
-                : "When 3 months (৳99), 6 months (৳149), or 1 year (৳499) concludes, unlocked courses automatically lock until you renew."}
+                ? `৩ মাস (৳${p1.price}), ৬ মাস (৳${p2.price}) বা ১ বছর (৳${p3.price}) শেষ হলে আনলককৃত কোর্সগুলো স্বয়ংক্রিয়ভাবে পুনরায় লক হয়ে যাবে।`
+                : `When 3 months (৳${p1.price}), 6 months (৳${p2.price}), or 1 year (৳${p3.price}) concludes, unlocked courses automatically lock until you renew.`}
             </p>
           </div>
         </div>
@@ -1216,21 +1256,21 @@ export default function PricingPage() {
                     <label className="block text-xs font-semibold text-slate-700 dark:text-slate-300">
                       {language === "bn" ? "ট্রানজেকশন আইডি (TrxID) *:" : "Transaction ID (TrxID) *:"}
                     </label>
-                    <span className="text-[10px] text-slate-400 font-mono">{transactionId.length}/15</span>
+                    <span className="text-[10px] text-slate-400 font-mono">{transactionId.length}/25</span>
                   </div>
                   <input
                     type="text"
                     required
-                    maxLength={15}
+                    maxLength={25}
                     placeholder="e.g. BL9A7X8Q2Y"
                     value={transactionId}
-                    onChange={(e) => setTransactionId(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 15))}
+                    onChange={(e) => setTransactionId(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, "").slice(0, 25))}
                     className="w-full text-xs font-mono p-3 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-white uppercase tracking-widest focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
                   <div className="mt-1 flex items-center justify-between text-[11px]">
                     {transactionId.length < 8 ? (
                       <span className="text-slate-400">
-                        {language === "bn" ? "পেমেন্ট এসএমএস থেকে প্রাপ্ত ৮-১৫ অক্ষরের TrxID" : "8 to 15 alphanumeric characters found in SMS"}
+                        {language === "bn" ? "পেমেন্ট এসএমএস থেকে প্রাপ্ত ৮-২৫ অক্ষরের TrxID" : "8 to 25 alphanumeric characters found in SMS"}
                       </span>
                     ) : (
                       <span className="text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-0.5">
@@ -1339,8 +1379,21 @@ export default function PricingPage() {
           </div>
         </div>
 
-        {/* Existing Waiver Status Cards */}
-        {myWaiver && !isReapplying ? (
+        {/* Existing Waiver Status Cards / Staff Guard */}
+        {isStaff ? (
+          <div className="p-6 rounded-2xl bg-slate-100 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-center space-y-2">
+            <p className="font-bold text-sm text-slate-900 dark:text-white">
+              {language === "bn"
+                ? "স্টাফ / অ্যাডমিন অ্যাকাউন্ট — ওয়েভার আবেদন প্রযোজ্য নয়"
+                : "Staff / Admin Account — Financial Aid Not Applicable"}
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              {language === "bn"
+                ? "আপনার অ্যাডমিন অ্যাকাউন্টে ইতোমধ্যে সকল কোর্সের আনলিমিটেড অ্যাক্সেস সক্রিয় আছে।"
+                : "Your administrative account already includes permanent unrestricted access across all courses."}
+            </p>
+          </div>
+        ) : myWaiver && !isReapplying ? (
           <div>
             {myWaiver.status === "PENDING" && (
               <div className="p-6 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 space-y-3 animate-in fade-in">
@@ -1390,14 +1443,14 @@ export default function PricingPage() {
                   <Link
                     href="/courses"
                     className="px-5 py-2.5 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 transition-colors shadow-sm inline-flex items-center gap-1.5"
-                  >
+                  prefetch={false}>
                     <span>{language === "bn" ? "কোর্স ব্রাউজ ও আনলক করুন" : "Browse & Unlock Courses"}</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </Link>
                   <Link
                     href="/dashboard"
                     className="px-5 py-2.5 rounded-xl text-xs font-semibold text-emerald-700 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-900/50 hover:bg-emerald-200 transition-colors"
-                  >
+                  prefetch={false}>
                     {language === "bn" ? "ড্যাশবোর্ড ও কোটা দেখুন" : "View Dashboard & Quota"}
                   </Link>
                 </div>

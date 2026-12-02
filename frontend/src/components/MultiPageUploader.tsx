@@ -136,17 +136,26 @@ export default function MultiPageUploader({
   const cameraInputRef = useRef<HTMLInputElement | null>(null);
   const cameraAddMoreInputRef = useRef<HTMLInputElement | null>(null);
   const uploadSeqRef = useRef(0);
+  const selfUploadedUrlRef = useRef<string | null>(initialUrl || null);
+  const localMergedBlobUrlRef = useRef<string | null>(null);
   const [pendingRotationSync, setPendingRotationSync] = useState<{
     files: File[];
     rotations: RotationDegrees[];
   } | null>(null);
 
-  // Sync initial values if parent updates them (e.g. edit mode in modal or form reset)
+  useEffect(() => {
+    localMergedBlobUrlRef.current = localMergedBlobUrl;
+  }, [localMergedBlobUrl]);
+
+  // Sync initial values ONLY when external parent resets/replaces URL (never wipe local pages/preview after our own upload!)
   useEffect(() => {
     let active = true;
     queueMicrotask(() => {
       if (!active) return;
       if (initialUrl) {
+        if (selfUploadedUrlRef.current === initialUrl) {
+          return;
+        }
         setUploadedResult((prev) =>
           prev && prev.url === initialUrl
             ? prev
@@ -165,6 +174,7 @@ export default function MultiPageUploader({
           return null;
         });
       } else {
+        selfUploadedUrlRef.current = null;
         setUploadedResult(null);
         setPageFiles([]);
         setPageRotations([]);
@@ -196,17 +206,23 @@ export default function MultiPageUploader({
     });
   }, [pageFiles]);
 
-  // Clean up object URLs and pending debounce timers when component unmounts
+  // Clean up preview object URLs when previews change or component unmounts
   useEffect(() => {
     return () => {
       previews.forEach((url) => {
         if (url) URL.revokeObjectURL(url);
       });
-      if (localMergedBlobUrl) {
-        URL.revokeObjectURL(localMergedBlobUrl);
+    };
+  }, [previews]);
+
+  // Revoke local merged PDF preview ONLY on unmount (not right after upload!)
+  useEffect(() => {
+    return () => {
+      if (localMergedBlobUrlRef.current) {
+        URL.revokeObjectURL(localMergedBlobUrlRef.current);
       }
     };
-  }, [previews, localMergedBlobUrl]);
+  }, []);
 
   // Theme styling helpers
   const isEmerald = accentColor === "emerald";
@@ -390,6 +406,7 @@ export default function MultiPageUploader({
             `${(finalFileToUpload.size / (1024 * 1024)).toFixed(1)} MB`,
         };
 
+        selfUploadedUrlRef.current = res.url;
         setUploadedResult(uploadData);
         setLastUploadError(null);
         onUploadSuccess(uploadData, filesToProcess);

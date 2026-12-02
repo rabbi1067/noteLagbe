@@ -185,7 +185,7 @@ public class CourseController {
         } catch (Exception e) {
             response.setStatus(HttpServletResponse.SC_INTERNAL_SERVER_ERROR);
             response.setContentType("application/json;charset=UTF-8");
-            response.getOutputStream().write(jsonError("Failed to generate offline study pack: " + e.getMessage()).getBytes(StandardCharsets.UTF_8));
+            response.getOutputStream().write(jsonError("Failed to generate offline study pack. Please try again later.").getBytes(StandardCharsets.UTF_8));
         }
     }
 

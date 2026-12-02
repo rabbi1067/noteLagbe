@@ -185,7 +185,7 @@ export default function BrandLogo({
 
   if (targetHref) {
     return (
-      <Link href={targetHref} className="focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-xl">
+      <Link href={targetHref} prefetch={false} className="focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-500 rounded-xl">
         {content}
       </Link>
     );

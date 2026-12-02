@@ -22,11 +22,6 @@ export default function GlobalCampaignBanner({ onVisibilityChange }: GlobalCampa
   const [dismissed, setDismissed] = useState(false);
 
   const fetchCampaign = useCallback(async () => {
-    // Never fetch marketing campaign on admin routes
-    if (pathname?.startsWith("/admin")) {
-      setCampaign(null);
-      return;
-    }
     try {
       const data = await api.pricing.getCampaign();
       if (data?.campaignActive) {
@@ -38,11 +33,10 @@ export default function GlobalCampaignBanner({ onVisibilityChange }: GlobalCampa
       // Non-blocking silent fallback
       setCampaign(null);
     }
-  }, [pathname]);
+  }, []);
 
   useEffect(() => {
     if (pathname?.startsWith("/admin")) {
-      setCampaign(null);
       return;
     }
     let active = true;
@@ -63,7 +57,9 @@ export default function GlobalCampaignBanner({ onVisibilityChange }: GlobalCampa
     return () => {
       active = false;
     };
-  }, [pathname, fetchCampaign]);
+    // Hydrate once on mount (unless starting on /admin); live updates come from useDataSync below
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   // Live Sync listener strictly for pricing campaign mutations (avoids re-fetching on unrelated events or focus)
   useDataSync((payload) => {
@@ -193,6 +189,7 @@ export default function GlobalCampaignBanner({ onVisibilityChange }: GlobalCampa
           {pathname !== "/pricing" && (
             <Link
               href="/pricing"
+              prefetch={false}
               className="inline-flex items-center gap-1 px-2.5 sm:px-3 py-1 rounded-xl font-black text-[10px] sm:text-[11px] bg-white text-slate-900 hover:bg-amber-100 hover:scale-105 active:scale-95 shadow-md transition-all shrink-0 cursor-pointer"
             >
               <span>{language === "bn" ? "অফার নিন" : "Claim Offer"}</span>

@@ -74,6 +74,11 @@ public interface ResourceRepository extends JpaRepository<Resource, Long> {
     @EntityGraph(attributePaths = {"course", "teacher", "uploader"})
     List<Resource> findAllByOrderByCreatedAtDesc();
 
+    @EntityGraph(attributePaths = {"course", "teacher", "uploader"})
+    List<Resource> findAllByOrderByCreatedAtDesc(org.springframework.data.domain.Pageable pageable);
+
+    boolean existsByFileUrl(String fileUrl);
+
     boolean existsByCourseIdAndTypeAndStatus(Long courseId, ResourceType type, ResourceStatus status);
 
     @org.springframework.data.jpa.repository.Modifying

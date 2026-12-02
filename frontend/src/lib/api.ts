@@ -203,10 +203,12 @@ export function clearCourseStorageCaches() {
   try {
     localStorage.removeItem("notelagbe_cached_courses_v8");
     localStorage.removeItem("notelagbe_cached_courses_v7");
+    localStorage.removeItem("notelagbe_cached_teachers");
+    localStorage.removeItem("notelagbe_cached_teachers_v5");
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && (k.startsWith("notelagbe_res_") || k.startsWith("notelagbe_cached_courses_"))) {
+      if (k && (k.startsWith("notelagbe_res_") || k.startsWith("notelagbe_cached_courses_") || k.startsWith("notelagbe_cached_teachers"))) {
         keysToRemove.push(k);
       }
     }
@@ -406,6 +408,11 @@ export function clearClientApiCache() {
   clientGetCache.clear();
 }
 
+export function hasActiveOrRecentBackendTraffic(): boolean {
+  if (inFlightGetRequests.size > 0 || inFlightMutations.size > 0) return true;
+  return lastWarmupAt > 0 && Date.now() - lastWarmupAt < WARMUP_COOLDOWN_MS;
+}
+
 if (typeof window !== "undefined") {
   window.addEventListener("notelagbe:sync-data", () => clearClientApiCache());
   window.addEventListener("notelagbe:session-expired", () => clearClientApiCache());
@@ -494,7 +501,7 @@ async function executeFetch<T>(endpoint: string, options: RequestInit = {}): Pro
     endpointPath.endsWith("/file") ||
     endpointPath.endsWith("/download-zip") ||
     endpointPath.endsWith("/download-materials-zip");
-  const useDirectFirst = Boolean(directBase && (isHeavyOrStreamingEndpoint || sawColdBackend));
+  const useDirectFirst = Boolean(directBase && (isHeavyOrStreamingEndpoint || (isMutation && sawColdBackend)));
   const requestPrimaryBase = useDirectFirst ? directBase! : primaryBase;
   const requestFallbackBase = useDirectFirst
     ? primaryBase
@@ -688,16 +695,37 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
   // Client-side double-click shield & mutation deduplication
   if (isMutation && typeof window !== "undefined") {
-    // Invalidate client read cache on any data change
-    clearClientApiCache();
+    const endpointPath = endpoint.split("?")[0];
+    const isPassiveTelemetry =
+      endpointPath === "/stats/visit" ||
+      endpointPath === "/chat/mark-read" ||
+      endpointPath.endsWith("/view") ||
+      endpointPath.endsWith("/download");
 
-    const bodyStr = typeof options.body === "string" ? options.body : "";
-    const mutationKey = `${method}:${endpoint}:${bodyStr}`;
+    // Invalidate client read cache on meaningful state mutations (skip telemetry/read receipts)
+    if (!isPassiveTelemetry) {
+      clearClientApiCache();
+    }
+
+    const bodyKey =
+      typeof options.body === "string"
+        ? options.body
+        : options.body instanceof FormData
+          ? `form:${Array.from(options.body.entries())
+              .map(([k, v]) => `${k}=${v instanceof File ? `${v.name}:${v.size}` : String(v)}`)
+              .join("&")}`
+          : "";
+    const mutationKey = `${method}:${endpoint}:${bodyKey}`;
+
+    // 1. Coalesce in-flight identical requests FIRST so concurrent calls share one HTTP trip
+    if (inFlightMutations.has(mutationKey)) {
+      return inFlightMutations.get(mutationKey)!;
+    }
+
+    // 2. Drop rapid identical duplicate clicks arriving within 350ms
     const now = Date.now();
     const lastTime = lastMutationTimestamps.get(mutationKey) || 0;
-
-    // Drop rapid identical duplicate clicks arriving within 350ms, while allowing distinct items to be processed immediately back-to-back
-    if (now - lastTime < 350) {
+    if (!isPassiveTelemetry && now - lastTime < 350) {
       throw new Error(
         isBanglaLocale()
           ? "অতিরিক্ত ক্লিক করবেন না, দয়া করে এক মুহূর্ত অপেক্ষা করুন।"
@@ -705,11 +733,6 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
       );
     }
     lastMutationTimestamps.set(mutationKey, now);
-
-    // Lock in-flight request to deduplicate concurrent identical submissions
-    if (inFlightMutations.has(mutationKey)) {
-      return inFlightMutations.get(mutationKey)!;
-    }
 
     const promise = (async () => {
       try {
@@ -790,17 +813,43 @@ async function downloadAuthorizedBlob(
   if (token) {
     headers["Authorization"] = `Bearer ${token}`;
   }
-  const response = await fetchWithTimeout(
-    `${API_BASE_URL}${endpoint}`,
-    { headers },
-    45_000
-  );
+  const cleanEndpoint = endpoint.startsWith("/") ? endpoint : `/${endpoint}`;
+  const primaryBase = API_BASE_URL.replace(/\/+$/, "");
+  const directBase = resolveDirectBackendApiUrl();
+
+  let response: Response | null = null;
+  try {
+    response = await fetchWithTimeout(`${primaryBase}${cleanEndpoint}`, { headers }, 45_000);
+    if ((response.status === 502 || response.status === 503 || response.status === 504) && directBase && directBase !== primaryBase) {
+      response = await fetchWithTimeout(`${directBase}${cleanEndpoint}`, { headers }, 60_000);
+    }
+  } catch (err) {
+    if (directBase && directBase !== primaryBase) {
+      response = await fetchWithTimeout(`${directBase}${cleanEndpoint}`, { headers }, 60_000);
+    } else {
+      throw err;
+    }
+  }
+
   if (!response.ok) {
     let errorMsg = defaultError;
+    let errorCode = "";
+    let isAccountBlocked = false;
     try {
       const errData = await response.json();
-      errorMsg = errData.message || errorMsg;
+      errorMsg = (isBanglaLocale() ? errData.bengaliMessage : errData.message) || errData.message || errorMsg;
+      errorCode = errData.code || "";
+      isAccountBlocked = Boolean(errData.blocked || errorCode === "ACCOUNT_BLOCKED");
     } catch {}
+    if (typeof window !== "undefined") {
+      if (isAccountBlocked || (response.status === 403 && errorCode === "ACCOUNT_BLOCKED")) {
+        removeToken();
+        window.dispatchEvent(new CustomEvent("notelagbe:account-blocked", { detail: { message: errorMsg, reason: "auto_logout", code: "ACCOUNT_BLOCKED" } }));
+      } else if (response.status === 401 && token) {
+        removeToken();
+        window.dispatchEvent(new Event("notelagbe:session-expired"));
+      }
+    }
     throw new Error(errorMsg);
   }
   const disposition = response.headers.get("content-disposition") || "";
@@ -839,8 +888,11 @@ export const api = {
       });
     },
     removeAvatar: () => request<{ success: boolean; avatarUrl: string; message: string }>("/auth/avatar", { method: "DELETE" }),
-    changePassword: (data: { currentPassword: string; newPassword: string }) =>
-      request<any>("/auth/password", { method: "PUT", body: JSON.stringify(data) }),
+    changePassword: async (data: { currentPassword: string; newPassword: string }) => {
+      const res = await request<any>("/auth/password", { method: "PUT", body: JSON.stringify(data) });
+      if (res?.token) setToken(res.token);
+      return res;
+    },
     forgotPassword: (email: string) =>
       request<{
         success: boolean;
@@ -1342,8 +1394,11 @@ export const api = {
       });
     },
     removeAvatar: () => request<{ success: boolean; avatarUrl: string; message: string }>("/admin/avatar", { method: "DELETE" }),
-    changePassword: (data: { currentPassword: string; newPassword: string }) =>
-      request<any>("/admin/password", { method: "PUT", body: JSON.stringify(data) }),
+    changePassword: async (data: { currentPassword: string; newPassword: string }) => {
+      const res = await request<any>("/admin/password", { method: "PUT", body: JSON.stringify(data) });
+      if (res?.token) setToken(res.token);
+      return res;
+    },
     // Live Chat Moderation
     deleteChatMessage: (id: number) =>
       request<{ success: boolean; message: string }>(`/admin/chat/messages/${id}`, { method: "DELETE" }),

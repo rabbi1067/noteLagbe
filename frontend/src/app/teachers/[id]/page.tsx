@@ -121,52 +121,36 @@ export default function TeacherDetailPage() {
     (user.role === "ROLE_ADMIN" || user.role === "ROLE_SUPER_ADMIN" || user.role === "ROLE_MANAGER")
   );
 
-  // Instant 0ms Pre-population from client storage or verified SEU faculty directory
+  // Instant SSR-safe pre-population from verified SEU faculty directory, then hydrate from localStorage on mount
   const [teacher, setTeacher] = useState<any>(() => {
     if (!id) return null;
-    if (typeof window !== "undefined") {
-      try {
-        const cached = localStorage.getItem("notelagbe_cached_teachers");
-        if (cached) {
-          const list = JSON.parse(cached);
-          const found = list.find((t: any) => String(t.id) === String(id));
-          if (found) return found;
-        }
-      } catch {}
-    }
-    const fromDirectory = (teachersDirectoryData as any[]).find((t: any) => String(t.id) === String(id));
-    return fromDirectory || null;
+    return (teachersDirectoryData as any[]).find((t: any) => String(t.id) === String(id)) || null;
   });
 
-  const [courses, setCourses] = useState<any[]>(() => {
-    if (!id || typeof window === "undefined") return [];
-    try {
-      const cached = localStorage.getItem(`notelagbe_tch_courses_${id}`);
-      if (cached) return JSON.parse(cached);
-    } catch {}
-    return [];
-  });
+  const [courses, setCourses] = useState<any[]>([]);
+  const [resources, setResources] = useState<any[]>([]);
+  const [reviews, setReviews] = useState<any[]>([]);
 
-  const [resources, setResources] = useState<any[]>(() => {
-    if (!id || typeof window === "undefined") return [];
-    try {
-      const cached = localStorage.getItem(`notelagbe_tch_res_${id}`);
-      if (cached) return sortResourcesDescending(JSON.parse(cached));
-    } catch {}
-    return [];
-  });
-
-  const [reviews, setReviews] = useState<any[]>(() => {
-    if (!id || typeof window === "undefined") return [];
-    try {
-      const cached = localStorage.getItem(`notelagbe_tch_rev_${id}`);
-      if (cached) return JSON.parse(cached);
-    } catch {}
-    return [];
-  });
-
-  // Zero-latency: If teacher details exist in directory or cache, start without full-page blocking
+  // Zero-latency: If teacher details exist in directory, start without full-page blocking
   const [loading, setLoading] = useState<boolean>(() => !teacher);
+
+  useEffect(() => {
+    if (!id || typeof window === "undefined") return;
+    try {
+      const cached = localStorage.getItem("notelagbe_cached_teachers_v5") || localStorage.getItem("notelagbe_cached_teachers");
+      if (cached) {
+        const list = JSON.parse(cached);
+        const found = Array.isArray(list) ? list.find((t: any) => String(t.id) === String(id)) : null;
+        if (found) setTeacher(found);
+      }
+      const cCached = localStorage.getItem(`notelagbe_tch_courses_${id}`);
+      if (cCached) setCourses(JSON.parse(cCached));
+      const rCached = localStorage.getItem(`notelagbe_tch_res_${id}`);
+      if (rCached) setResources(sortResourcesDescending(JSON.parse(rCached)));
+      const revCached = localStorage.getItem(`notelagbe_tch_rev_${id}`);
+      if (revCached) setReviews(JSON.parse(revCached));
+    } catch {}
+  }, [id]);
   const [imageFailed, setImageFailed] = useState(false);
 
   // Review & Rating Modal States
@@ -428,7 +412,7 @@ export default function TeacherDetailPage() {
     return (
       <div className="py-32 text-center text-slate-400">
         <p className="text-base font-bold">{t("faculty.notFound", "Faculty Profile Not Found")}</p>
-        <Link href="/teachers" className="text-xs text-blue-600 hover:underline mt-2 inline-block">
+        <Link href="/teachers" className="text-xs text-blue-600 hover:underline mt-2 inline-block" prefetch={false}>
           &larr; Back to Faculty Directory
         </Link>
       </div>
@@ -526,7 +510,7 @@ export default function TeacherDetailPage() {
 
         {/* Breadcrumb indicator */}
         <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-500 font-semibold">
-          <Link href="/teachers" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
+          <Link href="/teachers" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors" prefetch={false}>
             {language === "bn" ? "শিক্ষকবৃন্দ" : "Faculty"}
           </Link>
           <span>/</span>
@@ -585,7 +569,7 @@ export default function TeacherDetailPage() {
                     href={`/courses/${tc.course?.code}`}
                     className="group inline-flex items-center gap-1 font-mono text-[11px] font-bold px-3 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 hover:bg-blue-600 hover:text-white dark:hover:bg-blue-600 dark:hover:text-white transition-all border border-slate-200 dark:border-slate-700 shadow-sm"
                     title={`View ${tc.course?.title} page`}
-                  >
+                  prefetch={false}>
                     <span>{tc.course?.code}</span>
                     <span className="font-sans font-medium text-slate-400 group-hover:text-blue-100">
                       • {tc.course?.title}
@@ -788,7 +772,7 @@ export default function TeacherDetailPage() {
             <Link
               href="/contribute"
               className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-purple-600 hover:bg-purple-700 shadow-sm transition-all shrink-0"
-            >
+            prefetch={false}>
               <Upload className="w-3.5 h-3.5" />
               <span>{language === "bn" ? "ম্যাটেরিয়াল যুক্ত করুন" : "Contribute Material"}</span>
             </Link>
@@ -986,7 +970,7 @@ export default function TeacherDetailPage() {
                         <Link
                           href={`/courses/${courseCode}`}
                           className="inline-flex items-center justify-center gap-1 px-3.5 py-2 rounded-xl font-bold text-xs text-white bg-blue-600 hover:bg-blue-700 active:scale-95 shadow-sm transition-all"
-                        >
+                        prefetch={false}>
                           <span>{language === "bn" ? "কোর্স পেজ" : "Course Page"}</span>
                           <ChevronRight className="w-3.5 h-3.5" />
                         </Link>
@@ -1115,7 +1099,7 @@ export default function TeacherDetailPage() {
                                             : `Academic Contributor: ${contributorName} (View in Top 50 Academic Contributors)`
                                         }
                                         className="inline-flex items-center gap-1 font-bold text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 hover:underline transition-all group min-w-0"
-                                      >
+                                      prefetch={false}>
                                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0 animate-pulse"></span>
                                         <span className="truncate max-w-[90px] sm:max-w-[200px]">
                                           By {contributorName}
@@ -1258,7 +1242,7 @@ export default function TeacherDetailPage() {
           resource={activeResource}
           courseCode={activeResource.course?.code || "CSE"}
           isUnlocked={Boolean(activeResource.fileUrl)}
-          isAdminMode={isAdmin}
+          isAdminMode={false}
           onFileUpdated={(newUrl) => {
             setActiveResource((prev: any) => (prev ? { ...prev, fileUrl: newUrl, previewUrl: newUrl } : null));
             setResources((prevList: any[]) =>

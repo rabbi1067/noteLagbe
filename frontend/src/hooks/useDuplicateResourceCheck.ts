@@ -518,27 +518,6 @@ export function useDuplicateResourceCheck({
   const checkNow = useCallback(async (): Promise<DuplicateCheckResult | null> => {
     if (!isEligible) return null;
 
-    const courseKey = cleanCourse.toLowerCase();
-    const cached = courseSlotCache.get(courseKey);
-    if (effectiveSlots !== null && cached && Date.now() - cached.fetchedAt < 10_000) {
-      const localMatch = matchDuplicateLocally(effectiveSlots, {
-        courseCode: cleanCourse,
-        teacherId: parsedTeacherId,
-        type: cleanType,
-        semesterName: cleanSemester,
-        title: cleanTitle,
-        excludeId,
-      });
-      if (localMatch.duplicate) {
-        setDuplicateInfo(localMatch);
-        notifyDuplicateToast(localMatch);
-      } else {
-        setDuplicateInfo(null);
-        lastToastedKeyRef.current = "";
-      }
-      return localMatch;
-    }
-
     setCheckingDuplicate(true);
     try {
       const res = await api.resources.checkDuplicate({
@@ -564,7 +543,6 @@ export function useDuplicateResourceCheck({
     }
   }, [
     isEligible,
-    effectiveSlots,
     cleanCourse,
     parsedTeacherId,
     cleanType,

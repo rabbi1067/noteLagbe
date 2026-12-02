@@ -52,11 +52,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                 }
 
                 if (userDetails != null && userDetails.isEnabled()) {
-                    UsernamePasswordAuthenticationToken authentication =
-                            new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
-                    authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
+                    if (userDetails instanceof CustomUserDetails cud && cud.getUser() != null
+                            && tokenProvider.getTokenVersionFromToken(jwt) != cud.getUser().getTokenVersion()) {
+                        if (shouldRejectInvalidSession(request)) {
+                            SecurityContextHolder.clearContext();
+                            writeJsonError(response, HttpServletResponse.SC_UNAUTHORIZED, "Session Expired", "SESSION_REVOKED", false,
+                                    "Your session has expired following a security or role update. Please sign in again.");
+                            return;
+                        }
+                    } else {
+                        UsernamePasswordAuthenticationToken authentication =
+                                new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
+                        authentication.setDetails(new WebAuthenticationDetailsSource().buildDetails(request));
 
-                    SecurityContextHolder.getContext().setAuthentication(authentication);
+                        SecurityContextHolder.getContext().setAuthentication(authentication);
+                    }
                 } else if (userDetails != null && !userDetails.isEnabled()) {
                     logger.warn("Access attempt by suspended/blocked user: " + username);
                     if (shouldRejectInvalidSession(request)) {

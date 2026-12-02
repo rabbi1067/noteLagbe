@@ -40,6 +40,31 @@ public class PaymentService {
     private final InputSanitizationService inputSanitizationService;
     private final PricingCampaignService pricingCampaignService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.cache.CacheManager cacheManager;
+
+    private <T> T executeInTransaction(java.util.function.Supplier<T> action) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> action.get());
+        }
+        return action.get();
+    }
+
+    private void evictPaymentCaches() {
+        if (cacheManager == null) {
+            return;
+        }
+        for (String name : List.of("courses", "course_details", "course_resources", "teacher_resources", "admin_analytics", "admin_stats")) {
+            var cache = cacheManager.getCache(name);
+            if (cache != null) {
+                cache.clear();
+            }
+        }
+    }
+
     public PaymentService(PaymentRequestRepository paymentRequestRepository,
                           SubscriptionRepository subscriptionRepository,
                           UnlockedCourseRepository unlockedCourseRepository,
@@ -62,55 +87,57 @@ public class PaymentService {
         this.pricingCampaignService = pricingCampaignService;
     }
 
-    @Transactional
     public PaymentRequest submitPayment(PaymentSubmitRequest request, User user) {
         // Enforce strict threat shield on payment inputs (Trx ID & BD Phone number)
-        String cleanTrx = inputSanitizationService.sanitizeAndValidateTransactionId(request.getTransactionId());
-        String cleanPhone = inputSanitizationService.sanitizeAndValidatePhoneNumber(request.getSenderPhone());
-        String cleanSlip = inputSanitizationService.sanitizePlainText(request.getSlipUrl());
+        final String cleanTrx = inputSanitizationService.sanitizeAndValidateTransactionId(request.getTransactionId());
+        final String cleanPhone = inputSanitizationService.sanitizeAndValidatePhoneNumber(request.getSenderPhone());
+        final String cleanSlip = inputSanitizationService.sanitizePlainText(request.getSlipUrl());
 
-        // Verify duplicate or existing transaction ID usage:
-        List<PaymentRequest> existingRequests = paymentRequestRepository.findByTransactionIdOrderByCreatedAtDesc(cleanTrx);
-        PaymentRequest existingToReuse = null;
-        for (PaymentRequest existing : existingRequests) {
-            if (existing.getStatus() == PaymentStatus.APPROVED) {
-                throw new ApiException("This Transaction ID has already been verified and approved.");
-            }
-            if (existing.getStatus() == PaymentStatus.PENDING) {
-                throw new ApiException("A payment verification request with this Transaction ID is currently pending review.");
-            }
-            if (existing.getStatus() == PaymentStatus.REJECTED) {
-                if (!existing.getUser().getId().equals(user.getId())) {
-                    throw new ApiException("This Transaction ID was previously submitted by another student account.");
+        PaymentRequest saved = executeInTransaction(() -> {
+            // Verify duplicate or existing transaction ID usage inside the transaction
+            List<PaymentRequest> existingRequests = paymentRequestRepository.findByTransactionIdOrderByCreatedAtDesc(cleanTrx);
+            PaymentRequest existingToReuse = null;
+            for (PaymentRequest existing : existingRequests) {
+                if (existing.getStatus() == PaymentStatus.APPROVED) {
+                    throw new ApiException("This Transaction ID has already been verified and approved.");
                 }
-                if (existingToReuse == null) {
-                    existingToReuse = existing;
+                if (existing.getStatus() == PaymentStatus.PENDING) {
+                    throw new ApiException("A payment verification request with this Transaction ID is currently pending review.");
+                }
+                if (existing.getStatus() == PaymentStatus.REJECTED) {
+                    if (!existing.getUser().getId().equals(user.getId())) {
+                        throw new ApiException("This Transaction ID was previously submitted by another student account.");
+                    }
+                    if (existingToReuse == null) {
+                        existingToReuse = existing;
+                    }
                 }
             }
-        }
 
-        PaymentRequest pr = existingToReuse != null ? existingToReuse : new PaymentRequest();
-        pr.setUser(user);
-        pr.setPlanType(request.getPlanType());
-        pr.setPaymentMethod(request.getPaymentMethod());
-        pr.setSenderPhone(cleanPhone);
-        pr.setTransactionId(cleanTrx);
-        pr.setAmount(pricingCampaignService.calculatePriceFor(request.getPlanType()));
-        pr.setSlipUrl(cleanSlip);
-        pr.setSelectedCoursesJson(request.getSelectedCoursesJson());
-        pr.setStatus(PaymentStatus.PENDING);
-        pr.setAdminNotes(null);
-        pr.setReviewedAt(null);
-        pr.setCreatedAt(LocalDateTime.now());
+            PaymentRequest pr = existingToReuse != null ? existingToReuse : new PaymentRequest();
+            pr.setUser(user);
+            pr.setPlanType(request.getPlanType());
+            pr.setPaymentMethod(request.getPaymentMethod());
+            pr.setSenderPhone(cleanPhone);
+            pr.setTransactionId(cleanTrx);
+            pr.setAmount(pricingCampaignService.calculatePriceFor(request.getPlanType()));
+            pr.setSlipUrl(cleanSlip);
+            pr.setSelectedCoursesJson(request.getSelectedCoursesJson());
+            pr.setStatus(PaymentStatus.PENDING);
+            pr.setAdminNotes(null);
+            pr.setReviewedAt(null);
+            pr.setCreatedAt(LocalDateTime.now());
 
-        PaymentRequest saved;
-        try {
-            saved = paymentRequestRepository.saveAndFlush(pr);
-        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
-            throw new ApiException("A payment verification request with this Transaction ID was just submitted. Please wait for admin review.", org.springframework.http.HttpStatus.CONFLICT);
-        }
+            try {
+                return paymentRequestRepository.saveAndFlush(pr);
+            } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+                throw new ApiException("A payment verification request with this Transaction ID was just submitted. Please wait for admin review.", org.springframework.http.HttpStatus.CONFLICT);
+            }
+        });
 
-        // Create in-app notification informing user of pending verification
+        evictPaymentCaches();
+
+        // Create in-app notification & async email strictly AFTER DB commit
         try {
             notificationService.createNotification(
                     user,
@@ -121,7 +148,6 @@ public class PaymentService {
             );
         } catch (Exception ignored) {}
 
-        // Trigger Async Email Notification to ONLY Super Admin (per requirement: only Super Admin receives alert on submission)
         try {
             emailService.notifySuperAdminNewPaymentSubmission(user, saved);
         } catch (Exception e) {
@@ -213,118 +239,145 @@ public class PaymentService {
     }
 
     @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "admin_analytics", "admin_stats"}, allEntries = true)
-    @Transactional
     public Subscription toggleSubscriptionPause(Long subscriptionId, User actor) {
-        Subscription sub = subscriptionRepository.findById(subscriptionId)
-                .orElseThrow(() -> new ResourceNotFoundException("Subscription not found: " + subscriptionId));
+        Subscription saved = executeInTransaction(() -> {
+            Subscription sub = subscriptionRepository.findById(subscriptionId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Subscription not found: " + subscriptionId));
 
-        boolean newPausedState = !sub.isPaused();
-        sub.setPaused(newPausedState);
-        if (newPausedState) {
-            sub.setPausedAt(LocalDateTime.now());
-            sub.setPausedBy(actor);
-            notificationService.createNotification(
-                    sub.getUser(),
-                    "Premium Subscription Paused ⏸️",
-                    "Your premium subscription has been paused by administrator. You cannot unlock new courses with premium quota while paused. (Note: You can still unlock courses by contributing lecture notes!)",
-                    "SUBSCRIPTION_PAUSED",
-                    "/courses"
-            );
-        } else {
-            sub.setPausedAt(null);
-            sub.setPausedBy(null);
-            notificationService.createNotification(
-                    sub.getUser(),
-                    "Premium Subscription Resumed ▶️",
-                    "Your premium subscription has been unpaused. Your course unlock quota and premium access have been restored!",
-                    "SUBSCRIPTION_RESUMED",
-                    "/courses"
-            );
+            boolean newPausedState = !sub.isPaused();
+            sub.setPaused(newPausedState);
+            if (newPausedState) {
+                sub.setPausedAt(LocalDateTime.now());
+                sub.setPausedBy(actor);
+            } else {
+                sub.setPausedAt(null);
+                sub.setPausedBy(null);
+            }
+            return subscriptionRepository.save(sub);
+        });
+
+        evictPaymentCaches();
+
+        try {
+            if (saved.isPaused()) {
+                notificationService.createNotification(
+                        saved.getUser(),
+                        "Premium Subscription Paused ⏸️",
+                        "Your premium subscription has been paused by administrator. You cannot unlock new courses with premium quota while paused. (Note: You can still unlock courses by contributing lecture notes!)",
+                        "SUBSCRIPTION_PAUSED",
+                        "/courses"
+                );
+            } else {
+                notificationService.createNotification(
+                        saved.getUser(),
+                        "Premium Subscription Resumed ▶️",
+                        "Your premium subscription has been unpaused. Your course unlock quota and premium access have been restored!",
+                        "SUBSCRIPTION_RESUMED",
+                        "/courses"
+                );
+            }
+        } catch (Exception e) {
+            log.warn("Failed to send subscription pause/resume notification: {}", e.getMessage());
         }
 
-        Subscription saved = subscriptionRepository.save(sub);
-        liveSyncService.broadcast("subscription", newPausedState ? "paused" : "resumed", sub.getId());
+        liveSyncService.broadcast("subscription", saved.isPaused() ? "paused" : "resumed", saved.getId());
         return saved;
     }
 
     @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "admin_analytics", "admin_stats"}, allEntries = true)
-    @Transactional
     public PaymentRequest approvePayment(Long paymentId, String adminNotes) {
-        PaymentRequest pr = paymentRequestRepository.findByIdForUpdate(paymentId)
-                .or(() -> paymentRequestRepository.findById(paymentId))
-                .orElseThrow(() -> new ResourceNotFoundException("Payment request not found: " + paymentId));
+        PaymentRequest pr = executeInTransaction(() -> {
+            PaymentRequest req = paymentRequestRepository.findByIdForUpdate(paymentId)
+                    .or(() -> paymentRequestRepository.findById(paymentId))
+                    .orElseThrow(() -> new ResourceNotFoundException("Payment request not found: " + paymentId));
 
-        if (pr.getStatus() == PaymentStatus.APPROVED) {
-            throw new ApiException("Payment is already approved!");
-        }
-        if (pr.getStatus() == PaymentStatus.REJECTED) {
-            throw new ApiException("A rejected payment request cannot be approved. Student must submit a new payment transaction.");
-        }
+            if (req.getStatus() == PaymentStatus.APPROVED) {
+                throw new ApiException("Payment is already approved!");
+            }
+            if (req.getStatus() == PaymentStatus.REJECTED) {
+                throw new ApiException("A rejected payment request cannot be approved. Student must submit a new payment transaction.");
+            }
 
-        pr.setStatus(PaymentStatus.APPROVED);
-        pr.setAdminNotes(adminNotes);
-        pr.setReviewedAt(LocalDateTime.now());
-        paymentRequestRepository.save(pr);
+            req.setStatus(PaymentStatus.APPROVED);
+            req.setAdminNotes(adminNotes);
+            req.setReviewedAt(LocalDateTime.now());
+            paymentRequestRepository.save(req);
 
-        // Deactivate old active subscriptions if any
-        subscriptionRepository.findFirstByUserIdAndActiveTrueOrderByStartDateDesc(pr.getUser().getId())
-                .ifPresent(oldSub -> {
+            // Deactivate ALL old active subscriptions if any
+            Long userId = req.getUser().getId();
+            List<Subscription> activeSubs = subscriptionRepository.findByUserIdAndActiveTrueOrderByStartDateDesc(userId);
+            if (activeSubs != null && !activeSubs.isEmpty()) {
+                for (Subscription oldSub : activeSubs) {
                     oldSub.setActive(false);
                     subscriptionRepository.save(oldSub);
-                });
+                }
+            } else {
+                subscriptionRepository.findFirstByUserIdAndActiveTrueOrderByStartDateDesc(userId)
+                        .ifPresent(oldSub -> {
+                            oldSub.setActive(false);
+                            subscriptionRepository.save(oldSub);
+                        });
+            }
 
-        // Create new Subscription for user
-        Subscription sub = new Subscription(pr.getUser(), pr.getPlanType());
-        sub.setPaymentRequest(pr);
-        subscriptionRepository.save(sub);
+            // Create new Subscription for user
+            Subscription sub = new Subscription(req.getUser(), req.getPlanType());
+            sub.setPaymentRequest(req);
+            subscriptionRepository.save(sub);
 
-        // Auto-unlock selected courses if provided (legacy support)
-        if (pr.getSelectedCoursesJson() != null && !pr.getSelectedCoursesJson().trim().isEmpty()) {
-            try {
-                List<Map<String, Object>> items = objectMapper.readValue(
-                        pr.getSelectedCoursesJson(),
-                        new TypeReference<List<Map<String, Object>>>() {}
-                );
-                int unlockedCount = 0;
-                for (Map<String, Object> item : items) {
-                    if (!sub.isUnlimited() && unlockedCount >= sub.getMaxCoursesAllowed()) {
-                        break;
-                    }
-                    String code = (String) item.get("courseCode");
-                    if (code == null) code = (String) item.get("code");
-                    if (code != null && !code.trim().isEmpty()) {
-                        Optional<Course> courseOpt = courseRepository.findByCodeIgnoreCase(code.trim());
-                        if (courseOpt.isPresent()) {
-                            Course course = courseOpt.get();
-                            if (!unlockedCourseRepository.existsByUserIdAndCourseIdAndTeacherIsNull(pr.getUser().getId(), course.getId())) {
-                                unlockedCourseRepository.save(new UnlockedCourse(pr.getUser(), course, UnlockSource.PURCHASED_QUOTA, sub.getEndDate()));
-                                unlockedCount++;
+            // Auto-unlock selected courses if provided (legacy support)
+            if (req.getSelectedCoursesJson() != null && !req.getSelectedCoursesJson().trim().isEmpty()) {
+                try {
+                    List<Map<String, Object>> items = objectMapper.readValue(
+                            req.getSelectedCoursesJson(),
+                            new TypeReference<List<Map<String, Object>>>() {}
+                    );
+                    int unlockedCount = 0;
+                    for (Map<String, Object> item : items) {
+                        if (!sub.isUnlimited() && unlockedCount >= sub.getMaxCoursesAllowed()) {
+                            break;
+                        }
+                        String code = (String) item.get("courseCode");
+                        if (code == null) code = (String) item.get("code");
+                        if (code != null && !code.trim().isEmpty()) {
+                            Optional<Course> courseOpt = courseRepository.findByCodeIgnoreCase(code.trim());
+                            if (courseOpt.isPresent()) {
+                                Course course = courseOpt.get();
+                                if (!unlockedCourseRepository.existsByUserIdAndCourseIdAndTeacherIsNull(userId, course.getId())) {
+                                    unlockedCourseRepository.save(new UnlockedCourse(req.getUser(), course, UnlockSource.PURCHASED_QUOTA, sub.getEndDate()));
+                                    unlockedCount++;
+                                }
                             }
                         }
                     }
+                    sub.setUsedCoursesCount(unlockedCount);
+                    subscriptionRepository.save(sub);
+                } catch (Exception e) {
+                    log.warn("Ignored malformed selectedCoursesJson on payment {}: {}", paymentId, e.getMessage());
                 }
-                sub.setUsedCoursesCount(unlockedCount);
-                subscriptionRepository.save(sub);
-            } catch (Exception e) {
-                log.warn("Ignored malformed selectedCoursesJson on payment {}: {}", paymentId, e.getMessage());
             }
-        }
+            return req;
+        });
 
-        // Send In-App Notification
+        evictPaymentCaches();
+
+        // Send In-App Notification & Async Email strictly AFTER DB commit
         String planTitle = pr.getPlanType().getDisplayName();
         String quotaMsg = pr.getPlanType().isUnlimited()
                 ? "Unlimited access to all courses for 1 Year!"
                 : "You can unlock up to " + pr.getPlanType().getCourseQuota() + " courses directly from any course page.";
 
-        notificationService.createNotification(
-                pr.getUser(),
-                "Payment Approved: " + planTitle + " 🎉",
-                "Your payment (TrxID: " + pr.getTransactionId() + ") was approved by Admin. " + quotaMsg,
-                "PAYMENT_APPROVED",
-                "/courses"
-        );
+        try {
+            notificationService.createNotification(
+                    pr.getUser(),
+                    "Payment Approved: " + planTitle + " 🎉",
+                    "Your payment (TrxID: " + pr.getTransactionId() + ") was approved by Admin. " + quotaMsg,
+                    "PAYMENT_APPROVED",
+                    "/courses"
+            );
+        } catch (Exception e) {
+            log.warn("Failed to create payment approval notification: {}", e.getMessage());
+        }
 
-        // Trigger Async Email Notification (controlled by Admin Email Toggle)
         try {
             emailService.sendPaymentApprovalEmail(
                     pr.getUser(),
@@ -335,7 +388,7 @@ public class PaymentService {
                     pr.getPlanType().isUnlimited()
             );
         } catch (Exception e) {
-            // Fail gracefully without interrupting transaction
+            // Fail gracefully without interrupting flow
         }
 
         liveSyncService.broadcast("payment", "approved", pr.getId());
@@ -345,49 +398,57 @@ public class PaymentService {
     }
 
     @CacheEvict(value = {"courses", "course_details", "admin_analytics", "admin_stats"}, allEntries = true)
-    @Transactional
     public PaymentRequest rejectPayment(Long paymentId, String adminNotes) {
-        PaymentRequest pr = paymentRequestRepository.findByIdForUpdate(paymentId)
-                .or(() -> paymentRequestRepository.findById(paymentId))
-                .orElseThrow(() -> new ResourceNotFoundException("Payment request not found: " + paymentId));
+        final String cleanNotes = adminNotes != null && !adminNotes.trim().isEmpty()
+                ? adminNotes.trim()
+                : "Unable to verify transaction details in official ledger.";
 
-        if (pr.getStatus() == PaymentStatus.APPROVED) {
-            throw new ApiException("An already approved payment cannot be rejected directly.");
+        PaymentRequest saved = executeInTransaction(() -> {
+            PaymentRequest pr = paymentRequestRepository.findByIdForUpdate(paymentId)
+                    .or(() -> paymentRequestRepository.findById(paymentId))
+                    .orElseThrow(() -> new ResourceNotFoundException("Payment request not found: " + paymentId));
+
+            if (pr.getStatus() == PaymentStatus.APPROVED) {
+                throw new ApiException("An already approved payment cannot be rejected directly.");
+            }
+            if (pr.getStatus() == PaymentStatus.REJECTED) {
+                throw new ApiException("Payment request is already rejected.");
+            }
+
+            pr.setStatus(PaymentStatus.REJECTED);
+            pr.setAdminNotes(cleanNotes);
+            pr.setReviewedAt(LocalDateTime.now());
+            return paymentRequestRepository.save(pr);
+        });
+
+        evictPaymentCaches();
+
+        try {
+            notificationService.createNotification(
+                    saved.getUser(),
+                    "Payment Request Declined ⚠️",
+                    "Your payment request (TrxID: " + saved.getTransactionId() + ") could not be verified. Note: " + cleanNotes,
+                    "PAYMENT_REJECTED",
+                    "/pricing"
+            );
+        } catch (Exception e) {
+            log.warn("Failed to create payment rejection notification: {}", e.getMessage());
         }
-        if (pr.getStatus() == PaymentStatus.REJECTED) {
-            throw new ApiException("Payment request is already rejected.");
-        }
 
-        pr.setStatus(PaymentStatus.REJECTED);
-        String cleanNotes = adminNotes != null && !adminNotes.trim().isEmpty() ? adminNotes.trim() : "Unable to verify transaction details in official ledger.";
-        pr.setAdminNotes(cleanNotes);
-        pr.setReviewedAt(LocalDateTime.now());
-
-        // Send In-App Notification
-        notificationService.createNotification(
-                pr.getUser(),
-                "Payment Request Declined ⚠️",
-                "Your payment request (TrxID: " + pr.getTransactionId() + ") could not be verified. Note: " + cleanNotes,
-                "PAYMENT_REJECTED",
-                "/pricing"
-        );
-
-        // Send Email Notification with Rejection Note
         try {
             emailService.sendPaymentRejectionEmail(
-                    pr.getUser(),
-                    pr.getPlanType(),
-                    pr.getAmount(),
-                    pr.getTransactionId(),
-                    pr.getPaymentMethod(),
+                    saved.getUser(),
+                    saved.getPlanType(),
+                    saved.getAmount(),
+                    saved.getTransactionId(),
+                    saved.getPaymentMethod(),
                     cleanNotes
             );
         } catch (Exception e) {
             log.warn("Failed to dispatch payment rejection email: {}", e.getMessage());
         }
 
-        PaymentRequest saved = paymentRequestRepository.save(pr);
-        liveSyncService.broadcast("payment", "rejected", pr.getId());
+        liveSyncService.broadcast("payment", "rejected", saved.getId());
         return saved;
     }
 }

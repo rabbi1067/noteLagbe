@@ -75,10 +75,12 @@ export default function PDFCanvasViewer({
     return 600;
   });
 
-  // Keep a stable ref to callbacks so parent re-renders don't trigger document reload
+  // Keep stable refs to callbacks so parent re-renders don't trigger document reload or observer churn
   const onTotalPagesDetectedRef = useRef(onTotalPagesDetected);
+  const onPageChangeRef = useRef(onPageChange);
   useEffect(() => {
     onTotalPagesDetectedRef.current = onTotalPagesDetected;
+    onPageChangeRef.current = onPageChange;
   });
 
   // Track the source signature currently loaded to prevent redundant reload / detached ArrayBuffer errors
@@ -381,6 +383,7 @@ export default function PDFCanvasViewer({
         const endPos = Math.min(orderList.length - 1, maxPos + 2);
         const nextWindow = orderList.slice(startPos, endPos + 1);
         setActiveRenderWindow(nextWindow);
+        onPageChangeRef.current?.(minPos + 1);
       },
       {
         root: null,
@@ -535,7 +538,7 @@ export default function PDFCanvasViewer({
         // Single Page Mode
         <div className="relative flex flex-col items-center w-full max-w-full">
           <div
-            style={{ maxWidth: "100%" }}
+            style={{ maxWidth: zoom > 100 ? "none" : "100%" }}
             className="relative shadow-2xl rounded-xl overflow-hidden border border-slate-700/60 bg-white mx-auto flex items-center justify-center"
           >
             <canvas
@@ -617,7 +620,7 @@ export default function PDFCanvasViewer({
               {/* Page Canvas Container with Strict Aspect Ratio Preservation */}
               <div
                 style={{
-                  maxWidth: "100%",
+                  maxWidth: zoom > 100 ? "none" : "100%",
                   width: `${Math.floor(targetCssWidth)}px`,
                   aspectRatio: String(aspectRatio),
                 }}

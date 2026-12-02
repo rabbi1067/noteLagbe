@@ -191,6 +191,7 @@ export default function StudentPackUpgradePrompt({
           <Link
             key={plan.key}
             href={buildPricingHref(plan.key)}
+            prefetch={false}
             onClick={() => onNavigate?.()}
             data-testid={`upgrade-plan-chip-${plan.key}`}
             className={`relative rounded-xl p-2 border text-center transition-all duration-200 hover:-translate-y-0.5 active:scale-95 cursor-pointer flex flex-col justify-between ${
@@ -230,6 +231,7 @@ export default function StudentPackUpgradePrompt({
       {/* Primary Gradient CTA -> Navigates to /pricing to choose & buy */}
       <Link
         href={encodedCourse ? buildPricingHref() : "/pricing"}
+        prefetch={false}
         onClick={() => onNavigate?.()}
         data-testid="upgrade-to-pricing-cta"
         className="w-full py-2.5 px-4 rounded-xl text-xs font-black text-white bg-gradient-to-r from-blue-600 via-indigo-600 to-violet-600 hover:from-blue-500 hover:via-indigo-500 hover:to-violet-500 shadow-lg shadow-blue-600/30 transition-all duration-200 flex items-center justify-center gap-2 hover:scale-[1.01] active:scale-[0.98] cursor-pointer"

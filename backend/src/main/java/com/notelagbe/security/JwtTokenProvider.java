@@ -53,6 +53,7 @@ public class JwtTokenProvider {
                 .claim("userId", userPrincipal.getId())
                 .claim("name", userPrincipal.getUser().getName())
                 .claim("roles", roles)
+                .claim("tv", userPrincipal.getUser().getTokenVersion())
                 .issuedAt(now)
                 .expiration(expiryDate)
                 .signWith(secretKey)
@@ -68,6 +69,7 @@ public class JwtTokenProvider {
                 .claim("userId", user.getId())
                 .claim("name", user.getName())
                 .claim("roles", user.getRole().name())
+                .claim("tv", user.getTokenVersion())
                 .issuedAt(now)
                 .expiration(expiryDate)
                 .signWith(secretKey)
@@ -88,6 +90,16 @@ public class JwtTokenProvider {
             return claims.get("roles", String.class);
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    public int getTokenVersionFromToken(String token) {
+        try {
+            Claims claims = getClaimsFromToken(token);
+            Object tv = claims.get("tv");
+            return tv instanceof Number n ? n.intValue() : 0;
+        } catch (Exception e) {
+            return -1;
         }
     }
 

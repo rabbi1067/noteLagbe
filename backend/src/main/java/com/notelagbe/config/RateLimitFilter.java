@@ -42,6 +42,9 @@ public class RateLimitFilter implements Filter {
     private com.notelagbe.security.JwtTokenProvider tokenProvider;
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.notelagbe.security.UserDetailsServiceImpl userDetailsService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.notelagbe.service.SecurityAnomalyDetectionService securityAnomalyDetectionService;
 
     // Multi-tier bucket maps with endpoint classification
@@ -282,6 +285,28 @@ public class RateLimitFilter implements Filter {
         if (authHeader != null && authHeader.startsWith("Bearer ") && tokenProvider != null) {
             String token = authHeader.substring(7).trim();
             if (!token.isEmpty() && tokenProvider.validateToken(token)) {
+                if (userDetailsService != null) {
+                    try {
+                        String username = tokenProvider.getUsernameFromToken(token);
+                        if (username == null || username.isBlank()) {
+                            return false;
+                        }
+                        var details = userDetailsService.loadUserByUsername(username.trim().toLowerCase());
+                        if (!details.isEnabled()) {
+                            return false;
+                        }
+                        if (details instanceof com.notelagbe.security.CustomUserDetails cud && cud.getUser() != null
+                                && tokenProvider.getTokenVersionFromToken(token) != cud.getUser().getTokenVersion()) {
+                            return false;
+                        }
+                        return details.getAuthorities().stream().anyMatch(a ->
+                                "ROLE_ADMIN".equals(a.getAuthority())
+                                        || "ROLE_SUPER_ADMIN".equals(a.getAuthority())
+                                        || "ROLE_MANAGER".equals(a.getAuthority()));
+                    } catch (Exception ignored) {
+                        return false;
+                    }
+                }
                 String roles = tokenProvider.getRolesFromToken(token);
                 if (roles != null && (roles.contains("ROLE_ADMIN") || roles.contains("ROLE_SUPER_ADMIN") || roles.contains("ROLE_MANAGER"))) {
                     return true;
@@ -308,7 +333,13 @@ public class RateLimitFilter implements Filter {
     }
 
     private String getClientIP(HttpServletRequest request) {
-        // Priority 1: Cloudflare tunnel (only trust if verified via CF-Ray)
+        String remote = sanitizeIpCandidate(request.getRemoteAddr());
+        boolean trustedProxy = remote != null && (isLoopbackLiteral(remote) || isInternalSubnet(remote));
+        if (!trustedProxy) {
+            return remote != null ? remote : "unknown";
+        }
+
+        // Priority 1: Cloudflare tunnel (only trust if verified via CF-Ray & trusted local proxy hop)
         String cfRay = request.getHeader("CF-Ray");
         if (cfRay != null && !cfRay.isBlank()) {
             String cfIp = sanitizeIpCandidate(request.getHeader("CF-Connecting-IP"));
@@ -341,8 +372,7 @@ public class RateLimitFilter implements Filter {
             }
         }
 
-        String remote = sanitizeIpCandidate(request.getRemoteAddr());
-        return remote != null ? remote : "unknown";
+        return remote;
     }
 
     private boolean isInternalSubnet(String ip) {

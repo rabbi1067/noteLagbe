@@ -90,15 +90,27 @@ export default function HeroNoticeBoard() {
         }
       }
     } catch {}
-    loadNotices();
-    // Relaxed 60s fallback poll (realtime updates & focus sync handled by useDataSync)
-    const interval = setInterval(() => {
-      if (typeof document !== "undefined" && !document.hidden) {
-        loadNotices();
-      }
-    }, 60000);
+    let active = true;
+    api.bootstrap
+      .getShell()
+      .then((boot) => {
+        if (!active || !boot) return;
+        if (Array.isArray(boot.notices)) {
+          setNotices(boot.notices);
+          try {
+            if (boot.notices.length > 0) {
+              localStorage.setItem("notelagbe_cached_notices", JSON.stringify(boot.notices));
+            } else {
+              localStorage.removeItem("notelagbe_cached_notices");
+            }
+          } catch {}
+        }
+      })
+      .catch(() => {
+        if (active) void loadNotices();
+      });
     return () => {
-      clearInterval(interval);
+      active = false;
     };
   }, []);
 

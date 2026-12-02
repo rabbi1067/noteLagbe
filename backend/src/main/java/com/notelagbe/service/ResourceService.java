@@ -383,6 +383,11 @@ public class ResourceService {
         return resourceRepository.findByStatusOrderByCreatedAtDesc(ResourceStatus.APPROVED);
     }
 
+    public List<Resource> getRecentResourcesForAdmin(int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 50));
+        return resourceRepository.findAllByOrderByCreatedAtDesc(org.springframework.data.domain.PageRequest.of(0, safeLimit));
+    }
+
     @PostConstruct
     public void cleanupLegacyRejectedResourceFiles() {
         try {
@@ -663,7 +668,7 @@ public class ResourceService {
         boolean staff = isStaff(user);
         boolean uploader = isUploader(user, r);
 
-        if (r.getStatus() != ResourceStatus.APPROVED && !staff && !uploader) {
+        if (r.getStatus() != ResourceStatus.APPROVED && !staff) {
             throw new ApiException("This material is pending approval and cannot be accessed yet.", HttpStatus.FORBIDDEN);
         }
         if (!staff && !uploader && !subscriptionService.isResourceUnlocked(user, r)) {
@@ -684,7 +689,7 @@ public class ResourceService {
         Resource r = getResourceById(resourceId);
         boolean staff = isStaff(user);
         boolean uploader = isUploader(user, r);
-        if (r.getStatus() != ResourceStatus.APPROVED && !staff && !uploader) {
+        if (r.getStatus() != ResourceStatus.APPROVED && !staff) {
             throw new ApiException("This material is pending approval and cannot be accessed yet.", HttpStatus.FORBIDDEN);
         }
         if (!staff && !uploader && !subscriptionService.isResourceUnlocked(user, r)) {
@@ -704,7 +709,7 @@ public class ResourceService {
         boolean staff = isStaff(user);
         boolean uploader = isUploader(user, r);
 
-        if (r.getStatus() != ResourceStatus.APPROVED && !staff && !uploader) {
+        if (r.getStatus() != ResourceStatus.APPROVED && !staff) {
             throw new ApiException("This material is pending approval and cannot be accessed yet.", HttpStatus.FORBIDDEN);
         }
 
@@ -773,8 +778,6 @@ public class ResourceService {
                 headers.setCacheControl(CacheControl.noCache().mustRevalidate());
                 headers.add("Pragma", "no-cache");
                 headers.add("Expires", "0");
-                headers.add("X-Content-Type-Options", "nosniff");
-                headers.add("Content-Security-Policy", "sandbox");
                 headers.add("X-Content-Type-Options", "nosniff");
                 headers.add("Content-Security-Policy", "sandbox");
 
@@ -908,7 +911,7 @@ public class ResourceService {
         boolean staff = isStaff(user);
         boolean uploader = isUploader(user, r);
 
-        if (r.getStatus() != ResourceStatus.APPROVED && !staff && !uploader) {
+        if (r.getStatus() != ResourceStatus.APPROVED && !staff) {
             throw new ApiException("This material is pending approval and cannot be accessed yet.", HttpStatus.FORBIDDEN);
         }
 
@@ -963,8 +966,6 @@ public class ResourceService {
                 headers.setCacheControl(CacheControl.noCache().mustRevalidate());
                 headers.add("Pragma", "no-cache");
                 headers.add("Expires", "0");
-                headers.add("X-Content-Type-Options", "nosniff");
-                headers.add("Content-Security-Policy", "sandbox");
                 headers.add("X-Content-Type-Options", "nosniff");
                 headers.add("Content-Security-Policy", "sandbox");
                 ResponseEntity.BodyBuilder builder = ResponseEntity.ok().headers(headers);

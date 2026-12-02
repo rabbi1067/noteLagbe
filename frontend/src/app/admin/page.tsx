@@ -921,7 +921,7 @@ export default function AdminDashboardPage() {
           kind: "PAYMENT",
           planName: rejectingPayment.planType || "Subscription Plan",
           amount: rejectingPayment.amount || 0,
-          method: rejectingPayment.method || "bKash",
+          method: rejectingPayment.paymentMethod || rejectingPayment.method || "bKash",
           trxId: rejectingPayment.transactionId || "",
           senderPhone: rejectingPayment.senderPhone || rejectingPayment.senderNumber || "",
           studentName: rejectingPayment.user?.name || "Student",
@@ -961,8 +961,6 @@ export default function AdminDashboardPage() {
     const actionKey = `payment-${id}`;
     if (processingQueueKeysRef.current[actionKey]) return;
 
-    // 1. Instantly close modal and lock only this payment row
-    setRejectingPayment(null);
     setQueueKeyBusy(actionKey, true);
     markSelfQueueMutation();
 
@@ -979,17 +977,19 @@ export default function AdminDashboardPage() {
       )
     );
 
-    toast.success(
-      language === "bn"
-        ? "পেমেন্ট বাতিল ও শিক্ষার্থীকে নোট পাঠানো হয়েছে!"
-        : "Payment declined and rejection note sent to student!"
-    );
-
-    // 2. Background persistence to server
     try {
       const updated = await api.admin.rejectPayment(id, feedback);
+      setRejectingPayment(null);
       applyStatusUpdate(setPayments, id, updated, "REJECTED");
       clearClientApiCache();
+      setStats((prev: any) =>
+        prev ? { ...prev, pendingPayments: Math.max(0, (prev.pendingPayments || 1) - 1) } : prev
+      );
+      toast.success(
+        language === "bn"
+          ? "পেমেন্ট বাতিল ও শিক্ষার্থীকে নোট পাঠানো হয়েছে!"
+          : "Payment declined and rejection note sent to student!"
+      );
       notifyDataChanged("payment", "rejected", id);
     } catch (err: any) {
       setPayments(prevPayments);
@@ -1018,20 +1018,19 @@ export default function AdminDashboardPage() {
       prev.map((s) => (s.id === id ? { ...s, paused: nextPaused } : s))
     );
 
-    toast.success(
-      nextPaused
-        ? (language === "bn"
-            ? "শিক্ষার্থীর প্রিমিয়াম সাবস্ক্রিপশন পজ করা হয়েছে! (কোটায় কোর্স আনলক বন্ধ থাকবে)"
-            : "Student premium subscription paused! (Quota unlocks disabled)")
-        : (language === "bn"
-            ? "শিক্ষার্থীর প্রিমিয়াম সাবস্ক্রিপশন পুনরায় চালু করা হয়েছে!"
-            : "Student premium subscription resumed! (Quota unlocks restored)")
-    );
-
     try {
       const updated = await api.admin.toggleSubscriptionPause(id);
       setActiveSubscribers((prev) =>
         prev.map((s) => (s.id === id ? { ...s, ...updated } : s))
+      );
+      toast.success(
+        nextPaused
+          ? (language === "bn"
+              ? "শিক্ষার্থীর প্রিমিয়াম সাবস্ক্রিপশন পজ করা হয়েছে! (কোটায় কোর্স আনলক বন্ধ থাকবে)"
+              : "Student premium subscription paused! (Quota unlocks disabled)")
+          : (language === "bn"
+              ? "শিক্ষার্থীর প্রিমিয়াম সাবস্ক্রিপশন পুনরায় চালু করা হয়েছে!"
+              : "Student premium subscription resumed! (Quota unlocks restored)")
       );
       notifyDataChanged("subscription", nextPaused ? "paused" : "resumed", id);
     } catch (err: any) {
@@ -1438,7 +1437,7 @@ export default function AdminDashboardPage() {
   const [giftingCourse, setGiftingCourse] = useState(false);
   const [studentUnlockedCourses, setStudentUnlockedCourses] = useState<any[]>([]);
   const [loadingStudentUnlocks, setLoadingStudentUnlocks] = useState(false);
-  const [revokingUnlockKey, setRevokingUnlockKey] = useState<number | null>(null);
+  const [revokingUnlockKey, setRevokingUnlockKey] = useState<string | number | null>(null);
 
   // Student Wallet & Credit Ledger Modal State (Read-Only)
   const [showStudentWalletModal, setShowStudentWalletModal] = useState(false);
@@ -3370,6 +3369,7 @@ export default function AdminDashboardPage() {
       return;
     }
     setGiftTargetStudent(student);
+    setStudentUnlockedCourses([]);
     setGiftCourseCode("");
     setGiftTeacherId("");
     setGiftValidityMonths(4);
@@ -3384,7 +3384,7 @@ export default function AdminDashboardPage() {
       const data = await api.admin.getStudentUnlockedCourses(studentId);
       setStudentUnlockedCourses(data || []);
     } catch (err: any) {
-      console.error("Failed to load student unlocked courses", err);
+      toast.error(err?.message || "Failed to load student's unlocked courses.");
     } finally {
       setLoadingStudentUnlocks(false);
     }
@@ -3465,7 +3465,8 @@ export default function AdminDashboardPage() {
       warningText: `Are you sure you want to revoke access to ${unlockedCourse.courseCode}${facultyLabel} for ${giftTargetStudent.name}? The student will immediately lose access unless unlocked through a subscription.`,
       confirmButtonText: "Revoke Access",
       onConfirm: async () => {
-        setRevokingUnlockKey(unlockedCourse.id || unlockedCourse.courseId);
+        const revokeKey = `${unlockedCourse.id ?? "c"}-${unlockedCourse.courseId}-${unlockedCourse.teacherId ?? "all"}`;
+        setRevokingUnlockKey(revokeKey);
         try {
           markSelfQueueMutation();
           await api.admin.revokeStudentUnlockedCourse(
@@ -3476,9 +3477,13 @@ export default function AdminDashboardPage() {
           );
           toast.success(`Access to ${unlockedCourse.courseCode}${facultyLabel} has been revoked.`);
           setStudentUnlockedCourses((prev) =>
-            prev.filter((item: any) =>
-              unlockedCourse.id ? item.id !== unlockedCourse.id : item.courseId !== unlockedCourse.courseId
-            )
+            prev.filter((item: any) => {
+              if (unlockedCourse.id && item.id) return item.id !== unlockedCourse.id;
+              return !(
+                item.courseId === unlockedCourse.courseId &&
+                (item.teacherId ?? null) === (unlockedCourse.teacherId ?? null)
+              );
+            })
           );
           notifyDataChanged("course_unlock", "revoked", giftTargetStudent.id);
         } catch (err: any) {
@@ -3674,8 +3679,6 @@ export default function AdminDashboardPage() {
     setWaivers((prev) =>
       prev.map((w) => (w.id === id ? { ...w, status: "APPROVED" as const } : w))
     );
-    confetti({ particleCount: 70, spread: 80, origin: { y: 0.6 } });
-    toast.success("Financial waiver approved! Student granted 1-Semester 6 Course Unlocks.");
 
     try {
       let updated: any;
@@ -3691,6 +3694,18 @@ export default function AdminDashboardPage() {
       }
       applyStatusUpdate(setWaivers, id, updated, "APPROVED");
       clearClientApiCache();
+      setStats((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              pendingWaivers: Math.max(0, (prev.pendingWaivers || 1) - 1),
+              activePremiumUsers: (prev.activePremiumUsers || 0) + 1,
+            }
+          : prev
+      );
+      confetti({ particleCount: 70, spread: 80, origin: { y: 0.6 } });
+      toast.success("Financial waiver approved! Student granted 1-Semester 6 Course Unlocks.");
+      void api.admin.getSubscriptions(false).then((subs) => setActiveSubscribers(subs || [])).catch(() => {});
       notifyDataChanged("waiver", "approved", id);
     } catch (err: any) {
       setWaivers((prev) => prev.map((w) => (w.id === id ? targetItem : w)));
@@ -3717,12 +3732,15 @@ export default function AdminDashboardPage() {
         setWaivers((prev) =>
           prev.map((w) => (w.id === id ? { ...w, status: "REJECTED" as const } : w))
         );
-        toast.success("Waiver application declined");
 
         try {
           const updated = await api.admin.rejectWaiver(id, "Declined based on quota availability.");
           applyStatusUpdate(setWaivers, id, updated, "REJECTED");
           clearClientApiCache();
+          setStats((prev: any) =>
+            prev ? { ...prev, pendingWaivers: Math.max(0, (prev.pendingWaivers || 1) - 1) } : prev
+          );
+          toast.success("Waiver application declined");
           notifyDataChanged("waiver", "rejected", id);
         } catch (err: any) {
           if (snapshotItem) {
@@ -3747,12 +3765,17 @@ export default function AdminDashboardPage() {
     setAdminReviews((prev) =>
       prev.map((r) => (r.id === id ? { ...r, status: "APPROVED" as const } : r))
     );
-    toast.success("Review approved and published to public faculty profile!");
 
     try {
       const updated = await api.admin.approveReview(id);
       applyStatusUpdate(setAdminReviews, id, updated, "APPROVED");
       clearClientApiCache();
+      if (snapshotItem?.status === "PENDING") {
+        setStats((prev: any) =>
+          prev ? { ...prev, pendingReviews: Math.max(0, (prev.pendingReviews || 1) - 1) } : prev
+        );
+      }
+      toast.success("Review approved and published to public faculty profile!");
       notifyDataChanged("review", "approved", id);
     } catch (err: any) {
       if (snapshotItem) {
@@ -3774,12 +3797,17 @@ export default function AdminDashboardPage() {
     setAdminReviews((prev) =>
       prev.map((r) => (r.id === id ? { ...r, status: "REJECTED" as const } : r))
     );
-    toast.success("Review rejected / unpublished from public view.");
 
     try {
       const updated = await api.admin.rejectReview(id);
       applyStatusUpdate(setAdminReviews, id, updated, "REJECTED");
       clearClientApiCache();
+      if (snapshotItem?.status === "PENDING") {
+        setStats((prev: any) =>
+          prev ? { ...prev, pendingReviews: Math.max(0, (prev.pendingReviews || 1) - 1) } : prev
+        );
+      }
+      toast.success("Review rejected / unpublished from public view.");
       notifyDataChanged("review", "rejected", id);
     } catch (err: any) {
       if (snapshotItem) {
@@ -3838,6 +3866,14 @@ export default function AdminDashboardPage() {
     setShowNoticeModal(true);
   };
 
+  const toLocalDateTimeInputValue = (isoOrDate?: string | null): string => {
+    if (!isoOrDate) return "";
+    const d = new Date(isoOrDate);
+    if (isNaN(d.getTime())) return String(isoOrDate).substring(0, 16);
+    const pad = (n: number) => String(n).padStart(2, "0");
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  };
+
   const openEditNoticeModal = (notice: any) => {
     setEditingNoticeId(notice.id);
     setNoticeText(notice.text || "");
@@ -3847,8 +3883,8 @@ export default function AdminDashboardPage() {
     setNoticePriority(notice.priority || 0);
     const hasSched = Boolean(notice.startsAt || notice.expiresAt);
     setNoticeHasSchedule(hasSched);
-    setNoticeStartsAt(notice.startsAt ? String(notice.startsAt).substring(0, 16) : "");
-    setNoticeExpiresAt(notice.expiresAt ? String(notice.expiresAt).substring(0, 16) : "");
+    setNoticeStartsAt(toLocalDateTimeInputValue(notice.startsAt));
+    setNoticeExpiresAt(toLocalDateTimeInputValue(notice.expiresAt));
     setShowNoticeModal(true);
   };
 
@@ -3999,8 +4035,8 @@ export default function AdminDashboardPage() {
     setCampaignSem1Price(camp.semester1Price != null ? camp.semester1Price : "");
     setCampaignSem2Price(camp.semester2Price != null ? camp.semester2Price : "");
     setCampaignYear1Price(camp.year1Price != null ? camp.year1Price : "");
-    setCampaignStartsAt(camp.startsAt ? String(camp.startsAt).substring(0, 16) : "");
-    setCampaignExpiresAt(camp.expiresAt ? String(camp.expiresAt).substring(0, 16) : "");
+    setCampaignStartsAt(toLocalDateTimeInputValue(camp.startsAt));
+    setCampaignExpiresAt(toLocalDateTimeInputValue(camp.expiresAt));
     setCampaignActive(Boolean(camp.active));
     setCampaignDescription(camp.description || "");
     setShowCampaignModal(true);
@@ -4806,7 +4842,7 @@ export default function AdminDashboardPage() {
           <Link
             href="/"
             className="w-full sm:w-auto px-5 py-2.5 rounded-xl font-bold text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 transition-all"
-          >
+          prefetch={false}>
             Back to Home
           </Link>
         </div>
@@ -4839,13 +4875,13 @@ export default function AdminDashboardPage() {
           <Link
             href="/dashboard"
             className="w-full sm:w-auto px-5 py-2.5 rounded-xl font-bold text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 transition-all"
-          >
+          prefetch={false}>
             Go to Student Dashboard
           </Link>
           <Link
             href="/"
             className="w-full sm:w-auto px-5 py-2.5 rounded-xl font-bold text-xs bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:bg-slate-200 transition-all"
-          >
+          prefetch={false}>
             Back to Home
           </Link>
         </div>
@@ -5731,7 +5767,7 @@ export default function AdminDashboardPage() {
                 href="/"
                 target="_blank"
                 className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-white hover:bg-slate-100 dark:bg-slate-800 dark:hover:bg-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 transition-colors border border-slate-200 dark:border-slate-700/60 shadow-2xs"
-              >
+              prefetch={false}>
                 <span>View Public Site</span>
                 <ExternalLink className="w-3 h-3 text-slate-500 dark:text-slate-400" />
               </Link>
@@ -6912,7 +6948,7 @@ export default function AdminDashboardPage() {
                           href={`/courses/${c.code}`}
                           target="_blank"
                           className="font-bold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 text-[11px]"
-                        >
+                        prefetch={false}>
                           <span>Open Public Course Page</span>
                           <ExternalLink className="w-3 h-3" />
                         </Link>
@@ -7227,7 +7263,7 @@ export default function AdminDashboardPage() {
                           href={`/teachers/${t.id}`}
                           target="_blank"
                           className="font-bold text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 text-[11px]"
-                        >
+                        prefetch={false}>
                           <span>View Public Profile</span>
                           <ExternalLink className="w-3 h-3" />
                         </Link>
@@ -8991,7 +9027,7 @@ export default function AdminDashboardPage() {
                                   target={notice.link.startsWith("http") ? "_blank" : undefined}
                                   className="inline-flex items-center gap-1 text-[11px] font-semibold text-blue-600 dark:text-blue-400 hover:underline max-w-[150px] truncate"
                                   title={notice.link}
-                                >
+                                prefetch={false}>
                                   <span className="truncate">{notice.link}</span>
                                   <ExternalLink className="w-3 h-3 shrink-0" />
                                 </Link>
@@ -9906,7 +9942,7 @@ export default function AdminDashboardPage() {
                         </label>
                         <input
                           type="datetime-local"
-                          min={noticeStartsAt || new Date().toISOString().slice(0, 16)}
+                          min={noticeStartsAt || toLocalDateTimeInputValue(new Date().toISOString())}
                           value={noticeExpiresAt}
                           onChange={(e) => setNoticeExpiresAt(e.target.value)}
                           className="w-full px-3 py-1.5 rounded-xl text-xs bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/30"

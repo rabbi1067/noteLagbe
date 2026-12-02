@@ -97,16 +97,20 @@ export default function FacultyAvatar({
   const gender = detectFacultyGender(name, designation);
   const isFemale = gender === "female";
 
+  const trimmedImage = typeof image === "string" ? image.trim() : "";
+  const secondProtoIdx = trimmedImage.indexOf("https://", 8);
+  const cleanImage = secondProtoIdx > 0 ? trimmedImage.slice(0, secondProtoIdx).trim() : trimmedImage;
+
   // Check if image URL is a valid, publicly loadable asset (HTTP/HTTPS, relative upload, or data URI)
   const isValidUrl =
-    Boolean(image) &&
+    Boolean(cleanImage) &&
     !imageError &&
-    (image!.startsWith("http://") ||
-      image!.startsWith("https://") ||
-      image!.startsWith("/uploads/") ||
-      image!.startsWith("data:image/")) &&
-    !image!.includes("avatar_blue") &&
-    !image!.includes("flaticon.com"); // Flaticon placeholder hotlinks often 403
+    (cleanImage.startsWith("http://") ||
+      cleanImage.startsWith("https://") ||
+      cleanImage.startsWith("/uploads/") ||
+      cleanImage.startsWith("data:image/")) &&
+    !cleanImage.includes("avatar_blue") &&
+    !cleanImage.includes("flaticon.com"); // Flaticon placeholder hotlinks often 403
 
   // Dimension presets
   const sizeClasses = {
@@ -127,7 +131,7 @@ export default function FacultyAvatar({
       className={`relative shrink-0 overflow-hidden bg-white dark:bg-slate-900 shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-center ${sizeClasses} ${className}`}
     >
       <img
-        src={isFallback ? fallbackSrc : image!}
+        src={isFallback ? fallbackSrc : cleanImage}
         alt={name}
         className={`w-full h-full transition-transform duration-300 group-hover:scale-105 ${
           isFallback ? "object-contain p-1" : "object-cover object-[center_15%]"

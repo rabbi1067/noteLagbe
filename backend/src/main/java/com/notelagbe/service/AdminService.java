@@ -84,6 +84,9 @@ public class AdminService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private TransactionTemplate transactionTemplate;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.notelagbe.security.JwtTokenProvider tokenProvider;
+
     private static final List<ResourceType> NOTE_RESOURCE_TYPES = List.of(
             ResourceType.NOTE,
             ResourceType.DOC_NOTE,
@@ -146,6 +149,20 @@ public class AdminService {
         this.activityLogRepository = activityLogRepository;
     }
 
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
+        }
+    }
+
+    @Transactional(readOnly = true)
     public AdminDashboardStats getDashboardStats() {
         AdminDashboardStats stats = new AdminDashboardStats();
 
@@ -254,9 +271,13 @@ public class AdminService {
         u.setAuthProvider(AuthProvider.LOCAL);
         u.setEnabled(true);
         u = userRepository.save(u);
-        evictCachedUser(u.getEmail());
-        liveSyncService.broadcast("user", "created", u.getId());
-        liveSyncService.broadcast("staff", "created", u.getId());
+        final Long createdId = u.getId();
+        final String createdEmail = u.getEmail();
+        runAfterCommit(() -> {
+            evictCachedUser(createdEmail);
+            liveSyncService.broadcast("user", "created", createdId);
+            liveSyncService.broadcast("staff", "created", createdId);
+        });
 
         return new StaffResponseDto(u.getId(), u.getName(), u.getEmail(), u.getStudentId(), u.getRole().name(), u.getCreatedAt(), u.isEnabled(), u.getPhone(), u.getAddress());
     }
@@ -341,6 +362,9 @@ public class AdminService {
                         throw new ApiException("Cannot demote the last active Super Admin account.");
                     }
                 }
+                if (newRole != u.getRole()) {
+                    u.incrementTokenVersion();
+                }
                 u.setRole(newRole);
             } catch (IllegalArgumentException e) {
                 throw new ApiException("Invalid role specified: " + roleStr);
@@ -348,9 +372,13 @@ public class AdminService {
         }
 
         u = userRepository.save(u);
-        evictCachedUser(u.getEmail());
-        liveSyncService.broadcast("user", "updated", u.getId());
-        liveSyncService.broadcast("staff", "updated", u.getId());
+        final Long updatedId = u.getId();
+        final String updatedEmail = u.getEmail();
+        runAfterCommit(() -> {
+            evictCachedUser(updatedEmail);
+            liveSyncService.broadcast("user", "updated", updatedId);
+            liveSyncService.broadcast("staff", "updated", updatedId);
+        });
         return new StaffResponseDto(u.getId(), u.getName(), u.getEmail(), u.getStudentId(), u.getRole().name(), u.getCreatedAt(), u.isEnabled(), u.getPhone(), u.getAddress());
     }
 
@@ -374,11 +402,18 @@ public class AdminService {
         if (u.isEnabled()) {
             u.setLockoutUntil(null);
             u.setFailedLoginAttempts(0);
+        } else {
+            u.incrementTokenVersion();
         }
         userRepository.save(u);
-        evictCachedUser(u.getEmail());
-        liveSyncService.broadcast("user", u.isEnabled() ? "unblocked" : "blocked", u.getId());
-        liveSyncService.broadcast("staff", "updated", u.getId());
+        final Long toggledId = u.getId();
+        final String toggledEmail = u.getEmail();
+        final String syncAction = u.isEnabled() ? "unblocked" : "blocked";
+        runAfterCommit(() -> {
+            evictCachedUser(toggledEmail);
+            liveSyncService.broadcast("user", syncAction, toggledId);
+            liveSyncService.broadcast("staff", "updated", toggledId);
+        });
 
         String message = u.isEnabled()
                 ? "Account for '" + u.getName() + "' has been unblocked successfully."
@@ -417,7 +452,8 @@ public class AdminService {
         // 2. Delete unlocked courses
         unlockedCourseRepository.deleteByUserId(userId);
 
-        // 3. Delete subscriptions
+        // 3. Clear pausedBy references and delete user's subscriptions
+        subscriptionRepository.clearPausedByUserId(userId);
         subscriptionRepository.deleteByUserId(userId);
 
         // 4. Delete waiver requests
@@ -457,9 +493,11 @@ public class AdminService {
 
         String deletedEmail = u.getEmail();
         userRepository.delete(u);
-        evictCachedUser(deletedEmail);
-        liveSyncService.broadcast("user", "deleted", userId);
-        liveSyncService.broadcast("staff", "deleted", userId);
+        runAfterCommit(() -> {
+            evictCachedUser(deletedEmail);
+            liveSyncService.broadcast("user", "deleted", userId);
+            liveSyncService.broadcast("staff", "deleted", userId);
+        });
     }
 
     private void evictCourseUnlockCaches() {
@@ -852,13 +890,16 @@ public class AdminService {
             if (trimmed.isEmpty() || trimmed.equalsIgnoreCase("null") || trimmed.equalsIgnoreCase("remove")) {
                 if (u.getAvatarUrl() != null && u.getAvatarUrl().startsWith("/uploads/avatars/")) {
                     try {
-                        String oldFileName = u.getAvatarUrl().replace("/uploads/avatars/", "");
-                        java.nio.file.Path oldFilePath = java.nio.file.Paths.get("uploads", "avatars").resolve(oldFileName).toAbsolutePath().normalize();
+                        java.nio.file.Path oldFilePath = com.notelagbe.security.UrlSecurityValidator.resolveSafeLocalPath(
+                                java.nio.file.Paths.get("uploads", "avatars"), u.getAvatarUrl(), "/uploads/avatars/");
                         java.nio.file.Files.deleteIfExists(oldFilePath);
                     } catch (Exception ignored) {}
                 }
                 u.setAvatarUrl(null);
             } else {
+                if (!trimmed.startsWith("/uploads/avatars/")) {
+                    com.notelagbe.security.UrlSecurityValidator.validatePublicHttpUrl(trimmed);
+                }
                 u.setAvatarUrl(trimmed);
             }
         }
@@ -893,13 +934,19 @@ public class AdminService {
         if (newPassword == null || newPassword.trim().length() < 6) {
             throw new ApiException("New password must be at least 6 characters long.");
         }
+        if (newPassword.trim().length() > 64) {
+            throw new ApiException("New password cannot exceed 64 characters.");
+        }
 
         u.setPassword(passwordEncoder.encode(newPassword.trim()));
-        userRepository.save(u);
+        u.incrementTokenVersion();
+        u = userRepository.save(u);
         evictCachedUser(u.getEmail());
 
+        String freshToken = tokenProvider != null ? tokenProvider.generateTokenFromUser(u) : "";
         return Map.of(
                 "success", true,
+                "token", freshToken,
                 "message", "Your password has been changed successfully!"
         );
     }

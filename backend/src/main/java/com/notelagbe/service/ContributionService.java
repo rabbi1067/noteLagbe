@@ -183,6 +183,9 @@ public class ContributionService {
         if (cleanUrl.length() > 1000) {
             throw new ApiException("File URL cannot exceed 1000 characters");
         }
+        if (resourceRepository.existsByFileUrl(cleanUrl)) {
+            throw new ApiException("This file path or URL is already registered to an existing material. Please upload a fresh file.");
+        }
 
         request.setTitle(cleanTitle);
         request.setSemesterName(cleanSemester);

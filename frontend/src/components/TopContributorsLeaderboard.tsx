@@ -483,6 +483,7 @@ export default function TopContributorsLeaderboard() {
           <div className="pt-2 flex justify-center">
             <Link
               href="/contribute"
+              prefetch={false}
               className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl bg-blue-600 hover:bg-blue-700 text-white font-bold text-sm shadow-lg shadow-blue-500/30 transition-all hover:scale-105"
             >
               <UploadCloud className="w-4 h-4" />

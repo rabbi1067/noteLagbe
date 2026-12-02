@@ -3,12 +3,13 @@
 import React, { useState, useEffect, useCallback, useMemo } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
+import dynamic from "next/dynamic";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import { useDataSync, notifyDataChanged } from "@/lib/sync";
 import PDFViewerModal from "@/components/PDFViewerModal";
-import CheatSheetModal from "@/components/CheatSheetModal";
+const CheatSheetModal = dynamic(() => import("@/components/CheatSheetModal"), { ssr: false });
 import CreditUnlockModal from "@/components/CreditUnlockModal";
 import StudentPackUpgradePrompt from "@/components/StudentPackUpgradePrompt";
 import FacultyAvatar from "@/components/FacultyAvatar";
@@ -76,58 +77,53 @@ export default function CourseDetailPage() {
     (user.role === "ROLE_ADMIN" || user.role === "ROLE_SUPER_ADMIN" || user.role === "ROLE_MANAGER")
   );
 
-  // Instant 0ms Pre-population from client storage or verified SEU curriculum catalog
+  // Instant SSR-safe pre-population from verified SEU curriculum catalog, then hydrate from localStorage on mount
   const [course, setCourse] = useState<any>(() => {
     if (!code) return null;
     const cleanCode = code.toUpperCase();
-    const fromCatalog = (coursesCatalogData as any[]).find((c) => c.code?.toUpperCase() === cleanCode);
-    if (typeof window !== "undefined") {
-      try {
-        const scopedRaw = user?.id ? localStorage.getItem(`notelagbe_cached_courses_u${user.id}_v9`) : null;
-        const sharedRaw = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
-        const raw = scopedRaw || sharedRaw;
-        if (raw) {
-          const list = JSON.parse(raw);
-          const found = Array.isArray(list) ? list.find((c: any) => c.code?.toUpperCase() === cleanCode) : null;
-          if (found) {
-            // Never inherit stale user unlock flags from shared catalog cache
-            const baseCourse = scopedRaw
-              ? found
-              : { ...found, unlocked: false, unlockedTeacherIds: [] };
-            if ((!baseCourse.teachers || baseCourse.teachers.length === 0) && fromCatalog?.teachers?.length) {
-              return { ...baseCourse, teachers: fromCatalog.teachers };
-            }
-            return baseCourse;
-          }
-        }
-      } catch {}
-    }
-    return fromCatalog || null;
+    return (coursesCatalogData as any[]).find((c) => c.code?.toUpperCase() === cleanCode) || null;
   });
 
   const [companionCourse, setCompanionCourse] = useState<any>(null);
-  
-  const [resources, setResources] = useState<any[]>(() => {
-    if (!code || typeof window === "undefined") return [];
-    try {
-      const userKey = user?.id ? String(user.id) : "anon";
-      const cached = localStorage.getItem(`notelagbe_res_u${userKey}_${code.toUpperCase()}`);
-      if (cached) return JSON.parse(cached);
-    } catch {}
-    return [];
-  });
+  const [resources, setResources] = useState<any[]>([]);
+  const [reviews, setReviews] = useState<any[]>([]);
 
-  const [reviews, setReviews] = useState<any[]>(() => {
-    if (!code || typeof window === "undefined") return [];
-    try {
-      const cached = localStorage.getItem(`notelagbe_rev_${code.toUpperCase()}`);
-      if (cached) return JSON.parse(cached);
-    } catch {}
-    return [];
-  });
-
-  // Zero-latency: If course details exist in cache or catalog, do not show full-page skeleton
+  // Zero-latency: If course details exist in catalog, do not show full-page skeleton
   const [loading, setLoading] = useState<boolean>(() => !course);
+
+  useEffect(() => {
+    if (!code || typeof window === "undefined") return;
+    const cleanCode = code.toUpperCase();
+    const fromCatalog = (coursesCatalogData as any[]).find((c) => c.code?.toUpperCase() === cleanCode);
+    try {
+      const scopedRaw = user?.id ? localStorage.getItem(`notelagbe_cached_courses_u${user.id}_v9`) : null;
+      const sharedRaw = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
+      const raw = scopedRaw || sharedRaw;
+      if (raw) {
+        const list = JSON.parse(raw);
+        const found = Array.isArray(list) ? list.find((c: any) => c.code?.toUpperCase() === cleanCode) : null;
+        if (found) {
+          const baseCourse = scopedRaw ? found : { ...found, unlocked: false, unlockedTeacherIds: [] };
+          if ((!baseCourse.teachers || baseCourse.teachers.length === 0) && fromCatalog?.teachers?.length) {
+            setCourse({ ...baseCourse, teachers: fromCatalog.teachers });
+          } else {
+            setCourse(baseCourse);
+          }
+        }
+      }
+      const userKey = user?.id ? String(user.id) : "anon";
+      const cachedRes = localStorage.getItem(`notelagbe_res_u${userKey}_${cleanCode}`);
+      if (cachedRes) {
+        const parsedRes = JSON.parse(cachedRes);
+        if (Array.isArray(parsedRes)) setResources(parsedRes);
+      }
+      const cachedRev = localStorage.getItem(`notelagbe_rev_${cleanCode}`);
+      if (cachedRev) {
+        const parsedRev = JSON.parse(cachedRev);
+        if (Array.isArray(parsedRev)) setReviews(parsedRev);
+      }
+    } catch {}
+  }, [code, user?.id]);
 
   // Active Selected Faculty Filter & Material Tab Filter
   const [selectedFacultyId, setSelectedFacultyId] = useState<number | "ALL">("ALL");
@@ -297,7 +293,7 @@ export default function CourseDetailPage() {
 
     const comp = allList.find((c: any) => candidates.includes(c.code?.toUpperCase()));
     if (comp && comp.code) {
-      setCompanionCourse(comp);
+      setCompanionCourse({ ...comp, unlocked: false, unlockedTeacherIds: [] });
     }
   };
 
@@ -758,7 +754,7 @@ export default function CourseDetailPage() {
       <div className="max-w-md mx-auto py-28 px-4 text-center">
         <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Course Not Found</h2>
         <p className="text-xs text-slate-500 mb-6">Could not find any active course with code &quot;{code}&quot;.</p>
-        <Link href="/courses" className="py-2.5 px-6 rounded-xl font-bold text-xs bg-blue-600 text-white">
+        <Link href="/courses" className="py-2.5 px-6 rounded-xl font-bold text-xs bg-blue-600 text-white" prefetch={false}>
           Back to Course Catalog
         </Link>
       </div>
@@ -926,7 +922,7 @@ function sortMaterialsBySemesterDesc(materials: any[]): any[] {
 
         {/* Breadcrumb indicator */}
         <div className="hidden sm:flex items-center gap-1.5 text-xs text-slate-500 font-semibold">
-          <Link href="/courses" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors">
+          <Link href="/courses" className="hover:text-blue-600 dark:hover:text-blue-400 transition-colors" prefetch={false}>
             {language === "bn" ? "কোর্সসমূহ" : "Courses"}
           </Link>
           <span>/</span>
@@ -1088,7 +1084,7 @@ function sortMaterialsBySemesterDesc(materials: any[]): any[] {
                 <Link
                   href={`/courses/${companionCourse.code}`}
                   className="px-3.5 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 shadow-sm flex items-center justify-center gap-1.5 self-start sm:self-auto shrink-0 transition-all"
-                >
+                prefetch={false}>
                   <ArrowRightLeft className="w-3.5 h-3.5" />
                   <span>{t("course.switchTo", "Switch to")} {companionCourse.code}</span>
                 </Link>
@@ -1396,7 +1392,7 @@ function sortMaterialsBySemesterDesc(materials: any[]): any[] {
             <Link
               href="/contribute"
               className="py-2 px-4 rounded-xl text-[11px] font-bold text-slate-600 dark:text-slate-400 hover:text-blue-600 text-center transition-colors"
-            >
+            prefetch={false}>
               {t("course.contribute", "+ Contribute Material for this Course")}
             </Link>
           </div>
@@ -1701,7 +1697,7 @@ function sortMaterialsBySemesterDesc(materials: any[]): any[] {
             <Link
               href="/contribute"
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white text-xs font-extrabold shadow-lg shadow-emerald-600/20 transition-all shrink-0 cursor-pointer"
-            >
+            prefetch={false}>
               <Upload className="w-4 h-4" />
               <span>{language === "bn" ? "ম্যাটেরিয়াল আপলোড করুন" : "Be the First to Contribute"}</span>
             </Link>
@@ -2885,7 +2881,7 @@ function sortMaterialsBySemesterDesc(materials: any[]): any[] {
           }
           loadCourseData(true, true);
         }}
-        isAdminMode={isAdmin}
+        isAdminMode={false}
         onFileUpdated={(newUrl) => {
           setSelectedResource((prev: any) => (prev ? { ...prev, fileUrl: newUrl, previewUrl: newUrl } : null));
           setResources((prevList: any[]) =>
@@ -3022,7 +3018,7 @@ function MaterialCard({
                         : `Contributor: ${contributorName} (View in Top 50 Academic Contributors)`
                     }
                     className="inline-flex items-center gap-1 font-bold text-emerald-600 dark:text-emerald-400 hover:text-emerald-500 hover:underline transition-colors min-w-0"
-                  >
+                  prefetch={false}>
                     <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0"></span>
                     <span className="truncate max-w-[110px] sm:max-w-[140px]">By {contributorName}</span>
                   </Link>
@@ -3057,7 +3053,11 @@ function MaterialCard({
                       resource.id,
                       resource.fileName || `${safeBase}.${ext}`
                     );
-                    onOpenViewer(resource);
+                    toast.success(
+                      language === "bn"
+                        ? "ডক ফাইল ডাউনলোড শুরু হয়েছে!"
+                        : "Document download started!"
+                    );
                   } catch (err: any) {
                     toast.error(
                       err?.message ||

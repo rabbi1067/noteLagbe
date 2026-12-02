@@ -56,7 +56,7 @@ export default function CourseDetailErrorBoundary({
           <Link
             href="/courses"
             className="w-full sm:w-auto py-3 px-4 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 flex items-center justify-center gap-1.5 transition-colors"
-          >
+          prefetch={false}>
             <BookOpen className="w-4 h-4" />
             <span>All Courses</span>
           </Link>

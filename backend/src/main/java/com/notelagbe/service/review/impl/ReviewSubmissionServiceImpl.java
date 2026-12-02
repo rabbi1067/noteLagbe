@@ -62,6 +62,7 @@ public class ReviewSubmissionServiceImpl implements ReviewSubmissionService {
 
     @Override
     @Transactional
+    @org.springframework.cache.annotation.CacheEvict(value = {"admin_analytics", "admin_stats"}, allEntries = true)
     public ReviewResponseDto submitReview(ReviewSubmitRequest request, User user) {
         Course course = courseRepository.findByCodeIgnoreCase(request.getCourseCode().trim())
                 .orElseThrow(() -> new ResourceNotFoundException("Course not found: " + request.getCourseCode()));

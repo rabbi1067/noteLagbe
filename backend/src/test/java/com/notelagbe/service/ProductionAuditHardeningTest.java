@@ -392,4 +392,37 @@ class ProductionAuditHardeningTest {
         verify(unlockedCourseRepository).deleteAll(List.of(dup2));
         verify(liveSyncService).broadcast("course_unlock", "gifted", 22L);
     }
+
+    @Test
+    void deleteStaffClearsSubscriptionPausedByBeforeDeletingSubscriptions() {
+        AdminService adminService = new AdminService(
+                userRepository, teacherRepository, courseRepository, resourceRepository,
+                paymentRequestRepository, contributionRequestRepository, waiverRequestRepository,
+                reviewRepository, passwordEncoder, notificationRepository, unlockedCourseRepository,
+                subscriptionRepository, userCourseReviewRepository, liveSyncService, notificationService,
+                createConfiguredEmailService(),
+                org.mockito.Mockito.mock(ActivityLogRepository.class)
+        );
+        ReflectionTestUtils.setField(adminService, "creditTransactionRepository", creditTransactionRepository);
+
+        User superAdmin = new User();
+        superAdmin.setId(1L);
+        superAdmin.setRole(Role.ROLE_SUPER_ADMIN);
+
+        User targetAdmin = new User();
+        targetAdmin.setId(30L);
+        targetAdmin.setEmail("staff30@seu.edu.bd");
+        targetAdmin.setRole(Role.ROLE_ADMIN);
+
+        when(userRepository.findById(30L)).thenReturn(Optional.of(targetAdmin));
+        when(contributionRequestRepository.findByUserIdOrderByCreatedAtDesc(30L)).thenReturn(Collections.emptyList());
+        when(resourceRepository.findByUploaderIdOrderByCreatedAtDesc(30L)).thenReturn(Collections.emptyList());
+
+        adminService.deleteStaff(30L, superAdmin);
+
+        InOrder inOrder = inOrder(subscriptionRepository, userRepository);
+        inOrder.verify(subscriptionRepository).clearPausedByUserId(30L);
+        inOrder.verify(subscriptionRepository).deleteByUserId(30L);
+        inOrder.verify(userRepository).delete(targetAdmin);
+    }
 }

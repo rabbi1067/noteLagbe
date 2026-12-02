@@ -505,7 +505,7 @@ export default function AdminStaffAndGiftModals({
             </div>
 
             <div className="p-3 rounded-2xl bg-amber-500/10 border border-amber-500/25 text-[11px] text-amber-700 dark:text-amber-300 leading-relaxed">
-              <strong className="font-extrabold">Single-Faculty Gift Mode:</strong> Each gift unlocks <strong>1 Course + 1 Specific Faculty</strong> so other sections remain protected. Subscriptions &amp; contribution rewards continue to unlock full courses.
+              <strong className="font-extrabold">Flexible Gift Scope:</strong> Leave <strong>Full Course (All Faculty)</strong> selected to unlock every instructor under the course, or pick <strong>1 Specific Faculty</strong> to limit access to that instructor only.
             </div>
 
             <form onSubmit={handleGiftCourseSubmit} className="space-y-4 text-xs">
@@ -699,7 +699,7 @@ export default function AdminStaffAndGiftModals({
                         <button
                           type="button"
                           onClick={() => handleRevokeUnlockedCourse(uc)}
-                          disabled={revokingUnlockKey === (uc.id || uc.courseId)}
+                          disabled={revokingUnlockKey === `${uc.id ?? "c"}-${uc.courseId}-${uc.teacherId ?? "all"}`}
                           className="px-2.5 py-1 rounded-lg text-[11px] font-bold text-rose-500 hover:text-white hover:bg-rose-600 border border-rose-500/30 transition-all shrink-0 cursor-pointer disabled:opacity-40"
                           title="Revoke student unlock access"
                         >

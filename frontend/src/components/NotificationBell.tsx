@@ -774,6 +774,7 @@ export default function NotificationBell({ onOpenChange }: NotificationBellProps
               <div className="p-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-800/30 text-center flex items-center justify-between px-4 shrink-0">
                 <Link
                   href="/tools"
+                  prefetch={false}
                   onClick={() => setIsOpen(false)}
                   className="text-[11px] font-bold text-slate-500 hover:text-blue-600 dark:hover:text-blue-400 transition-colors flex items-center gap-1"
                 >
@@ -782,6 +783,7 @@ export default function NotificationBell({ onOpenChange }: NotificationBellProps
                 </Link>
                 <Link
                   href="/pricing"
+                  prefetch={false}
                   onClick={() => setIsOpen(false)}
                   className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline"
                 >

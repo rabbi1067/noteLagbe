@@ -154,7 +154,12 @@ public class ActivityLogService {
     public static String getClientIp(HttpServletRequest request) {
         if (request == null) return "127.0.0.1";
 
-        // Priority 1: Verified Cloudflare tunnel (only trust if CF-Ray is present)
+        String remote = sanitizeIpOrDefault(request.getRemoteAddr());
+        if (!isInternalIp(remote)) {
+            return remote;
+        }
+
+        // Priority 1: Verified Cloudflare tunnel (only trust if CF-Ray is present & via internal/loopback proxy)
         String cfRay = request.getHeader("CF-Ray");
         if (cfRay != null && !cfRay.isBlank()) {
             String cfIp = sanitizeIpCandidate(request.getHeader("CF-Connecting-IP"));
@@ -187,7 +192,7 @@ public class ActivityLogService {
             return realIp;
         }
 
-        return sanitizeIpOrDefault(request.getRemoteAddr());
+        return remote;
     }
 
     private static boolean isInternalIp(String ip) {

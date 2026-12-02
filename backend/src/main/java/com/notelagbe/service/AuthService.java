@@ -220,6 +220,9 @@ public class AuthService {
             Optional<User> targetUserOpt = userRepository.findByEmail(cleanEmail);
             if (targetUserOpt.isPresent()) {
                 User u = targetUserOpt.get();
+                if (u.getId() != null) {
+                    u = userRepository.findByIdForUpdate(u.getId()).orElse(u);
+                }
                 assertUserNotBlocked(u);
                 assertUserNotLocked(u);
 
@@ -857,13 +860,19 @@ public class AuthService {
         if (newPassword == null || newPassword.trim().length() < 6) {
             throw new ApiException("New password must be at least 6 characters long.");
         }
+        if (newPassword.trim().length() > 64) {
+            throw new ApiException("New password cannot exceed 64 characters.");
+        }
 
         u.setPassword(passwordEncoder.encode(newPassword.trim()));
-        userRepository.save(u);
+        u.incrementTokenVersion();
+        u = userRepository.save(u);
         evictCachedUser(u.getEmail());
 
+        String freshToken = tokenProvider != null ? tokenProvider.generateTokenFromUser(u) : "";
         return Map.of(
                 "success", true,
+                "token", freshToken,
                 "message", "Your password has been changed successfully!"
         );
     }
@@ -900,6 +909,9 @@ public class AuthService {
         String cleanEmail = email.trim().toLowerCase();
         User user = userRepository.findByEmail(cleanEmail)
                 .orElseThrow(() -> new ResourceNotFoundException("This email does not exist."));
+        if (user.getId() != null) {
+            user = userRepository.findByIdForUpdate(user.getId()).orElse(user);
+        }
         assertUserNotBlocked(user);
 
         LocalDateTime now = LocalDateTime.now();
@@ -953,6 +965,9 @@ public class AuthService {
         String cleanEmail = email.trim().toLowerCase();
         User user = userRepository.findByEmail(cleanEmail)
                 .orElseThrow(() -> new ResourceNotFoundException("This email does not exist."));
+        if (user.getId() != null) {
+            user = userRepository.findByIdForUpdate(user.getId()).orElse(user);
+        }
         assertUserNotBlocked(user);
 
         if (user.getResetOtpHash() == null || user.getResetOtpExpiry() == null) {
@@ -1026,6 +1041,9 @@ public class AuthService {
         String cleanEmail = email.trim().toLowerCase();
         User user = userRepository.findByEmail(cleanEmail)
                 .orElseThrow(() -> new ResourceNotFoundException("This email does not exist."));
+        if (user.getId() != null) {
+            user = userRepository.findByIdForUpdate(user.getId()).orElse(user);
+        }
         assertUserNotBlocked(user);
 
         if (user.getResetToken() == null || user.getResetTokenExpiry() == null) {
@@ -1048,10 +1066,21 @@ public class AuthService {
         user.setResetToken(null);
         user.setResetTokenExpiry(null);
         clearResetOtp(user);
+        user.incrementTokenVersion();
         userRepository.save(user);
         evictCachedUser(user.getEmail());
 
-        liveSyncService.broadcast("user", "password_reset", user.getId());
+        final Long resetUserId = user.getId();
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    liveSyncService.broadcast("user", "password_reset", resetUserId);
+                }
+            });
+        } else {
+            liveSyncService.broadcast("user", "password_reset", resetUserId);
+        }
 
         return Map.of(
                 "success", true,

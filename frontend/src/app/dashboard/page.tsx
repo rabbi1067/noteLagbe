@@ -85,60 +85,39 @@ export default function StudentDashboardPage() {
   const { user, isAuthenticated, isLoading, isAdmin, refreshProfile, setShowAuthModal } = useAuth();
   const { language } = useLanguage();
 
-  // Instant 0ms load: Pre-populate unlocked courses from local state & catalog
-  const [unlockedCourseDetails, setUnlockedCourseDetails] = useState<any[]>(() => {
-    let initialUser = user;
-    if (!initialUser && typeof window !== "undefined") {
-      try {
+  // Hydration-safe initial state: compute deterministically on SSR and hydrate localStorage caches after mount
+  const [unlockedCourseDetails, setUnlockedCourseDetails] = useState<any[]>(() =>
+    computeMyCourses(user, (coursesCatalogData as any[]) || [])
+  );
+  const [payments, setPayments] = useState<any[]>([]);
+  const [contributions, setContributions] = useState<any[]>([]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      let localUser = user;
+      if (!localUser) {
         const saved = localStorage.getItem("notelagbe_user");
-        if (saved) initialUser = JSON.parse(saved);
-      } catch {}
-    }
-    let catalog = (coursesCatalogData as any[]) || [];
-    if (typeof window !== "undefined") {
-      try {
-        const cached = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
-        if (cached) {
-          const parsed = JSON.parse(cached);
-          if (Array.isArray(parsed) && parsed.length > 0) catalog = parsed;
-        }
-      } catch {}
-    }
-    return computeMyCourses(initialUser, catalog);
-  });
+        if (saved) localUser = JSON.parse(saved);
+      }
+      let catalog = (coursesCatalogData as any[]) || [];
+      const cachedCourses = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
+      if (cachedCourses) {
+        const parsed = JSON.parse(cachedCourses);
+        if (Array.isArray(parsed) && parsed.length > 0) catalog = parsed;
+      }
+      const computed = computeMyCourses(localUser, catalog);
+      if (computed.length > 0) setUnlockedCourseDetails(computed);
 
-  // Instant 0ms load: User-scoped cache prevents stale account leak across logins
-  const cachedUserId = (() => {
-    if (user?.id) return String(user.id);
-    if (typeof window !== "undefined") {
-      try {
-        const saved = localStorage.getItem("notelagbe_user");
-        const parsed = saved ? JSON.parse(saved) : null;
-        if (parsed?.id) return String(parsed.id);
-      } catch {}
-    }
-    return null;
-  })();
-
-  const [payments, setPayments] = useState<any[]>(() => {
-    if (typeof window !== "undefined" && cachedUserId) {
-      try {
-        const cached = localStorage.getItem(`notelagbe_cached_payments_u${cachedUserId}`);
-        if (cached) return JSON.parse(cached);
-      } catch {}
-    }
-    return [];
-  });
-
-  const [contributions, setContributions] = useState<any[]>(() => {
-    if (typeof window !== "undefined" && cachedUserId) {
-      try {
-        const cached = localStorage.getItem(`notelagbe_cached_contributions_u${cachedUserId}`);
-        if (cached) return JSON.parse(cached);
-      } catch {}
-    }
-    return [];
-  });
+      const uid = localUser?.id ? String(localUser.id) : null;
+      if (uid) {
+        const cachedPayments = localStorage.getItem(`notelagbe_cached_payments_u${uid}`);
+        if (cachedPayments) setPayments(JSON.parse(cachedPayments));
+        const cachedContribs = localStorage.getItem(`notelagbe_cached_contributions_u${uid}`);
+        if (cachedContribs) setContributions(JSON.parse(cachedContribs));
+      }
+    } catch {}
+  }, [user]);
 
   const [loading, setLoading] = useState(false);
 
@@ -714,7 +693,7 @@ export default function StudentDashboardPage() {
           <Link
             href="/admin"
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black text-white bg-purple-600 hover:bg-purple-700 shadow-md transition-all shrink-0"
-          >
+          prefetch={false}>
             <span>Open Admin Console</span>
             <ChevronRight className="w-4 h-4" />
           </Link>
@@ -855,7 +834,7 @@ export default function StudentDashboardPage() {
                 href="/courses"
                 className="w-full flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 text-slate-950 font-black text-xs shadow-md shadow-amber-500/20 transition-all text-center cursor-pointer active:scale-95"
                 title={language === "bn" ? "কোর্স ও নোট ব্রাউজ করতে ওয়ালেট ব্যবহার করুন" : "Browse Courses & Notes and unlock with credits"}
-              >
+              prefetch={false}>
                 <BookOpen className="w-3.5 h-3.5" />
                 <span>{language === "bn" ? "ওয়ালেট ব্যবহার করুন" : "Use Wallet"}</span>
                 <ArrowRight className="w-3.5 h-3.5" />
@@ -1398,7 +1377,7 @@ export default function StudentDashboardPage() {
               </div>
             )}
 
-            <Link href="/courses" className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline shrink-0">
+            <Link href="/courses" className="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline shrink-0" prefetch={false}>
               Browse All Courses & Teachers &rarr;
             </Link>
           </div>
@@ -1550,7 +1529,7 @@ export default function StudentDashboardPage() {
                       <Link
                         href={`/courses/${c.code}`}
                         className="inline-flex items-center gap-1.5 text-xs font-bold text-blue-600 dark:text-blue-400 hover:text-blue-700 group"
-                      >
+                      prefetch={false}>
                         <span>Read Notes & Exams</span>
                         <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
                       </Link>
@@ -1593,7 +1572,7 @@ export default function StudentDashboardPage() {
                       <Link
                         href={`/courses/${c.code}`}
                         className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-bold text-white bg-blue-600 hover:bg-blue-700 rounded-xl shadow-sm transition-all"
-                      >
+                      prefetch={false}>
                         <span>Open Course</span>
                         <ArrowRight className="w-3 h-3" />
                       </Link>
@@ -1663,13 +1642,13 @@ export default function StudentDashboardPage() {
               <Link
                 href="/pricing"
                 className="px-5 py-2.5 rounded-xl text-xs font-black bg-blue-600 text-white hover:bg-blue-700 shadow-md transition-all"
-              >
+              prefetch={false}>
                 Choose a Plan (From ৳99)
               </Link>
               <Link
                 href="/contribute"
                 className="px-5 py-2.5 rounded-xl text-xs font-bold bg-emerald-50 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-100 transition-all border border-emerald-200 dark:border-emerald-800"
-              >
+              prefetch={false}>
                 Upload & Get 2 Free
               </Link>
             </div>
@@ -1696,7 +1675,7 @@ export default function StudentDashboardPage() {
                 >
                   View All &rarr;
                 </button>
-                <Link href="/contribute" className="text-xs font-bold text-emerald-600 hover:underline">
+                <Link href="/contribute" className="text-xs font-bold text-emerald-600 hover:underline" prefetch={false}>
                   Submit New
                 </Link>
               </div>
@@ -1754,7 +1733,7 @@ export default function StudentDashboardPage() {
                 >
                   View All &rarr;
                 </button>
-                <Link href="/pricing" className="text-xs font-bold text-blue-600 hover:underline">
+                <Link href="/pricing" className="text-xs font-bold text-blue-600 hover:underline" prefetch={false}>
                   Upgrade
                 </Link>
               </div>
@@ -1809,7 +1788,7 @@ export default function StudentDashboardPage() {
             <Link
               href="/contribute"
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 shadow-md transition-all self-start sm:self-auto"
-            >
+            prefetch={false}>
               <Upload className="w-3.5 h-3.5" />
               <span>{language === "bn" ? "নতুন মেটেরিয়াল জমা দিন (+১০ ক্রেডিট / +২ কোর্স)" : "Submit Material (+10 Credits / +2 Unlocks)"}</span>
             </Link>
@@ -1870,7 +1849,7 @@ export default function StudentDashboardPage() {
                 <Link
                   href="/contribute"
                   className="inline-block px-5 py-2 rounded-xl text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-500 transition-all shadow-sm"
-                >
+                prefetch={false}>
                   Upload Material Now
                 </Link>
               </div>
@@ -1895,7 +1874,7 @@ export default function StudentDashboardPage() {
             <Link
               href="/pricing"
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 shadow-md transition-all self-start sm:self-auto"
-            >
+            prefetch={false}>
               <Sparkles className="w-3.5 h-3.5" />
               <span>Upgrade Plan</span>
             </Link>
@@ -1949,7 +1928,7 @@ export default function StudentDashboardPage() {
                 <Link
                   href="/pricing"
                   className="inline-block px-5 py-2 rounded-xl text-xs font-bold text-white bg-blue-600 hover:bg-blue-500 transition-all shadow-sm"
-                >
+                prefetch={false}>
                   View Subscription Plans
                 </Link>
               </div>
@@ -1997,7 +1976,7 @@ export default function StudentDashboardPage() {
               <Link
                 href="/contribute"
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-black text-slate-950 bg-gradient-to-r from-amber-400 to-amber-500 hover:from-amber-500 hover:to-amber-600 shadow-md shadow-amber-500/20 transition-all cursor-pointer"
-              >
+              prefetch={false}>
                 <Upload className="w-3.5 h-3.5" />
                 <span>{language === "bn" ? "নোট আপলোড করুন (+১০ ক্রেডিট)" : "Earn +10 Credits"}</span>
               </Link>
@@ -2303,7 +2282,7 @@ export default function StudentDashboardPage() {
                   <Link
                     href="/contribute"
                     className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-xl text-xs font-black text-slate-950 bg-amber-500 hover:bg-amber-400 transition-all shadow-sm"
-                  >
+                  prefetch={false}>
                     <Upload className="w-3.5 h-3.5" />
                     <span>{language === "bn" ? "ম্যাটেরিয়াল আপলোড করুন (+১০ ক্রেডিট)" : "Submit Material & Earn 10 Credits"}</span>
                   </Link>

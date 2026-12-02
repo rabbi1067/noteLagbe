@@ -12,6 +12,10 @@ public interface ReviewModerationService {
 
     List<ReviewResponseDto> getAllReviewsForAdmin(ReviewStatus status);
 
+    default List<ReviewResponseDto> getRecentReviewsForAdmin(ReviewStatus status, int limit) {
+        return getAllReviewsForAdmin(status).stream().limit(Math.max(1, limit)).toList();
+    }
+
     ReviewResponseDto approveReview(Long id);
 
     ReviewResponseDto rejectReview(Long id);

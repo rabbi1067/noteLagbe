@@ -421,7 +421,7 @@ export default function HomePage() {
                           key={course.id}
                           href={`/courses/${course.code}`}
                           className="flex items-center justify-between p-3 rounded-2xl hover:bg-blue-50 dark:hover:bg-slate-800/80 transition-all border border-transparent hover:border-blue-100 dark:hover:border-slate-700 group"
-                        >
+                        prefetch={false}>
                           <div className="space-y-0.5">
                             <div className="flex items-center gap-2">
                               <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
@@ -471,7 +471,7 @@ export default function HomePage() {
                           key={teacher.id}
                           href={`/teachers/${teacher.id}`}
                           className="flex items-center justify-between p-3 rounded-2xl hover:bg-purple-50/70 dark:hover:bg-slate-800/80 transition-all border border-transparent hover:border-purple-100 dark:hover:border-slate-700 group"
-                        >
+                        prefetch={false}>
                           <div className="flex items-center gap-3">
                             <div className="w-8 h-8 rounded-full bg-purple-100 dark:bg-purple-950 text-purple-700 dark:text-purple-300 font-bold text-xs flex items-center justify-center shrink-0">
                               {teacher.initial ? teacher.initial.substring(0, 2) : teacher.name.charAt(0)}
@@ -556,7 +556,7 @@ export default function HomePage() {
             <Link
               href="/courses"
               className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 hover:border-blue-500/50 hover:shadow-md transition-all group cursor-pointer block"
-            >
+            prefetch={false}>
               <p suppressHydrationWarning className="text-2xl font-black text-blue-600 dark:text-blue-400 group-hover:scale-105 transition-transform">
                 {allCourses.length > 0 ? allCourses.length : 85}
               </p>
@@ -567,7 +567,7 @@ export default function HomePage() {
             <Link
               href="/teachers"
               className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 hover:border-indigo-500/50 hover:shadow-md transition-all group cursor-pointer block"
-            >
+            prefetch={false}>
               <p suppressHydrationWarning className="text-2xl font-black text-indigo-600 dark:text-indigo-400 group-hover:scale-105 transition-transform">
                 {teachers.length > 0 ? `${teachers.length}` : "397"}
               </p>
@@ -578,7 +578,7 @@ export default function HomePage() {
             <Link
               href="/courses"
               className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 hover:border-emerald-500/50 hover:shadow-md transition-all group cursor-pointer block"
-            >
+            prefetch={false}>
               <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 group-hover:scale-105 transition-transform">100%</p>
               <p className="text-xs font-semibold text-slate-500 group-hover:text-emerald-500 transition-colors mt-0.5">
                 {language === "bn" ? "ভেরিফাইড মিড ও ফাইনাল প্রশ্ন" : "Verified Mid & Final Exams"}
@@ -684,7 +684,7 @@ export default function HomePage() {
               <Link
                 href="/contribute"
                 className="px-5 py-2.5 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-300 bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 transition-all"
-              >
+              prefetch={false}>
                 {language === "bn"
                   ? `${activeDepartment} নোট আপলোড করুন (+২ ফ্রি কোর্স)`
                   : `Contribute ${activeDepartment} Notes (+2 Free Courses)`}
@@ -727,7 +727,7 @@ export default function HomePage() {
                 key={course.id}
                 href={`/courses/${encodeURIComponent(course.code)}`}
                 className="flex flex-col rounded-3xl bg-white dark:bg-slate-900/90 border border-slate-200/90 dark:border-slate-800/90 p-6 shadow-sm hover:shadow-xl hover:border-blue-500/40 dark:hover:border-blue-500/30 transition-all group cursor-pointer"
-              >
+              prefetch={false}>
                 {/* Card Top: Code & Dept Badge */}
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
@@ -860,7 +860,7 @@ export default function HomePage() {
           <Link
             href="/courses"
             className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl font-bold text-xs sm:text-sm text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500 shadow-sm transition-all"
-          >
+          prefetch={false}>
             <span>{language === "bn" ? "সকল ৮৫টি কারিকুলাম কোর্স ব্রাউজ করুন" : "Browse All 85 Curriculum Courses"}</span>
             <ArrowRight className="w-4 h-4 text-blue-500" />
           </Link>
@@ -887,7 +887,7 @@ export default function HomePage() {
           <Link
             href="/teachers"
             className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-600 dark:text-purple-400 hover:underline self-start sm:self-auto"
-          >
+          prefetch={false}>
             <span>{language === "bn" ? "সকল ৩১০+ শিক্ষক দেখুন" : "View All 310+ Faculty"}</span>
             <ChevronRight className="w-4 h-4" />
           </Link>
@@ -899,7 +899,7 @@ export default function HomePage() {
               key={teacher.id}
               href={`/teachers/${teacher.id}`}
               className="flex flex-col p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm hover:shadow-xl hover:border-purple-500/40 transition-all group"
-            >
+            prefetch={false}>
               <div className="flex items-center gap-4 mb-4">
                 <FacultyAvatar
                   image={teacher.image}
@@ -967,13 +967,13 @@ export default function HomePage() {
               <Link
                 href="/pricing"
                 className="w-full sm:w-auto px-6 py-3 rounded-2xl text-xs sm:text-sm font-black text-slate-900 bg-white hover:bg-blue-50 transition-all shadow-lg text-center"
-              >
+              prefetch={false}>
                 {language === "bn" ? "৬-কোর্স প্ল্যান বেছে নিন (৳৯৯)" : "Choose 6-Course Plan (৳99)"}
               </Link>
               <Link
                 href="/contribute"
                 className="w-full sm:w-auto px-6 py-3 rounded-2xl text-xs sm:text-sm font-bold text-white bg-white/10 hover:bg-white/20 border border-white/20 transition-all text-center"
-              >
+              prefetch={false}>
                 {language === "bn" ? "নোট আপলোড করুন (+২ ফ্রি কোর্স)" : "Contribute Notes (+2 Free Courses)"}
               </Link>
             </div>

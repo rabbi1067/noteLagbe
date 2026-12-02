@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useCallback, useMemo } from "react";
+import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useSeuDepartments } from "@/lib/seuDepartments";
 import Link from "next/link";
 import { api } from "@/lib/api";
@@ -8,8 +8,10 @@ import { useLanguage } from "@/context/LanguageContext";
 import { useDataSync } from "@/lib/sync";
 import FacultyAvatar from "@/components/FacultyAvatar";
 import { FacultyGridSkeleton } from "@/components/skeletons/CardSkeletons";
-import { Search, User, Mail, Phone, MapPin, Award, BookOpen, ArrowRight, ChevronRight, FileQuestion, Building2, Sparkles } from "lucide-react";
+import { Search, User, Mail, Phone, MapPin, Award, BookOpen, ArrowRight, ChevronRight, ChevronLeft, FileQuestion, Building2, Sparkles } from "lucide-react";
 import teachersDirectoryData from "@/data/teachers_directory.json";
+
+const TEACHERS_PER_PAGE = 24;
 
 export default function TeachersPage() {
   const { language, t } = useLanguage();
@@ -19,16 +21,26 @@ export default function TeachersPage() {
   const [category, setCategory] = useState<string>("ALL");
   const [selectedDept, setSelectedDept] = useState<string>("CSE");
   const [query, setQuery] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
   const [loading, setLoading] = useState<boolean>(false);
+  const teachersCountRef = useRef(teachers.length);
+
+  useEffect(() => {
+    teachersCountRef.current = teachers.length;
+  }, [teachers.length]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [category, selectedDept, query]);
 
   // Background silent revalidation: refreshes counts without wiping UI or redundant revisits
   const fetchTeachers = useCallback(async (isSilent = true, forceRefresh = false) => {
-    if (!isSilent && teachers.length === 0) setLoading(true);
+    if (!isSilent && teachersCountRef.current === 0) setLoading(true);
     try {
       if (!forceRefresh && category === "ALL" && typeof window !== "undefined") {
         try {
           const lastSynced = Number(sessionStorage.getItem("notelagbe_teachers_synced_at") || 0);
-          const hasCache = Boolean(localStorage.getItem("notelagbe_cached_teachers"));
+          const hasCache = Boolean(localStorage.getItem("notelagbe_cached_teachers_v5"));
           if (hasCache && lastSynced > 0 && Date.now() - lastSynced < 120_000) {
             setLoading(false);
             return;
@@ -43,8 +55,8 @@ export default function TeachersPage() {
       if (valid) {
         setTeachers(valid);
         try {
-          localStorage.setItem("notelagbe_cached_teachers", JSON.stringify(valid));
           if (category === "ALL") {
+            localStorage.setItem("notelagbe_cached_teachers_v5", JSON.stringify(valid));
             sessionStorage.setItem("notelagbe_teachers_synced_at", String(Date.now()));
           }
         } catch {}
@@ -54,12 +66,12 @@ export default function TeachersPage() {
     } finally {
       setLoading(false);
     }
-  }, [category, teachers.length]);
+  }, [category]);
 
   // Load from local storage cache if available and revalidate silently
   useEffect(() => {
     try {
-      const cached = localStorage.getItem("notelagbe_cached_teachers");
+      const cached = localStorage.getItem("notelagbe_cached_teachers_v5") || localStorage.getItem("notelagbe_cached_teachers");
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
@@ -236,58 +248,141 @@ export default function TeachersPage() {
           </p>
         </div>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-          {displayedTeachers.map((teacher) => (
-              <Link
-                key={teacher.id}
-                href={`/teachers/${teacher.id}`}
-                className="flex flex-col p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm hover:shadow-xl hover:border-purple-400 transition-all group"
-              >
-                <div className="flex items-start gap-4">
-                  <FacultyAvatar
-                    image={teacher.image}
-                    name={teacher.name}
-                    initial={teacher.initial}
-                    designation={teacher.designation}
-                    size="md"
-                  />
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <h3 className="font-extrabold text-base text-slate-900 dark:text-white truncate group-hover:text-purple-600 transition-colors">
-                        {teacher.name} {teacher.initial ? `[${teacher.initial}]` : ""}
-                      </h3>
+        <>
+          {(() => {
+            const totalPages = Math.max(1, Math.ceil(displayedTeachers.length / TEACHERS_PER_PAGE));
+            const safePage = Math.min(currentPage, totalPages);
+            const paginatedTeachers = displayedTeachers.slice(
+              (safePage - 1) * TEACHERS_PER_PAGE,
+              safePage * TEACHERS_PER_PAGE
+            );
+            return (
+              <>
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                  {paginatedTeachers.map((teacher) => (
+                    <Link
+                      key={teacher.id}
+                      href={`/teachers/${teacher.id}`}
+                      prefetch={false}
+                      className="flex flex-col p-6 rounded-3xl bg-white dark:bg-slate-900 border border-slate-200/90 dark:border-slate-800 shadow-sm hover:shadow-xl hover:border-purple-400 transition-all group"
+                    >
+                      <div className="flex items-start gap-4">
+                        <FacultyAvatar
+                          image={teacher.image}
+                          name={teacher.name}
+                          initial={teacher.initial}
+                          designation={teacher.designation}
+                          size="md"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <h3 className="font-extrabold text-base text-slate-900 dark:text-white truncate group-hover:text-purple-600 transition-colors">
+                              {teacher.name} {teacher.initial ? `[${teacher.initial}]` : ""}
+                            </h3>
+                          </div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400 font-medium truncate mt-0.5">
+                            {teacher.designation || (language === "bn" ? "শিক্ষক" : "Faculty Member")} • {teacher.department || "CSE"}
+                          </p>
+                          <p className="text-[11px] text-purple-600 dark:text-purple-400 font-semibold mt-0.5">
+                            Southeast University
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 text-xs text-slate-500 dark:text-slate-400 pt-4 mt-4 border-t border-slate-100 dark:border-slate-800">
+                        <p className="flex items-center gap-2 truncate">
+                          <MapPin className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                          <span className="truncate">{teacher.room || (language === "bn" ? "শিক্ষক অফিস, লেভেল ৬" : "Faculty Office, Level 6")}</span>
+                        </p>
+                        <p className="flex items-center gap-2 truncate">
+                          <Mail className="w-3.5 h-3.5 shrink-0 text-slate-400" />
+                          <span className="truncate">{teacher.email || "N/A"}</span>
+                        </p>
+                      </div>
+
+                      <div className="pt-3 flex items-center justify-between text-xs font-bold text-purple-600 dark:text-purple-400 mt-auto">
+                        <span className="flex items-center gap-1">
+                          <FileQuestion className="w-3.5 h-3.5" />
+                          <span>{t("faculty.viewProfile", "View Profile & Exams")}</span>
+                        </span>
+                        <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+
+                {totalPages > 1 && (
+                  <div className="flex flex-col sm:flex-row items-center justify-between gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
+                    <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
+                      {language === "bn"
+                        ? `পৃষ্ঠা ${safePage} / ${totalPages} • ${(safePage - 1) * TEACHERS_PER_PAGE + 1}–${Math.min(safePage * TEACHERS_PER_PAGE, displayedTeachers.length)} / ${displayedTeachers.length} জন`
+                        : `Page ${safePage} of ${totalPages} • Showing ${(safePage - 1) * TEACHERS_PER_PAGE + 1}–${Math.min(safePage * TEACHERS_PER_PAGE, displayedTeachers.length)} of ${displayedTeachers.length} faculty`}
+                    </p>
+                    <div className="flex items-center gap-1.5 flex-wrap justify-center">
+                      <button
+                        type="button"
+                        disabled={safePage <= 1}
+                        onClick={() => {
+                          setCurrentPage((p) => Math.max(1, p - 1));
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-purple-400 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                        <span>{language === "bn" ? "আগের" : "Prev"}</span>
+                      </button>
+
+                      {Array.from({ length: totalPages }, (_, idx) => idx + 1)
+                        .filter((p) => p === 1 || p === totalPages || Math.abs(p - safePage) <= 1)
+                        .reduce<Array<number | "dots">>((acc, p, idx, arr) => {
+                          if (idx > 0 && p - arr[idx - 1] > 1) acc.push("dots");
+                          acc.push(p);
+                          return acc;
+                        }, [])
+                        .map((item, idx) =>
+                          item === "dots" ? (
+                            <span key={`dots-${idx}`} className="px-1.5 text-xs text-slate-400">
+                              ...
+                            </span>
+                          ) : (
+                            <button
+                              key={item}
+                              type="button"
+                              onClick={() => {
+                                setCurrentPage(item);
+                                window.scrollTo({ top: 0, behavior: "smooth" });
+                              }}
+                              className={`min-w-[32px] h-8 px-2 rounded-xl text-xs font-bold border cursor-pointer transition-all ${
+                                item === safePage
+                                  ? "bg-purple-600 text-white border-purple-600 shadow-sm"
+                                  : "bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-300 hover:border-purple-400"
+                              }`}
+                            >
+                              {item}
+                            </button>
+                          )
+                        )}
+
+                      <button
+                        type="button"
+                        disabled={safePage >= totalPages}
+                        onClick={() => {
+                          setCurrentPage((p) => Math.min(totalPages, p + 1));
+                          window.scrollTo({ top: 0, behavior: "smooth" });
+                        }}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-slate-700 dark:text-slate-200 hover:border-purple-400 disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                      >
+                        <span>{language === "bn" ? "পরের" : "Next"}</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
                     </div>
-                    <p className="text-xs text-slate-500 dark:text-slate-400 font-medium truncate mt-0.5">
-                      {teacher.designation || (language === "bn" ? "শিক্ষক" : "Faculty Member")} • {teacher.department || "CSE"}
-                    </p>
-                    <p className="text-[11px] text-purple-600 dark:text-purple-400 font-semibold mt-0.5">
-                      Southeast University
-                    </p>
                   </div>
-                </div>
-
-                <div className="space-y-1.5 text-xs text-slate-500 dark:text-slate-400 pt-4 mt-4 border-t border-slate-100 dark:border-slate-800">
-                  <p className="flex items-center gap-2 truncate">
-                    <MapPin className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-                    <span className="truncate">{teacher.room || (language === "bn" ? "শিক্ষক অফিস, লেভেল ৬" : "Faculty Office, Level 6")}</span>
-                  </p>
-                  <p className="flex items-center gap-2 truncate">
-                    <Mail className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-                    <span className="truncate">{teacher.email || "N/A"}</span>
-                  </p>
-                </div>
-
-                <div className="pt-3 flex items-center justify-between text-xs font-bold text-purple-600 dark:text-purple-400 mt-auto">
-                  <span className="flex items-center gap-1">
-                    <FileQuestion className="w-3.5 h-3.5" />
-                    <span>{t("faculty.viewProfile", "View Profile & Exams")}</span>
-                  </span>
-                  <ChevronRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
-                </div>
-              </Link>
-            ))}
-          </div>
-        )}
+                )}
+              </>
+            );
+          })()}
+        </>
+      )}
       </div>
     );
   }

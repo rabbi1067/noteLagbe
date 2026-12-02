@@ -122,7 +122,7 @@ export default function LiveRemainingCountdown({
         <Link
           href="/courses"
           className="px-3 py-1.5 rounded-xl text-xs font-bold bg-blue-600 hover:bg-blue-500 text-white transition-all shrink-0 flex items-center gap-1"
-        >
+        prefetch={false}>
           <span>{language === "bn" ? "কোর্স দেখুন" : "View Courses"}</span>
           <ArrowRight className="w-3.5 h-3.5" />
         </Link>
@@ -181,7 +181,7 @@ export default function LiveRemainingCountdown({
           <Link
             href="/courses"
             className="px-4 py-2 rounded-xl text-xs font-black bg-gradient-to-r from-emerald-500 to-teal-600 hover:from-emerald-600 hover:to-teal-700 text-white shadow-lg shadow-emerald-500/20 transition-all flex items-center gap-1.5 active:scale-95"
-          >
+          prefetch={false}>
             <span>{language === "bn" ? "কোর্স ব্রাউজ করুন" : "Browse Courses"}</span>
             <ArrowRight className="w-3.5 h-3.5" />
           </Link>
@@ -276,7 +276,7 @@ export default function LiveRemainingCountdown({
                 key={uc.id ?? `${uc.courseCode}-${uc.teacherId ?? "ALL"}`}
                 href={`/courses/${encodeURIComponent(uc.courseCode)}`}
                 className="group inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-slate-800/90 hover:bg-slate-700/90 border border-slate-700/80 hover:border-emerald-500/50 transition-all text-xs"
-              >
+              prefetch={false}>
                 <span className="font-mono font-black text-emerald-400 group-hover:text-emerald-300">
                   {uc.courseCode}
                 </span>

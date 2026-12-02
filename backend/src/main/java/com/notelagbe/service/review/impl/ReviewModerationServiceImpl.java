@@ -3,6 +3,7 @@ package com.notelagbe.service.review.impl;
 import com.notelagbe.dto.ReviewResponseDto;
 import com.notelagbe.entity.Review;
 import com.notelagbe.entity.ReviewStatus;
+import com.notelagbe.exception.ApiException;
 import com.notelagbe.exception.ResourceNotFoundException;
 import com.notelagbe.repository.ReviewRepository;
 import com.notelagbe.service.NotificationService;
@@ -10,9 +11,13 @@ import com.notelagbe.service.review.ReviewMapper;
 import com.notelagbe.service.review.ReviewModerationService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 
@@ -30,6 +35,12 @@ public class ReviewModerationServiceImpl implements ReviewModerationService {
     private final com.notelagbe.service.LiveSyncService liveSyncService;
     private final NotificationService notificationService;
 
+    @Autowired(required = false)
+    private TransactionTemplate transactionTemplate;
+
+    @Autowired(required = false)
+    private CacheManager cacheManager;
+
     public ReviewModerationServiceImpl(ReviewRepository reviewRepository,
                                        ReviewMapper reviewMapper,
                                        com.notelagbe.service.LiveSyncService liveSyncService,
@@ -38,6 +49,21 @@ public class ReviewModerationServiceImpl implements ReviewModerationService {
         this.reviewMapper = reviewMapper;
         this.liveSyncService = liveSyncService;
         this.notificationService = notificationService;
+    }
+
+    private <T> T executeInTransaction(java.util.function.Supplier<T> action) {
+        if (transactionTemplate != null) {
+            return transactionTemplate.execute(status -> action.get());
+        }
+        return action.get();
+    }
+
+    private void evictReviewCaches() {
+        if (cacheManager == null) return;
+        for (String name : List.of("course_reviews", "teacher_reviews", "recent_reviews", "admin_analytics", "admin_stats")) {
+            var cache = cacheManager.getCache(name);
+            if (cache != null) cache.clear();
+        }
     }
 
     @Override
@@ -53,12 +79,27 @@ public class ReviewModerationServiceImpl implements ReviewModerationService {
     }
 
     @Override
-    @Transactional
-    @CacheEvict(value = {"course_reviews", "teacher_reviews", "recent_reviews"}, allEntries = true)
+    @Transactional(readOnly = true)
+    public List<ReviewResponseDto> getRecentReviewsForAdmin(ReviewStatus status, int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 50));
+        if (status != null) {
+            return reviewMapper.toDtoList(reviewRepository.findByStatusOrderByCreatedAtDesc(status, PageRequest.of(0, safeLimit)));
+        }
+        return getAllReviewsForAdmin(null).stream().limit(safeLimit).toList();
+    }
+
+    @Override
+    @CacheEvict(value = {"course_reviews", "teacher_reviews", "recent_reviews", "admin_analytics", "admin_stats"}, allEntries = true)
     public ReviewResponseDto approveReview(Long id) {
-        Review review = findReviewOrThrow(id);
-        review.setStatus(ReviewStatus.APPROVED);
-        Review saved = reviewRepository.save(review);
+        Review saved = executeInTransaction(() -> {
+            Review review = findReviewOrThrow(id);
+            if (review.getStatus() == ReviewStatus.APPROVED) {
+                throw new ApiException("Review is already approved.");
+            }
+            review.setStatus(ReviewStatus.APPROVED);
+            return reviewRepository.save(review);
+        });
+        evictReviewCaches();
         ReviewResponseDto dto = reviewMapper.toDto(saved);
         notifyAuthorIfIdentified(saved, true);
         liveSyncService.broadcast("review", "approved", id);
@@ -66,12 +107,17 @@ public class ReviewModerationServiceImpl implements ReviewModerationService {
     }
 
     @Override
-    @Transactional
-    @CacheEvict(value = {"course_reviews", "teacher_reviews", "recent_reviews"}, allEntries = true)
+    @CacheEvict(value = {"course_reviews", "teacher_reviews", "recent_reviews", "admin_analytics", "admin_stats"}, allEntries = true)
     public ReviewResponseDto rejectReview(Long id) {
-        Review review = findReviewOrThrow(id);
-        review.setStatus(ReviewStatus.REJECTED);
-        Review saved = reviewRepository.save(review);
+        Review saved = executeInTransaction(() -> {
+            Review review = findReviewOrThrow(id);
+            if (review.getStatus() == ReviewStatus.REJECTED) {
+                throw new ApiException("Review is already rejected.");
+            }
+            review.setStatus(ReviewStatus.REJECTED);
+            return reviewRepository.save(review);
+        });
+        evictReviewCaches();
         ReviewResponseDto dto = reviewMapper.toDto(saved);
         notifyAuthorIfIdentified(saved, false);
         liveSyncService.broadcast("review", "rejected", id);
@@ -110,19 +156,21 @@ public class ReviewModerationServiceImpl implements ReviewModerationService {
     }
 
     @Override
-    @Transactional
-    @CacheEvict(value = {"course_reviews", "teacher_reviews", "recent_reviews"}, allEntries = true)
+    @CacheEvict(value = {"course_reviews", "teacher_reviews", "recent_reviews", "admin_analytics", "admin_stats"}, allEntries = true)
     public void deleteReview(Long id) {
         deleteReviewWithDetails(id);
     }
 
     @Override
-    @Transactional
-    @CacheEvict(value = {"course_reviews", "teacher_reviews", "recent_reviews"}, allEntries = true)
+    @CacheEvict(value = {"course_reviews", "teacher_reviews", "recent_reviews", "admin_analytics", "admin_stats"}, allEntries = true)
     public ReviewResponseDto deleteReviewWithDetails(Long id) {
-        Review review = findReviewOrThrow(id);
-        ReviewResponseDto dto = reviewMapper.toDto(review);
-        reviewRepository.delete(review);
+        ReviewResponseDto dto = executeInTransaction(() -> {
+            Review review = findReviewOrThrow(id);
+            ReviewResponseDto snapshot = reviewMapper.toDto(review);
+            reviewRepository.delete(review);
+            return snapshot;
+        });
+        evictReviewCaches();
         liveSyncService.broadcast("review", "deleted", id);
         return dto;
     }
