@@ -516,13 +516,9 @@ export default function MobileBottomNav() {
                   type="button"
                   onTouchStart={() => {
                     void warmupBackend();
-                    router.prefetch("/dashboard");
-                    router.prefetch("/admin");
                   }}
                   onPointerEnter={() => {
                     void warmupBackend();
-                    router.prefetch("/dashboard");
-                    router.prefetch("/admin");
                   }}
                   onClick={() => {
                     setDrawerOpen(false);

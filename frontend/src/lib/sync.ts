@@ -229,11 +229,12 @@ export function useDataSync(
 
     const unsubscribe = subscribeToSync(handleSync);
 
-    // Revalidate on tab focus or visibility return (throttled to at most once per 45s)
+    // Revalidate on tab focus or visibility return (throttled to at most once per 120s)
     let lastFocusRevalidate = 0;
     const handleVisibility = () => {
+      if (subscribers.size === 0) return;
       const now = Date.now();
-      if (document.visibilityState === "visible" && now - lastFocusRevalidate > 45000) {
+      if (document.visibilityState === "visible" && now - lastFocusRevalidate > 120000) {
         lastFocusRevalidate = now;
         callbackRef.current({
           entity: "focus",

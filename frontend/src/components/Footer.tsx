@@ -83,22 +83,22 @@ export default function Footer() {
             <h5 className="font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider mb-3">Quick Links</h5>
             <ul className="space-y-2 font-medium">
               <li>
-                <Link href="/courses" className="hover:text-blue-600 dark:hover:text-blue-400">All Courses & Notes</Link>
+                <Link href="/courses" prefetch={false} className="hover:text-blue-600 dark:hover:text-blue-400">All Courses & Notes</Link>
               </li>
               <li>
-                <Link href="/curriculum" className="hover:text-blue-600 dark:hover:text-blue-400 flex items-center gap-1.5">
+                <Link href="/curriculum" prefetch={false} className="hover:text-blue-600 dark:hover:text-blue-400 flex items-center gap-1.5">
                   <span>Academic Curriculum</span>
                   <span className="text-[10px] font-bold bg-blue-100 dark:bg-blue-900/60 text-blue-600 dark:text-blue-400 px-1.5 py-0.5 rounded-full">Batch 72+ & 60-71</span>
                 </Link>
               </li>
               <li>
-                <Link href="/teachers" className="hover:text-blue-600 dark:hover:text-blue-400">Faculty & Staff Directory</Link>
+                <Link href="/teachers" prefetch={false} className="hover:text-blue-600 dark:hover:text-blue-400">Faculty & Staff Directory</Link>
               </li>
               <li>
-                <Link href="/pricing" className="hover:text-blue-600 dark:hover:text-blue-400">Subscription Plans & Quota</Link>
+                <Link href="/pricing" prefetch={false} className="hover:text-blue-600 dark:hover:text-blue-400">Subscription Plans & Quota</Link>
               </li>
               <li>
-                <Link href="/contribute" className="hover:text-blue-600 dark:hover:text-blue-400">Upload Notes (+2 Courses Free)</Link>
+                <Link href="/contribute" prefetch={false} className="hover:text-blue-600 dark:hover:text-blue-400">Upload Notes (+2 Courses Free)</Link>
               </li>
             </ul>
           </div>

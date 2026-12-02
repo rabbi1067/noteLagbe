@@ -167,12 +167,12 @@ export default function NotificationBell({ onOpenChange }: NotificationBellProps
     } catch {}
 
     fetchCampusNotices();
-    // Relaxed 60s fallback poll (paused when hidden; SSE & focus sync handled by useDataSync)
+    // Relaxed 180s fallback poll (paused when hidden; SSE pushes notice updates immediately)
     const noticeInterval = setInterval(() => {
       if (typeof document !== "undefined" && !document.hidden) {
         fetchCampusNotices();
       }
-    }, 60000);
+    }, 180000);
     return () => clearInterval(noticeInterval);
   }, [isAuthenticated, user?.id]);
 
@@ -184,7 +184,7 @@ export default function NotificationBell({ onOpenChange }: NotificationBellProps
         if (typeof document !== "undefined" && !document.hidden) {
           fetchUnreadCount();
         }
-      }, 45000);
+      }, 120000);
       return () => {
         clearInterval(interval);
       };

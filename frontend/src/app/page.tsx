@@ -125,39 +125,61 @@ export default function HomePage() {
       localStorage.setItem("notelagbe_cached_views", String(optimisticViews));
     } catch {}
 
-    // Synchronize with database counter via backend API
-    api.stats
-      .recordVisit()
-      .then((res) => {
-        if (mounted && res?.totalViews) {
+    // Record platform visit once per browser session instead of firing POST on every Home revisit
+    let alreadyRecordedSession = false;
+    try {
+      alreadyRecordedSession = sessionStorage.getItem("notelagbe_visit_recorded") === "1";
+    } catch {}
+
+    if (!alreadyRecordedSession) {
+      api.stats
+        .recordVisit()
+        .then((res) => {
           try {
-            const finalCount = Math.max(res.totalViews, optimisticViews);
-            setActiveVisitorCount(finalCount);
-            localStorage.setItem("notelagbe_cached_views", String(finalCount));
-          } catch {
-            setActiveVisitorCount(res.totalViews);
+            sessionStorage.setItem("notelagbe_visit_recorded", "1");
+          } catch {}
+          if (mounted && res?.totalViews) {
+            try {
+              const finalCount = Math.max(res.totalViews, optimisticViews);
+              setActiveVisitorCount(finalCount);
+              localStorage.setItem("notelagbe_cached_views", String(finalCount));
+            } catch {
+              setActiveVisitorCount(res.totalViews);
+            }
           }
-        }
-      })
-      .catch(() => {
-        // Fallback to local storage if offline or during server cold-start
-        try {
-          const cached = localStorage.getItem("notelagbe_cached_views");
-          const nextCount = cached ? parseInt(cached, 10) : optimisticViews;
-          if (mounted && Number.isFinite(nextCount) && nextCount >= DEFAULT_PLATFORM_VIEWS) {
-            setActiveVisitorCount(nextCount);
-          }
-        } catch {}
-      });
+        })
+        .catch(() => {
+          // Fallback to local storage if offline or during server cold-start
+          try {
+            const cached = localStorage.getItem("notelagbe_cached_views");
+            const nextCount = cached ? parseInt(cached, 10) : optimisticViews;
+            if (mounted && Number.isFinite(nextCount) && nextCount >= DEFAULT_PLATFORM_VIEWS) {
+              setActiveVisitorCount(nextCount);
+            }
+          } catch {}
+        });
+    }
 
     return () => {
       mounted = false;
     };
   }, []);
 
-  // Single unified loader (avoids duplicate CSE course fetches on mount and sync)
-  const loadHomeData = useCallback(async () => {
+  // Single unified loader (avoids duplicate CSE course fetches on mount and revisit)
+  const loadHomeData = useCallback(async (forceRefresh = false) => {
     try {
+      if (!forceRefresh && typeof window !== "undefined") {
+        try {
+          const lastSynced = Number(sessionStorage.getItem("notelagbe_home_synced_at") || 0);
+          const hasCoursesCache = Boolean(localStorage.getItem("notelagbe_cached_courses_v8"));
+          const hasTeachersCache = Boolean(localStorage.getItem("notelagbe_cached_teachers_v5"));
+          if (hasCoursesCache && hasTeachersCache && lastSynced > 0 && Date.now() - lastSynced < 120_000) {
+            setIsLoading(false);
+            return;
+          }
+        } catch {}
+      }
+
       const [allC, teachersData] = await Promise.all([
         api.courses.getAll({ department: "CSE" }).catch(() => []),
         api.teachers.getAll().catch(() => []),
@@ -170,7 +192,12 @@ export default function HomePage() {
         setAllCourses(enriched);
         if (typeof window !== "undefined") {
           try {
-            localStorage.setItem("notelagbe_cached_courses_v8", JSON.stringify(enriched));
+            const publicSnapshot = enriched.map((c: any) => ({
+              ...c,
+              unlocked: false,
+              unlockedTeacherIds: [],
+            }));
+            localStorage.setItem("notelagbe_cached_courses_v8", JSON.stringify(publicSnapshot));
           } catch {}
         }
       }
@@ -181,6 +208,11 @@ export default function HomePage() {
             localStorage.setItem("notelagbe_cached_teachers_v5", JSON.stringify(validTeachers));
           } catch {}
         }
+      }
+      if ((validAll || validTeachers) && typeof window !== "undefined") {
+        try {
+          sessionStorage.setItem("notelagbe_home_synced_at", String(Date.now()));
+        } catch {}
       }
     } catch {
       // Preserve pre-seeded catalog during cold starts
@@ -199,10 +231,14 @@ export default function HomePage() {
     };
   }, [loadHomeData]);
 
-  // Enterprise Real-Time Sync: Instantly re-fetches when admin modifies any data or backend wakes up
-  useDataSync(() => {
+  // Enterprise Real-Time Sync: Re-fetches only on relevant entity changes (skips focus/view_count/chat noise)
+  useDataSync((payload) => {
+    if (payload?.action === "connected" || payload?.action === "view_count") return;
+    if (payload?.entity && !["course", "teacher", "resource", "department", "all"].includes(payload.entity)) {
+      return;
+    }
     setSyncTick((v) => v + 1);
-    void loadHomeData();
+    void loadHomeData(true);
   });
 
   // Dynamic Departments strictly from official SEU programs (https://seu.edu.bd/programs)

@@ -816,16 +816,16 @@ export default function FloatingCommunityChat() {
     toast.info(isBn ? "চ্যাটরুম ডিফল্ট কোণায় ফিরিয়ে নেওয়া হয়েছে।" : "Position reset to corner.");
   };
 
-  // Event-driven data fetcher with in-flight deduplication
-  const fetchChatData = useCallback(async () => {
+  // Event-driven data fetcher with in-flight deduplication (fetches pinned/active metadata only when chat is open)
+  const fetchChatData = useCallback(async (includeDetails: boolean = isOpen) => {
     if (isFetchingRef.current) return;
 
     try {
       isFetchingRef.current = true;
       const [msgs, pinned, active] = await Promise.all([
         api.chat.getMessages(),
-        api.chat.getPinned().catch(() => null),
-        api.chat.getActiveCount().catch(() => ({ activeCount: 0, status: "LIVE" })),
+        includeDetails ? api.chat.getPinned().catch(() => null) : Promise.resolve(undefined),
+        includeDetails ? api.chat.getActiveCount().catch(() => ({ activeCount: 0, status: "LIVE" })) : Promise.resolve(undefined),
       ]);
 
       if (msgs && Array.isArray(msgs)) {
@@ -905,8 +905,10 @@ export default function FloatingCommunityChat() {
         updateUnseenCountRef.current(msgs, isOpen);
       }
 
-      setPinnedMessage(pinned || null);
-      if (typeof active?.activeCount === "number") {
+      if (pinned !== undefined) {
+        setPinnedMessage(pinned || null);
+      }
+      if (active && typeof active?.activeCount === "number") {
         setActiveUsersCount(active.activeCount);
       }
     } catch {
@@ -918,37 +920,48 @@ export default function FloatingCommunityChat() {
 
   useEffect(() => {
     if (!mounted) return;
+    const isAdminRoute = pathname?.startsWith("/admin");
 
-    // Defer background chat hydration while closed so initial page requests finish faster
+    // Admin Console manages chat directly inside its moderation tab: skip background polling when closed
+    if (isAdminRoute && !isOpen) {
+      return;
+    }
+
+    // Guests browsing public pages pay 0 background chat requests until they actually open Campus Live
+    if (!isAuthenticated && !isOpen) {
+      return;
+    }
+
+    // Defer background unseen-badge sync while closed so primary page requests finish first
     const initialTimer = isOpen
       ? null
       : setTimeout(() => {
-          void fetchChatData();
-        }, 1200);
+          void fetchChatData(false);
+        }, 2500);
 
     if (isOpen) {
-      void fetchChatData();
+      void fetchChatData(true);
     }
 
-    // Event-driven SSE listener: instant sync with ZERO database load
+    // Event-driven SSE listener: instant sync with ZERO polling waste
     const unsubscribe = subscribeToSync((payload) => {
       if (payload.entity === "chat" || payload.entity === "all") {
-        void fetchChatData();
+        void fetchChatData(isOpen);
       }
     });
 
-    // Real-time heartbeat (60s when closed, 15s when open) - PAUSED when tab is hidden
+    // Relaxed heartbeat (120s when closed for authenticated notifications, 15s when open)
     const interval = setInterval(() => {
       if (typeof document !== "undefined" && document.hidden) {
-        return; // Skip background polling when tab is inactive to prevent traffic spikes
+        return;
       }
-      void fetchChatData();
-    }, isOpen ? 15000 : 60000);
+      void fetchChatData(isOpen);
+    }, isOpen ? 15000 : 120000);
 
-    // Refresh immediately when returning to the tab from background
+    // Refresh only when returning to tab while chat is open
     const handleVisibility = () => {
-      if (typeof document !== "undefined" && !document.hidden) {
-        void fetchChatData();
+      if (isOpen && typeof document !== "undefined" && !document.hidden) {
+        void fetchChatData(true);
       }
     };
     document.addEventListener("visibilitychange", handleVisibility);
@@ -959,7 +972,7 @@ export default function FloatingCommunityChat() {
       unsubscribe();
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [mounted, fetchChatData, isOpen]);
+  }, [mounted, fetchChatData, isOpen, isAuthenticated, pathname]);
 
   // Sync unseen count when user logs in/out, server read watermark changes, or messages update
   useEffect(() => {

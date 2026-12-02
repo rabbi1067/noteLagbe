@@ -294,9 +294,14 @@ public class ContributionService {
     private void presignContributionResources(List<ContributionRequest> list) {
         if (r2Service == null || !r2Service.isConfigured() || list == null) return;
         for (ContributionRequest cr : list) {
-            Resource r = cr.getUploadedResource();
-            if (r != null && r.getFileUrl() != null && (r.getFileUrl().contains(".r2.") || r.getFileUrl().contains("r2.dev") || r.getFileUrl().contains("r2_"))) {
-                r.setFileUrl(r2Service.getPresignedDownloadUrl(r.getFileUrl(), 1));
+            if (cr == null) continue;
+            try {
+                Resource r = cr.getUploadedResource();
+                if (r != null && r.getFileUrl() != null && (r.getFileUrl().contains(".r2.") || r.getFileUrl().contains("r2.dev") || r.getFileUrl().contains("r2_"))) {
+                    r.setFileUrl(r2Service.getPresignedDownloadUrl(r.getFileUrl(), 1));
+                }
+            } catch (Exception ex) {
+                log.warn("Skipping R2 presign for contribution id={}: {}", cr.getId(), ex.getMessage());
             }
         }
     }

@@ -44,8 +44,11 @@ export default function GlobalCampaignBanner({ onVisibilityChange }: GlobalCampa
     fetchCampaign();
   }, [fetchCampaign]);
 
-  // Live Sync listener for real-time campaign updates
-  useDataSync(() => {
+  // Live Sync listener strictly for pricing campaign mutations (avoids re-fetching on unrelated events or focus)
+  useDataSync((payload) => {
+    if (payload?.entity && !["pricing_campaign", "campaign", "payment", "all"].includes(payload.entity)) {
+      return;
+    }
     fetchCampaign();
   });
 

@@ -361,30 +361,8 @@ export default function AdminDashboardPage() {
   >("overview");
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
 
-  // Section Groups Live Count in Sidebar
+  // Section Groups Live Count in Sidebar (lazy-loaded on sectionGroups tab open to keep initial load lean)
   const [sectionGroupsCount, setSectionGroupsCount] = useState<number>(0);
-
-  useEffect(() => {
-    let isMounted = true;
-    const fetchSectionGroupsCount = async () => {
-      try {
-        const res = await fetch("/api/section-groups");
-        if (res.ok) {
-          const data = await res.json();
-          if (isMounted && data && Array.isArray(data.groups)) {
-            setSectionGroupsCount(data.groups.length);
-          }
-        }
-      } catch (err) {
-        // silent fallback
-      }
-    };
-
-    fetchSectionGroupsCount();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
 
   // Top-Right Executive Profile Dropdown State
   const [profileDropdownOpen, setProfileDropdownOpen] = useState(false);
@@ -594,6 +572,9 @@ export default function AdminDashboardPage() {
 
   const isLoadingAdminRef = useRef(false);
   const pendingFullReloadRef = useRef(false);
+  const loadedAdminTabsRef = useRef<Set<string>>(new Set());
+  const inFlightTabLoadsRef = useRef<Map<string, Promise<void>>>(new Map());
+  const [loadedAdminTabs, setLoadedAdminTabs] = useState<Record<string, boolean>>({});
   const isRefreshingQueuesRef = useRef(false);
   const pendingQueueRefreshOptsRef = useRef<{ includeResources: boolean; includeSubscribers: boolean } | null>(null);
   const queueSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -1541,6 +1522,165 @@ export default function AdminDashboardPage() {
     userRoleUpper === "MANAGER";
   const isSuperAdmin = userRoleUpper === "ROLE_SUPER_ADMIN" || userRoleUpper === "SUPER_ADMIN";
 
+  const defaultAdminSettings = {
+    emailNotificationsEnabled: true,
+    smtpConfigured: false,
+    provider: "SMTP",
+    smtpSender: "Not Configured",
+    senderEmail: "",
+    senderName: "NoteLagbe • Southeast University",
+    smtpHost: "smtp.gmail.com:587 (TLS)",
+    rawSmtpHost: "smtp.gmail.com",
+    smtpPort: 587,
+    webhookUrl: "",
+    hasSecret: false,
+    secretPreview: "",
+    credentialSource: "NOT_CONFIGURED",
+    statusMessage: "Default",
+  };
+
+  const loadTabGroup = useCallback(
+    async (groupKey: string, force = false): Promise<void> => {
+      if (!isAdmin) return;
+      if (!force && loadedAdminTabsRef.current.has(groupKey)) return;
+      const existing = inFlightTabLoadsRef.current.get(groupKey);
+      if (existing) return existing;
+
+      const task = (async () => {
+        try {
+          if (groupKey === "courses") {
+            const cList = await api.courses.getAll().catch(() => []);
+            if (Array.isArray(cList) && cList.length > 0) {
+              const sortedCourses = mergeCoursesWithCatalog(cList);
+              setCourses(sortedCourses);
+              setResCourseCode((prev) => prev || sortedCourses[0]?.code);
+            } else {
+              setCourses((prev) => (prev.length > 0 ? prev : sortCoursesNaturally(coursesCatalogData as any[])));
+            }
+          } else if (groupKey === "teachers") {
+            const tList = await api.teachers.getAll().catch(() => []);
+            if (Array.isArray(tList) && tList.length > 0) {
+              setTeachers(tList);
+            }
+          } else if (groupKey === "resources") {
+            const rData = await api.admin.getResources().catch(() => null);
+            if (Array.isArray(rData)) setResources(rData);
+          } else if (groupKey === "payments") {
+            if (!isSuperAdmin) return;
+            const [pData, subs, camps] = await Promise.all([
+              api.admin.getPayments().catch(() => null),
+              api.admin.getSubscriptions(true).catch(() => null),
+              api.admin.getPricingCampaigns().catch(() => null),
+            ]);
+            if (Array.isArray(pData)) setPayments(pData);
+            if (Array.isArray(subs)) setActiveSubscribers(subs);
+            if (Array.isArray(camps)) setPricingCampaigns(camps);
+          } else if (groupKey === "contributions") {
+            const cData = await api.admin.getContributions().catch(() => null);
+            if (Array.isArray(cData)) setContributions(cData);
+          } else if (groupKey === "waivers") {
+            if (!isSuperAdmin) return;
+            const wData = await api.admin.getWaivers().catch(() => null);
+            if (Array.isArray(wData)) setWaivers(wData);
+          } else if (groupKey === "reviews") {
+            const revData = await api.admin.getReviews().catch(() => null);
+            if (Array.isArray(revData)) setAdminReviews(revData);
+          } else if (groupKey === "notices") {
+            const noticeData = await api.admin.getNotices().catch(() => null);
+            if (Array.isArray(noticeData)) setNotices(noticeData);
+          } else if (groupKey === "chat") {
+            const [chatMsgs, pinnedChat, chatActiveData, chatRetentionData] = await Promise.all([
+              api.chat.getMessages().catch(() => null),
+              api.chat.getPinned().catch(() => undefined),
+              api.chat.getActiveCount().catch(() => null),
+              api.admin.getChatRetention().catch(() => null),
+            ]);
+            if (Array.isArray(chatMsgs)) setChatMessages(chatMsgs);
+            if (pinnedChat !== undefined) setPinnedChatMessage(pinnedChat);
+            if (chatActiveData) setActiveChatUsersCount(chatActiveData?.activeCount ?? 0);
+            if (chatRetentionData) {
+              setChatRetention(chatRetentionData);
+              setSelectedChatRetentionDays(chatRetentionData.retentionDays ?? 30);
+            }
+          } else if (groupKey === "staff") {
+            const staffData = await api.admin.getStaff().catch(() => null);
+            if (Array.isArray(staffData)) {
+              const visibleStaffList = isSuperAdmin
+                ? staffData
+                : staffData.filter((u: any) => u.role === "ROLE_STUDENT");
+              setStaffList(visibleStaffList);
+            }
+          } else if (groupKey === "settings") {
+            const settingsData = await api.admin.getSettings().catch(() => defaultAdminSettings);
+            if (settingsData && typeof settingsData.emailNotificationsEnabled === "boolean") {
+              setEmailNotificationsEnabled(settingsData.emailNotificationsEnabled);
+              if (typeof settingsData.smtpConfigured === "boolean") {
+                setSmtpConfigured(settingsData.smtpConfigured);
+              }
+            }
+          } else if (groupKey === "sectionGroups") {
+            const res = await fetch("/api/section-groups").catch(() => null);
+            if (res && res.ok) {
+              const data = await res.json();
+              if (data && Array.isArray(data.groups)) {
+                setSectionGroupsCount(data.groups.length);
+              }
+            }
+          }
+
+          loadedAdminTabsRef.current.add(groupKey);
+          setLoadedAdminTabs((prev) => (prev[groupKey] ? prev : { ...prev, [groupKey]: true }));
+        } finally {
+          inFlightTabLoadsRef.current.delete(groupKey);
+        }
+      })();
+
+      inFlightTabLoadsRef.current.set(groupKey, task);
+      return task;
+    },
+    [isAdmin, isSuperAdmin]
+  );
+
+  const ensureAdminTabLoaded = useCallback(
+    async (tab: string, force = false) => {
+      if (!isAdmin) return;
+      const tasks: Promise<void>[] = [];
+      if (tab === "departments" || tab === "courses") {
+        tasks.push(loadTabGroup("courses", force));
+        tasks.push(loadTabGroup("teachers", force));
+      } else if (tab === "teachers") {
+        tasks.push(loadTabGroup("teachers", force));
+      } else if (tab === "resources") {
+        tasks.push(loadTabGroup("resources", force));
+        tasks.push(loadTabGroup("courses", force));
+        tasks.push(loadTabGroup("teachers", force));
+      } else if (tab === "payments") {
+        tasks.push(loadTabGroup("payments", force));
+      } else if (tab === "contributions") {
+        tasks.push(loadTabGroup("contributions", force));
+        tasks.push(loadTabGroup("courses", force));
+        tasks.push(loadTabGroup("teachers", force));
+      } else if (tab === "waivers") {
+        tasks.push(loadTabGroup("waivers", force));
+      } else if (tab === "reviews") {
+        tasks.push(loadTabGroup("reviews", force));
+      } else if (tab === "notices") {
+        tasks.push(loadTabGroup("notices", force));
+      } else if (tab === "chat") {
+        tasks.push(loadTabGroup("chat", force));
+      } else if (tab === "staff") {
+        tasks.push(loadTabGroup("staff", force));
+        tasks.push(loadTabGroup("courses", force));
+      } else if (tab === "settings") {
+        tasks.push(loadTabGroup("settings", force));
+      } else if (tab === "sectionGroups") {
+        tasks.push(loadTabGroup("sectionGroups", force));
+      }
+      await Promise.all(tasks);
+    },
+    [isAdmin, loadTabGroup]
+  );
+
   const loadAllAdminData = async (isInitial = false) => {
     if (!isInitial && isLoadingAdminRef.current) {
       pendingFullReloadRef.current = true;
@@ -1550,141 +1690,40 @@ export default function AdminDashboardPage() {
     if (isInitial) {
       setLoading(true);
     }
-    const defaultSettings = {
-      emailNotificationsEnabled: true,
-      smtpConfigured: false,
-      provider: "SMTP",
-      smtpSender: "Not Configured",
-      senderEmail: "",
-      senderName: "NoteLagbe • Southeast University",
-      smtpHost: "smtp.gmail.com:587 (TLS)",
-      rawSmtpHost: "smtp.gmail.com",
-      smtpPort: 587,
-      webhookUrl: "",
-      hasSecret: false,
-      secretPreview: "",
-      credentialSource: "NOT_CONFIGURED",
-      statusMessage: "Default",
-    };
 
     try {
-      // Launch core overview & academic directory requests together in Tier 1 so
-      // entering /admin or Materials & Exam Papers renders immediately in 1 round-trip.
-      const tier1Promises = Promise.all([
+      // Lean Tier-1 Boot: Overview only fetches stats + recent materials + reviews + settings (4 lightweight calls instead of 18+)
+      const corePromise = Promise.all([
         api.admin.getStats().catch(() => null).then((sData) => {
-          setStats(sData);
+          if (sData) setStats(sData);
           return sData;
         }),
-        api.admin.getResources().then((rData) => {
-          if (Array.isArray(rData)) {
-            setResources(rData);
-          }
-        }).catch((err) => {
-          console.warn('[Admin] Preserving cached resources after refresh error:', err);
-        }),
-        api.courses.getAll().then((cList) => {
-          if (Array.isArray(cList) && cList.length > 0) {
-            const sortedCourses = mergeCoursesWithCatalog(cList);
-            setCourses(sortedCourses);
-            setResCourseCode((prev) => prev || sortedCourses[0]?.code);
-          }
-        }).catch((err) => {
-          console.warn('[Admin] Preserving cached courses after refresh error:', err);
-          setCourses((prev) => prev.length > 0 ? prev : sortCoursesNaturally(coursesCatalogData as any[]));
-        }),
-        api.teachers.getAll().then((tList) => {
-          if (Array.isArray(tList) && tList.length > 0) {
-            setTeachers(tList);
-          }
-        }).catch((err) => {
-          console.warn('[Admin] Preserving cached teachers after refresh error:', err);
-        }),
+        loadTabGroup("resources", !isInitial),
+        loadTabGroup("reviews", !isInitial),
+        loadTabGroup("settings", !isInitial),
       ]).finally(() => {
         if (isInitial) {
           setLoading(false);
         }
       });
 
-      // Staged, bounded concurrency batches to protect Render free-tier container and HikariCP connection pool.
-      // Critical: Existing data is retained on transient network lag/reboots and never zeroed out.
-      await tier1Promises;
+      await corePromise;
 
-      // Batch 1: Settings, Notices & User Directory Data
-      await Promise.all([
-        api.admin.getNotices().catch(() => []).then((noticeData) => {
-          setNotices(noticeData || []);
-          return noticeData;
-        }),
-        api.admin.getSettings().catch(() => defaultSettings).then((settingsData) => {
-          if (settingsData && typeof settingsData.emailNotificationsEnabled === "boolean") {
-            setEmailNotificationsEnabled(settingsData.emailNotificationsEnabled);
-            if (typeof settingsData.smtpConfigured === "boolean") {
-              setSmtpConfigured(settingsData.smtpConfigured);
-            }
-          }
-          return settingsData;
-        }),
-        api.admin.getStaff().then((staffData) => {
-          if (Array.isArray(staffData)) {
-            const visibleStaffList = isSuperAdmin
-              ? staffData
-              : staffData.filter((u: any) => u.role === 'ROLE_STUDENT');
-            setStaffList(visibleStaffList);
-          }
-        }).catch((err) => {
-          console.warn('[Admin] Preserving cached staff after refresh error:', err);
-        }),
-      ]);
-
-      // Batch 2: Moderation & Verification Queues
-      await Promise.all([
-        (isSuperAdmin ? api.admin.getPayments().catch(() => null) : Promise.resolve([])).then((pData) => {
-          if (Array.isArray(pData)) setPayments(pData);
-        }),
-        api.admin.getContributions().then((cData) => {
-          if (Array.isArray(cData)) setContributions(cData);
-        }).catch(() => {}),
-        api.admin.getWaivers().then((wData) => {
-          if (Array.isArray(wData)) setWaivers(wData);
-        }).catch(() => {}),
-        api.admin.getReviews().then((revData) => {
-          if (Array.isArray(revData)) setAdminReviews(revData);
-        }).catch(() => {}),
-      ]);
-
-      // Batch 3: Background Telemetry, Chat & System State
-      await Promise.all([
-        api.chat.getMessages().then((chatMsgs) => {
-          if (Array.isArray(chatMsgs)) setChatMessages(chatMsgs);
-        }).catch(() => {}),
-        api.chat.getPinned().then((pinnedChat) => {
-          if (pinnedChat !== undefined) setPinnedChatMessage(pinnedChat);
-        }).catch(() => {}),
-        api.chat.getActiveCount().then((chatActiveData) => {
-          setActiveChatUsersCount(chatActiveData?.activeCount ?? 0);
-        }).catch(() => {}),
-        api.admin.getChatRetention().then((chatRetentionData) => {
-          if (chatRetentionData) {
-            setChatRetention(chatRetentionData);
-            setSelectedChatRetentionDays(chatRetentionData.retentionDays ?? 30);
-          }
-        }).catch(() => {}),
-        isSuperAdmin
-          ? api.admin.getSubscriptions(true).then((subs) => {
-              if (Array.isArray(subs)) setActiveSubscribers(subs);
-            }).catch(() => {})
-          : Promise.resolve(),
-        isSuperAdmin
-          ? api.admin.getPricingCampaigns().then((camps) => {
-              if (Array.isArray(camps)) setPricingCampaigns(camps);
-            }).catch(() => {})
-          : Promise.resolve(),
-        (isSuperAdmin && activeTab !== "activityLogs")
-          ? api.admin.getActivityLogs({ page: 1, size: 15 }).then((logData) => {
-              if (logData?.totalItems !== undefined) setActivityLogsTotalCount(logData.totalItems || 0);
-            }).catch(() => {})
-          : Promise.resolve(),
-      ]);
+      if (isInitial) {
+        if (activeTab !== "overview") {
+          await ensureAdminTabLoaded(activeTab, false);
+        }
+      } else {
+        // On manual refresh or broad sync, refresh only tabs already opened + active tab
+        const tabsToRefresh = new Set<string>(loadedAdminTabsRef.current);
+        tabsToRefresh.delete("resources");
+        tabsToRefresh.delete("reviews");
+        tabsToRefresh.delete("settings");
+        await Promise.all([
+          ensureAdminTabLoaded(activeTab, true),
+          ...Array.from(tabsToRefresh).map((group) => loadTabGroup(group, true)),
+        ]);
+      }
     } catch (err: any) {
       toast.error(err.message || "Failed to load admin data");
     } finally {
@@ -1710,7 +1749,7 @@ export default function AdminDashboardPage() {
   }, [isSuperAdmin, activeTab, language]);
 
 
-  // Data Loading
+  // Data Loading (initial boot) + On-Demand Tab Hydration
   useEffect(() => {
     if (!isAdmin) return;
     let active = true;
@@ -1721,6 +1760,11 @@ export default function AdminDashboardPage() {
       active = false;
     };
   }, [isAdmin]);
+
+  useEffect(() => {
+    if (!isAdmin || activeTab === "overview") return;
+    void ensureAdminTabLoaded(activeTab, false);
+  }, [isAdmin, activeTab, ensureAdminTabLoaded]);
 
   // Restrict payments and waivers tabs strictly to Super Admin
   useEffect(() => {
@@ -1755,16 +1799,21 @@ export default function AdminDashboardPage() {
 
       isRefreshingQueuesRef.current = true;
       try {
-        const [pData, cData, wData, revData, resData, subData, campData] = await Promise.all([
-          isSuperAdmin ? api.admin.getPayments().catch(() => null) : Promise.resolve(null),
-          api.admin.getContributions().catch(() => null),
-          api.admin.getWaivers().catch(() => null),
+        const shouldRefreshPayments = isSuperAdmin && (activeTab === "payments" || loadedAdminTabsRef.current.has("payments"));
+        const shouldRefreshContribs = activeTab === "contributions" || loadedAdminTabsRef.current.has("contributions");
+        const shouldRefreshWaivers = isSuperAdmin && (activeTab === "waivers" || loadedAdminTabsRef.current.has("waivers"));
+        const [statsRes, pData, cData, wData, revData, resData, subData, campData] = await Promise.all([
+          api.admin.getStats().catch(() => null),
+          shouldRefreshPayments ? api.admin.getPayments().catch(() => null) : Promise.resolve(null),
+          shouldRefreshContribs ? api.admin.getContributions().catch(() => null) : Promise.resolve(null),
+          shouldRefreshWaivers ? api.admin.getWaivers().catch(() => null) : Promise.resolve(null),
           api.admin.getReviews().catch(() => null),
           includeResources ? api.admin.getResources().catch(() => null) : Promise.resolve(null),
-          includeSubscribers ? api.admin.getSubscriptions(true).catch(() => null) : Promise.resolve(null),
-          isSuperAdmin ? api.admin.getPricingCampaigns().catch(() => null) : Promise.resolve(null),
+          includeSubscribers && shouldRefreshPayments ? api.admin.getSubscriptions(true).catch(() => null) : Promise.resolve(null),
+          shouldRefreshPayments ? api.admin.getPricingCampaigns().catch(() => null) : Promise.resolve(null),
         ]);
 
+        if (statsRes) setStats(statsRes);
         if (Array.isArray(pData)) setPayments(pData);
         if (Array.isArray(cData)) setContributions(cData);
         if (Array.isArray(wData)) setWaivers(wData);
@@ -1781,7 +1830,7 @@ export default function AdminDashboardPage() {
         }
       }
     },
-    [isSuperAdmin]
+    [isSuperAdmin, activeTab]
   );
 
   useEffect(() => {
@@ -1809,8 +1858,8 @@ export default function AdminDashboardPage() {
       toast.error("🚨 Security Alert: High-frequency traffic spike or brute-force hit detected!");
     }
 
-    if (entity === "activity_log") {
-      // Activity log events are handled directly inside AdminActivityLogsTab; never reload all 18 admin endpoints
+    if (entity === "activity_log" || payload.action === "view_count") {
+      // Activity log events and view counters never require reloading admin queues
       return;
     }
 
@@ -2062,6 +2111,8 @@ export default function AdminDashboardPage() {
   };
 
   const openNewResourceModal = () => {
+    void loadTabGroup("courses", false);
+    void loadTabGroup("teachers", false);
     setEditingResource(null);
     const initialDept = departmentFilter !== "ALL" ? departmentFilter : "ALL";
     setResDeptFilter(initialDept);
@@ -2261,6 +2312,7 @@ export default function AdminDashboardPage() {
 
   // ---------------- Course CRUD ----------------
   const openNewCourseModal = () => {
+    void loadTabGroup("teachers", false);
     setEditingCourse(null);
     setCourseFormCode("");
     setCourseFormTitle("");
@@ -4268,8 +4320,18 @@ export default function AdminDashboardPage() {
     [filteredTeachers, teacherPage]
   );
 
-  // Counts for Badges & KPI summaries
-  const pendingPaymentsCount = useMemo(() => payments.filter((p) => p.status === "PENDING").length, [payments]);
+  // Counts for Badges & KPI summaries (falls back accurately to backend stats until tab is opened)
+  const isPaymentsLoaded = Boolean(loadedAdminTabs.payments);
+  const isContributionsLoaded = Boolean(loadedAdminTabs.contributions);
+  const isWaiversLoaded = Boolean(loadedAdminTabs.waivers);
+  const isStaffLoaded = Boolean(loadedAdminTabs.staff);
+  const isCoursesLoaded = Boolean(loadedAdminTabs.courses);
+  const isTeachersLoaded = Boolean(loadedAdminTabs.teachers);
+
+  const pendingPaymentsCount = useMemo(
+    () => (isPaymentsLoaded ? payments.filter((p) => p.status === "PENDING").length : (stats?.pendingPayments ?? 0)),
+    [payments, isPaymentsLoaded, stats?.pendingPayments]
+  );
   const approvedPaymentsCount = useMemo(() => payments.filter((p) => p.status === "APPROVED").length, [payments]);
   const rejectedPaymentsCount = useMemo(() => payments.filter((p) => p.status === "REJECTED").length, [payments]);
   const totalApprovedRevenue = useMemo(
@@ -4277,11 +4339,17 @@ export default function AdminDashboardPage() {
     [payments]
   );
 
-  const pendingContributionsCount = useMemo(() => contributions.filter((c) => c.status === "PENDING").length, [contributions]);
+  const pendingContributionsCount = useMemo(
+    () => (isContributionsLoaded ? contributions.filter((c) => c.status === "PENDING").length : (stats?.pendingContributions ?? 0)),
+    [contributions, isContributionsLoaded, stats?.pendingContributions]
+  );
   const approvedContributionsCount = useMemo(() => contributions.filter((c) => c.status === "APPROVED").length, [contributions]);
   const rejectedContributionsCount = useMemo(() => contributions.filter((c) => c.status === "REJECTED").length, [contributions]);
 
-  const pendingWaiversCount = useMemo(() => waivers.filter((w) => w.status === "PENDING").length, [waivers]);
+  const pendingWaiversCount = useMemo(
+    () => (isWaiversLoaded ? waivers.filter((w) => w.status === "PENDING").length : (stats?.pendingWaivers ?? 0)),
+    [waivers, isWaiversLoaded, stats?.pendingWaivers]
+  );
   const approvedWaiversCount = useMemo(() => waivers.filter((w) => w.status === "APPROVED").length, [waivers]);
   const rejectedWaiversCount = useMemo(() => waivers.filter((w) => w.status === "REJECTED").length, [waivers]);
 
@@ -5133,7 +5201,7 @@ export default function AdminDashboardPage() {
                     <span>Courses Directory</span>
                   </div>
                   <span className="font-mono text-[11px] px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-transparent">
-                    {courses.length}
+                    {isCoursesLoaded ? courses.length : (stats?.totalCourses ?? courses.length)}
                   </span>
                 </button>
 
@@ -5153,7 +5221,7 @@ export default function AdminDashboardPage() {
                     <span>Faculty Directory</span>
                   </div>
                   <span className="font-mono text-[11px] px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-transparent">
-                    {teachers.length}
+                    {isTeachersLoaded ? teachers.length : (stats?.totalTeachers ?? teachers.length)}
                   </span>
                 </button>
 
@@ -5410,7 +5478,7 @@ export default function AdminDashboardPage() {
                     <span>User Accounts & RBAC</span>
                   </div>
                   <span className="font-mono text-[11px] px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-transparent">
-                    {visibleDirectoryUsers.length}
+                    {isStaffLoaded ? visibleDirectoryUsers.length : (stats?.totalUsers ?? visibleDirectoryUsers.length)}
                   </span>
                 </button>
 
@@ -5674,7 +5742,7 @@ export default function AdminDashboardPage() {
                     </div>
                   </div>
                   <div>
-                    <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{courses.length}</div>
+                    <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{isCoursesLoaded ? courses.length : (stats?.totalCourses ?? courses.length)}</div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1">
                       <span>Full curriculum</span>
                       <ArrowUpRight className="w-3 h-3 text-indigo-400 opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -5694,7 +5762,7 @@ export default function AdminDashboardPage() {
                     </div>
                   </div>
                   <div>
-                    <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{teachers.length}</div>
+                    <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{isTeachersLoaded ? teachers.length : (stats?.totalTeachers ?? teachers.length)}</div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1">
                       <span>Instructors & professors</span>
                       <ArrowUpRight className="w-3 h-3 text-purple-400 opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -5734,7 +5802,7 @@ export default function AdminDashboardPage() {
                       </div>
                     </div>
                     <div>
-                      <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{studentUsersCount}</div>
+                      <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{isStaffLoaded ? studentUsersCount : (stats?.totalStudents ?? studentUsersCount)}</div>
                       <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1">
                         <span>Active Students</span>
                         <ArrowUpRight className="w-3 h-3 text-blue-400 opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -5990,7 +6058,7 @@ export default function AdminDashboardPage() {
                       Curriculum Courses
                     </p>
                     <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-1">
-                      {courses.length}
+                      {isCoursesLoaded ? courses.length : (stats?.totalCourses ?? courses.length)}
                     </div>
                     <p className="text-[11px] text-indigo-600 dark:text-indigo-400 mt-1 font-semibold flex items-center gap-1">
                       <span>Across All Semesters</span>
@@ -6012,7 +6080,7 @@ export default function AdminDashboardPage() {
                       Faculty Members
                     </p>
                     <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-1">
-                      {teachers.length}
+                      {isTeachersLoaded ? teachers.length : (stats?.totalTeachers ?? teachers.length)}
                     </div>
                     <p className="text-[11px] text-purple-600 dark:text-purple-400 mt-1 font-semibold flex items-center gap-1">
                       <span>Instructors & Professors</span>
@@ -6322,7 +6390,7 @@ export default function AdminDashboardPage() {
                   <div>
                     <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Total Courses</p>
                     <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-1">
-                      {courses.length}
+                      {isCoursesLoaded ? courses.length : (stats?.totalCourses ?? courses.length)}
                     </div>
                     <p className="text-[11px] text-blue-600 dark:text-blue-400 mt-1 font-semibold">
                       Full University Catalog
@@ -6438,7 +6506,7 @@ export default function AdminDashboardPage() {
                 >
                   <span>All Types</span>
                   <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-slate-500/10 font-mono">
-                    {courses.length}
+                    {isCoursesLoaded ? courses.length : (stats?.totalCourses ?? courses.length)}
                   </span>
                 </button>
 
@@ -6740,7 +6808,7 @@ export default function AdminDashboardPage() {
                   <div>
                     <p className="text-[11px] font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider">Total Faculty</p>
                     <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-1">
-                      {teachers.length}
+                      {isTeachersLoaded ? teachers.length : (stats?.totalTeachers ?? teachers.length)}
                     </div>
                     <p className="text-[11px] text-blue-600 dark:text-blue-400 mt-1 font-semibold">
                       Registered Instructors
@@ -6812,7 +6880,7 @@ export default function AdminDashboardPage() {
                 >
                   <span>All Faculty</span>
                   <span className="text-[10px] px-1.5 py-0.2 rounded-md bg-slate-500/10 font-mono">
-                    {teachers.length}
+                    {isTeachersLoaded ? teachers.length : (stats?.totalTeachers ?? teachers.length)}
                   </span>
                 </button>
 

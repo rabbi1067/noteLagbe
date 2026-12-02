@@ -581,11 +581,17 @@ export default function StudentDashboardPage() {
     }
   }, [isAuthenticated, loadDashboard]);
 
-  useDataSync(() => {
-    if (isAuthenticated) {
-      void loadDashboard();
-      void refreshProfile?.().catch(() => {});
+  useDataSync((payload) => {
+    if (!isAuthenticated || !payload) return;
+    if (payload.action === "connected" || payload.action === "view_count") return;
+    if (
+      payload.entity &&
+      !["payment", "contribution", "waiver", "subscription", "course_unlock", "user", "all"].includes(payload.entity)
+    ) {
+      return;
     }
+    void loadDashboard();
+    void refreshProfile?.().catch(() => {});
   });
 
   const isUnlimitedAccess = Boolean(user?.unlimited || isAdmin);

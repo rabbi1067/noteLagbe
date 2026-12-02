@@ -16,11 +16,11 @@ public interface ContributionRequestRepository extends JpaRepository<Contributio
     @Query("SELECT c FROM ContributionRequest c WHERE c.id = :id")
     Optional<ContributionRequest> findByIdForUpdate(@Param("id") Long id);
     long countByStatus(ResourceStatus status);
-    @EntityGraph(attributePaths = {"user", "uploadedResource", "uploadedResource.course", "uploadedResource.teacher", "requestedCourse1", "requestedCourse2"})
+    @EntityGraph(attributePaths = {"user", "uploadedResource", "uploadedResource.course", "uploadedResource.teacher", "requestedCourse1", "requestedTeacher1", "requestedCourse2", "requestedTeacher2"})
     List<ContributionRequest> findAllByOrderByCreatedAtDesc();
-    @EntityGraph(attributePaths = {"user", "uploadedResource", "uploadedResource.course", "uploadedResource.teacher", "requestedCourse1", "requestedCourse2"})
+    @EntityGraph(attributePaths = {"user", "uploadedResource", "uploadedResource.course", "uploadedResource.teacher", "requestedCourse1", "requestedTeacher1", "requestedCourse2", "requestedTeacher2"})
     List<ContributionRequest> findByStatusOrderByCreatedAtDesc(ResourceStatus status);
-    @EntityGraph(attributePaths = {"user", "uploadedResource", "uploadedResource.course", "uploadedResource.teacher", "requestedCourse1", "requestedCourse2"})
+    @EntityGraph(attributePaths = {"user", "uploadedResource", "uploadedResource.course", "uploadedResource.teacher", "requestedCourse1", "requestedTeacher1", "requestedCourse2", "requestedTeacher2"})
     List<ContributionRequest> findByUserIdOrderByCreatedAtDesc(Long userId);
     List<ContributionRequest> findByUploadedResourceId(Long resourceId);
     List<ContributionRequest> findByRequestedCourse1IdOrRequestedCourse2Id(Long courseId1, Long courseId2);

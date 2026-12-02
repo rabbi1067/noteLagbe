@@ -58,6 +58,8 @@ import {
 import { toast } from "sonner";
 import JSZip from "jszip";
 import confetti from "canvas-confetti";
+import coursesCatalogData from "@/data/courses_catalog.json";
+import teachersDirectoryData from "@/data/teachers_directory.json";
 
 // ==========================================
 // SEU OFFICIAL GRADING SCALE
@@ -828,13 +830,50 @@ export default function StudentToolsPage() {
     return () => window.removeEventListener("popstate", handleUrlTab);
   }, []);
 
-  // Courses & Teachers for auto-suggest
-  const [coursesList, setCoursesList] = useState<any[]>([]);
-  const [teachersList, setTeachersList] = useState<any[]>([]);
+  // Courses & Teachers for auto-suggest (instant 0ms hydration from bundled/cached directories; zero mount API storm)
+  const [coursesList, setCoursesList] = useState<any[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const cached = localStorage.getItem("notelagbe_cached_courses_v8");
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch {}
+    }
+    return (coursesCatalogData as any[]) || [];
+  });
+  const [teachersList, setTeachersList] = useState<any[]>(() => {
+    if (typeof window !== "undefined") {
+      try {
+        const cached = localStorage.getItem("notelagbe_cached_teachers_v5") || localStorage.getItem("notelagbe_cached_teachers");
+        if (cached) {
+          const parsed = JSON.parse(cached);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch {}
+    }
+    return (teachersDirectoryData as any[]) || [];
+  });
 
   useEffect(() => {
-    api.courses.getAll().then(setCoursesList).catch(() => {});
-    api.teachers.getAll().then(setTeachersList).catch(() => {});
+    // Only hit backend in background if cached directories were missing
+    let needsCourses = false;
+    let needsTeachers = false;
+    try {
+      needsCourses = !localStorage.getItem("notelagbe_cached_courses_v8");
+      needsTeachers = !(localStorage.getItem("notelagbe_cached_teachers_v5") || localStorage.getItem("notelagbe_cached_teachers"));
+    } catch {}
+    if (needsCourses) {
+      api.courses.getAll().then((list) => {
+        if (Array.isArray(list) && list.length > 0) setCoursesList(list);
+      }).catch(() => {});
+    }
+    if (needsTeachers) {
+      api.teachers.getAll().then((list) => {
+        if (Array.isArray(list) && list.length > 0) setTeachersList(list);
+      }).catch(() => {});
+    }
   }, []);
 
   // =========================================================================

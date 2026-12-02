@@ -21,10 +21,21 @@ export default function TeachersPage() {
   const [query, setQuery] = useState("");
   const [loading, setLoading] = useState<boolean>(false);
 
-  // Background silent revalidation: refreshes counts without wiping UI or blocking user
-  const fetchTeachers = useCallback(async (isSilent = true) => {
+  // Background silent revalidation: refreshes counts without wiping UI or redundant revisits
+  const fetchTeachers = useCallback(async (isSilent = true, forceRefresh = false) => {
     if (!isSilent && teachers.length === 0) setLoading(true);
     try {
+      if (!forceRefresh && category === "ALL" && typeof window !== "undefined") {
+        try {
+          const lastSynced = Number(sessionStorage.getItem("notelagbe_teachers_synced_at") || 0);
+          const hasCache = Boolean(localStorage.getItem("notelagbe_cached_teachers"));
+          if (hasCache && lastSynced > 0 && Date.now() - lastSynced < 120_000) {
+            setLoading(false);
+            return;
+          }
+        } catch {}
+      }
+
       const data = await api.teachers.getAll({
         category: category === "ALL" ? undefined : category,
       });
@@ -33,6 +44,9 @@ export default function TeachersPage() {
         setTeachers(valid);
         try {
           localStorage.setItem("notelagbe_cached_teachers", JSON.stringify(valid));
+          if (category === "ALL") {
+            sessionStorage.setItem("notelagbe_teachers_synced_at", String(Date.now()));
+          }
         } catch {}
       }
     } catch {
@@ -57,9 +71,13 @@ export default function TeachersPage() {
     fetchTeachers(true);
   }, [fetchTeachers]);
 
-  // Enterprise Live Sync: Instantly updates when admin adds/edits/deletes faculty
-  useDataSync(() => {
-    fetchTeachers(true);
+  // Enterprise Live Sync: Updates only when teachers/resources/courses actually change
+  useDataSync((payload) => {
+    if (payload?.action === "connected" || payload?.action === "view_count") return;
+    if (payload?.entity && !["teacher", "resource", "course", "all"].includes(payload.entity)) {
+      return;
+    }
+    fetchTeachers(true, true);
   });
 
   // Instant in-memory live filtering as user types with flexible matching

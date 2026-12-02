@@ -75,7 +75,7 @@ const SAFE_COLD_START_RETRY_ENDPOINTS = new Set([
   "/contributions",
 ]);
 
-const WARMUP_COOLDOWN_MS = 45_000;
+const WARMUP_COOLDOWN_MS = 180_000;
 let lastWarmupAt = 0;
 let inFlightWarmup: Promise<boolean> | null = null;
 let sawColdBackend = false;
@@ -466,8 +466,9 @@ async function executeFetch<T>(endpoint: string, options: RequestInit = {}): Pro
     !isFormData &&
     (isSafeRead || SAFE_COLD_START_RETRY_ENDPOINTS.has(endpointPath));
 
+  const hasRequestBody = options.body !== undefined && options.body !== null;
   const headers: Record<string, string> = {
-    ...(isFormData ? {} : { "Content-Type": "application/json" }),
+    ...(!isFormData && hasRequestBody ? { "Content-Type": "application/json" } : {}),
     "Accept-Language": isBanglaLocale() ? "bn" : "en",
     ...((options.headers as Record<string, string>) || {}),
   };
@@ -724,7 +725,12 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
       endpoint.startsWith("/resources/teacher") ||
       endpoint.startsWith("/reviews/course") ||
       endpoint.startsWith("/reviews/teacher") ||
-      endpoint.startsWith("/notices");
+      endpoint.startsWith("/notices") ||
+      endpoint.startsWith("/pricing/campaigns/active") ||
+      endpoint.startsWith("/stats/views") ||
+      endpoint.startsWith("/chat/pinned") ||
+      endpoint.startsWith("/chat/active-count") ||
+      endpoint.startsWith("/notifications/unread-count");
 
     const cacheKey = `${token ? `auth_${token.slice(-12)}` : "guest"}:${endpoint}`;
     const noCache =
