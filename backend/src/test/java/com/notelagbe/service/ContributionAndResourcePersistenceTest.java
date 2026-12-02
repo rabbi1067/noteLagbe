@@ -287,4 +287,44 @@ class ContributionAndResourcePersistenceTest {
         verify(liveSyncService, times(1)).broadcast("contribution", "created", 801L);
         verify(liveSyncService, times(1)).broadcast("resource", "created", 701L);
     }
+
+    @Test
+    void dashboardStatsCountsOnlyApprovedResourcesNotRejectedOrPending() {
+        UserRepository userRepo = mock(UserRepository.class);
+        PaymentRequestRepository paymentRepo = mock(PaymentRequestRepository.class);
+        WaiverRequestRepository waiverRepo = mock(WaiverRequestRepository.class);
+        ReviewRepository reviewRepo = mock(ReviewRepository.class);
+        NotificationRepository notificationRepo = mock(NotificationRepository.class);
+        UserCourseReviewRepository courseReviewRepo = mock(UserCourseReviewRepository.class);
+        ActivityLogRepository activityLogRepo = mock(ActivityLogRepository.class);
+
+        AdminService adminService = new AdminService(
+                userRepo,
+                teacherRepository,
+                courseRepository,
+                resourceRepository,
+                paymentRepo,
+                contributionRequestRepository,
+                waiverRepo,
+                reviewRepo,
+                mock(org.springframework.security.crypto.password.PasswordEncoder.class),
+                notificationRepo,
+                unlockedCourseRepository,
+                subscriptionRepository,
+                courseReviewRepo,
+                liveSyncService,
+                notificationService,
+                emailService,
+                activityLogRepo
+        );
+
+        when(resourceRepository.countByStatus(ResourceStatus.APPROVED)).thenReturn(387L);
+        lenient().when(resourceRepository.count()).thenReturn(400L);
+
+        com.notelagbe.dto.AdminDashboardStats stats = adminService.getDashboardStats();
+
+        assertEquals(387L, stats.getTotalResources());
+        verify(resourceRepository, times(1)).countByStatus(ResourceStatus.APPROVED);
+        verify(resourceRepository, never()).count();
+    }
 }

@@ -11,6 +11,7 @@ import java.util.Collection;
 import java.util.List;
 
 public interface ResourceRepository extends JpaRepository<Resource, Long> {
+    long countByStatus(ResourceStatus status);
     long countByStatusAndTypeIn(ResourceStatus status, Collection<ResourceType> types);
 
     @Query("SELECT r.type, r.status, COUNT(r) FROM Resource r GROUP BY r.type, r.status")

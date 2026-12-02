@@ -601,7 +601,7 @@ export default function AdminAnalyticsView({
           </div>
           <div className="space-y-1">
             <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white tracking-tight">
-              {data.totalResources}
+              {(data.totalNotes ?? 0) + (data.totalQuestions ?? 0) || data.totalResources}
             </div>
             <div className="flex items-center gap-2 text-xs">
               <span className="text-purple-600 dark:text-purple-400 font-bold">

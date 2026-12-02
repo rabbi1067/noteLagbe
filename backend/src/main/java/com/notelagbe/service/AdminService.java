@@ -86,6 +86,8 @@ public class AdminService {
 
     private static final List<ResourceType> NOTE_RESOURCE_TYPES = List.of(
             ResourceType.NOTE,
+            ResourceType.DOC_NOTE,
+            ResourceType.PROJECT_LINK,
             ResourceType.LAB_HAND_NOTE,
             ResourceType.LAB_REPORT,
             ResourceType.OTHERS,
@@ -151,7 +153,7 @@ public class AdminService {
         stats.setTotalStudents(userRepository.countByRole(Role.ROLE_STUDENT));
         stats.setTotalTeachers(teacherRepository.count());
         stats.setTotalCourses(courseRepository.count());
-        stats.setTotalResources(resourceRepository.count());
+        stats.setTotalResources(resourceRepository.countByStatus(ResourceStatus.APPROVED));
 
         stats.setTotalApprovedNotes(resourceRepository.countByStatusAndTypeIn(ResourceStatus.APPROVED, NOTE_RESOURCE_TYPES));
         stats.setTotalApprovedQuestions(resourceRepository.countByStatusAndTypeIn(ResourceStatus.APPROVED, QUESTION_RESOURCE_TYPES));
@@ -1067,6 +1069,8 @@ public class AdminService {
                 totalByType.merge(type, cnt, Long::sum);
                 if (status == ResourceStatus.APPROVED) {
                     if (type == ResourceType.NOTE
+                            || type == ResourceType.DOC_NOTE
+                            || type == ResourceType.PROJECT_LINK
                             || type == ResourceType.LAB_HAND_NOTE
                             || type == ResourceType.LAB_REPORT
                             || type == ResourceType.OTHERS

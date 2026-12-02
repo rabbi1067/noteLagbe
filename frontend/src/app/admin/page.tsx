@@ -724,10 +724,11 @@ export default function AdminDashboardPage() {
     if (refreshingMaterialsFast) return;
     setRefreshingMaterialsFast(true);
     try {
-      const [rData, cList, tList] = await Promise.all([
+      const [rData, cList, tList, sData] = await Promise.all([
         api.admin.getResources(),
         api.courses.getAll(),
         api.teachers.getAll(),
+        api.admin.getStats().catch(() => null),
       ]);
       if (Array.isArray(rData)) {
         setResources(rData);
@@ -737,6 +738,9 @@ export default function AdminDashboardPage() {
       }
       if (Array.isArray(tList) && tList.length > 0) {
         setTeachers(tList);
+      }
+      if (sData) {
+        setStats(sData);
       }
       toast.success(
         language === "bn"
@@ -1818,6 +1822,7 @@ export default function AdminDashboardPage() {
   useEffect(() => {
     if (!isAdmin || activeTab === "overview") return;
     const isLiveQueueTab =
+      activeTab === "resources" ||
       activeTab === "contributions" ||
       activeTab === "payments" ||
       activeTab === "waivers" ||
@@ -2401,9 +2406,19 @@ export default function AdminDashboardPage() {
       onConfirm: async () => {
         try {
           await api.admin.deleteResource(id);
+          clearClientApiCache();
+          invalidateDuplicateSlotCache(targetResource?.course?.code);
           notifyDataChanged("resource", "deleted", id);
           notifyDataChanged("contribution", "deleted", id);
           setResources((prev) => prev.filter((r) => r.id !== id));
+          setStats((prev: any) =>
+            prev
+              ? {
+                  ...prev,
+                  totalResources: Math.max(0, (prev.totalResources || 0) - 1),
+                }
+              : prev
+          );
           toast.success("Resource deleted successfully");
           showDeleteSuccess(
             "Academic Resource Deleted!",
@@ -4171,9 +4186,14 @@ export default function AdminDashboardPage() {
     };
     courses.forEach((c) => bump(c.department, "courses"));
     teachers.forEach((t) => bump(t.department, "teachers"));
-    approvedResources.forEach((r) => bump(r.course?.department, "resources"));
+    approvedResources.forEach((r) => bump(r.course?.department || r.department, "resources"));
     return map;
   }, [courses, teachers, approvedResources]);
+
+  const NOTE_AND_DOC_TYPES = useMemo(
+    () => new Set(["NOTE", "DOC_NOTE", "QUESTION_COURSE_IN", "SYLLABUS", "PROJECT_LINK", "OTHERS"]),
+    []
+  );
 
   const filteredResources = useMemo(() => {
     const q = deferredResourceSearch.trim().toLowerCase();
@@ -4190,19 +4210,21 @@ export default function AdminDashboardPage() {
       const matchType =
         resourceTypeFilter === "ALL" ||
         r.type === resourceTypeFilter ||
+        (resourceTypeFilter === "NOTES" && NOTE_AND_DOC_TYPES.has(r.type || "NOTE")) ||
         (resourceTypeFilter === "LABS" && Boolean(r.type && r.type.startsWith("LAB_"))) ||
         (resourceTypeFilter === "EXAMS" && (r.type === "MID_QUESTION" || r.type === "FINAL_QUESTION"));
+      const resolvedDept = (r.course?.department || r.department || "CSE").trim().toUpperCase();
       const matchDept =
         departmentFilter === "ALL" ||
-        (r.course?.department && r.course.department.toUpperCase() === deptFilterUpper);
+        resolvedDept === deptFilterUpper;
       const matchFaculty =
         facultyFilterForMaterials === "ALL" ||
         (r.teacher && String(r.teacher.id) === facultyFilterStr);
       return matchSearch && matchType && matchDept && matchFaculty;
     });
-  }, [approvedResources, deferredResourceSearch, resourceTypeFilter, departmentFilter, facultyFilterForMaterials]);
+  }, [approvedResources, deferredResourceSearch, resourceTypeFilter, departmentFilter, facultyFilterForMaterials, NOTE_AND_DOC_TYPES]);
 
-  // Resource Category KPIs (Single pass over verified approved materials)
+  // Resource Category KPIs (Single pass covering 100% of verified approved materials)
   const {
     totalMaterialsCount,
     lectureNotesCount,
@@ -4218,11 +4240,11 @@ export default function AdminDashboardPage() {
     let quiz = 0;
     let labs = 0;
     for (const r of approvedResources) {
-      if (r.type === "NOTE") notes++;
-      else if (r.type === "MID_QUESTION") mid++;
+      if (r.type === "MID_QUESTION") mid++;
       else if (r.type === "FINAL_QUESTION") finalQ++;
       else if (r.type === "QUIZ_CT") quiz++;
       else if (r.type && r.type.startsWith("LAB_")) labs++;
+      else notes++;
     }
     return {
       totalMaterialsCount: approvedResources.length,
@@ -4313,6 +4335,31 @@ export default function AdminDashboardPage() {
         return {
           label: "Lab Note",
           className: "bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20",
+        };
+      case "QUESTION_COURSE_IN":
+        return {
+          label: "Course-In",
+          className: "bg-teal-500/10 text-teal-600 dark:text-teal-400 border-teal-500/20",
+        };
+      case "DOC_NOTE":
+        return {
+          label: "Doc Note",
+          className: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border-emerald-500/20",
+        };
+      case "PROJECT_LINK":
+        return {
+          label: "Project",
+          className: "bg-violet-500/10 text-violet-600 dark:text-violet-400 border-violet-500/20",
+        };
+      case "SYLLABUS":
+        return {
+          label: "Syllabus",
+          className: "bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 border-indigo-500/20",
+        };
+      case "OTHERS":
+        return {
+          label: "Other Material",
+          className: "bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-500/20",
         };
       default:
         return {
@@ -4419,13 +4466,14 @@ export default function AdminDashboardPage() {
 
   // Paginated Data (Memoized)
   const totalResourcePages = Math.max(1, Math.ceil(filteredResources.length / RESOURCE_PAGE_SIZE));
+  const safeResourcePage = Math.min(resourcePage, totalResourcePages);
   const paginatedResources = useMemo(
     () =>
       filteredResources.slice(
-        (resourcePage - 1) * RESOURCE_PAGE_SIZE,
-        resourcePage * RESOURCE_PAGE_SIZE
+        (safeResourcePage - 1) * RESOURCE_PAGE_SIZE,
+        safeResourcePage * RESOURCE_PAGE_SIZE
       ),
-    [filteredResources, resourcePage]
+    [filteredResources, safeResourcePage]
   );
 
   const totalCoursePages = Math.max(1, Math.ceil(filteredCourses.length / COURSE_PAGE_SIZE));
@@ -5373,7 +5421,7 @@ export default function AdminDashboardPage() {
                     <span>Materials & Exams</span>
                   </div>
                   <span className="font-mono text-[11px] px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-transparent">
-                    {isResourcesLoaded ? resources.length : (stats?.totalResources ?? resources.length)}
+                    {isResourcesLoaded ? totalMaterialsCount : (stats?.totalResources ?? totalMaterialsCount)}
                   </span>
                 </button>
 
@@ -5853,7 +5901,7 @@ export default function AdminDashboardPage() {
                     </div>
                   </div>
                   <div>
-                    <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{isResourcesLoaded ? resources.length : (stats?.totalResources ?? resources.length)}</div>
+                    <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{isResourcesLoaded ? totalMaterialsCount : (stats?.totalResources ?? totalMaterialsCount)}</div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1">
                       <span>Notes & question papers</span>
                       <ArrowUpRight className="w-3 h-3 text-blue-400 opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -6233,7 +6281,7 @@ export default function AdminDashboardPage() {
                       Learning Archives
                     </p>
                     <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-1">
-                      {isResourcesLoaded ? resources.length : (stats?.totalResources ?? resources.length)}
+                      {isResourcesLoaded ? totalMaterialsCount : (stats?.totalResources ?? totalMaterialsCount)}
                     </div>
                     <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 font-semibold flex items-center gap-1">
                       <span>Notes & Question Bank</span>
@@ -6487,7 +6535,7 @@ export default function AdminDashboardPage() {
               setViewingResource={setViewingResource}
               openEditResourceModal={openEditResourceModal}
               handleDeleteResource={handleDeleteResource}
-              resourcePage={resourcePage}
+              resourcePage={safeResourcePage}
               totalResourcePages={totalResourcePages}
               RESOURCE_PAGE_SIZE={RESOURCE_PAGE_SIZE}
               setResourcePage={setResourcePage}

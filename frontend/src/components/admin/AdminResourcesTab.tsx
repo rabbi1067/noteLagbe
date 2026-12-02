@@ -127,7 +127,7 @@ export default function AdminResourcesTab({
         </div>
 
         <div
-          onClick={() => setResourceTypeFilter(resourceTypeFilter === "NOTE" ? "ALL" : "NOTE")}
+          onClick={() => setResourceTypeFilter(resourceTypeFilter === "NOTES" ? "ALL" : "NOTES")}
           className="p-3.5 sm:p-5 rounded-2xl sm:rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 flex items-center justify-between gap-2 shadow-sm cursor-pointer hover:border-emerald-500/40 transition-all group"
         >
           <div className="min-w-0">
@@ -199,9 +199,9 @@ export default function AdminResourcesTab({
         </button>
 
         <button
-          onClick={() => setResourceTypeFilter("NOTE")}
+          onClick={() => setResourceTypeFilter("NOTES")}
           className={`px-3 py-1.5 rounded-xl text-xs font-bold shrink-0 transition-all flex items-center gap-1.5 cursor-pointer ${
-            resourceTypeFilter === "NOTE"
+            resourceTypeFilter === "NOTES" || resourceTypeFilter === "NOTE"
               ? "bg-emerald-600 text-white shadow-sm shadow-emerald-600/30"
               : "bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 hover:text-emerald-500"
           }`}
@@ -330,7 +330,9 @@ export default function AdminResourcesTab({
                 className="px-3 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-700 dark:text-slate-200 font-semibold focus:outline-none cursor-pointer"
               >
                 <option value="ALL">All Material Types</option>
+                <option value="NOTES">All Notes &amp; Docs</option>
                 <option value="NOTE">Lecture Notes</option>
+                <option value="EXAMS">All Exam Papers (Mid &amp; Final)</option>
                 <option value="MID_QUESTION">Midterm Exams</option>
                 <option value="FINAL_QUESTION">Final Exams</option>
                 <option value="QUIZ_CT">Quiz &amp; Class Tests</option>
@@ -340,6 +342,8 @@ export default function AdminResourcesTab({
                 <option value="LAB_FINAL">Lab Finals</option>
                 <option value="LAB_REPORT">Lab Reports</option>
                 <option value="LAB_HAND_NOTE">Lab Hand Notes</option>
+                <option value="QUESTION_COURSE_IN">Course-In / Assignments</option>
+                <option value="OTHERS">Other Materials</option>
               </select>
             </div>
 
@@ -478,13 +482,14 @@ export default function AdminResourcesTab({
           {paginatedResources.length > 0 ? (
             paginatedResources.map((r) => {
               const typeBadge = getResourceTypeBadge(r.type);
-              const deptBadgeClass = getDeptColorClass(r.course?.department);
+              const resDept = r.course?.department || r.department || "CSE";
+              const deptBadgeClass = getDeptColorClass(resDept);
               return (
                 <div key={`mob-res-${r.id}`} className="p-3.5 space-y-2.5">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div className="flex items-center gap-1.5 flex-wrap">
                       <span className="font-mono font-black text-[11px] px-2 py-0.5 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">{r.course?.code || "GEN"}</span>
-                      <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${deptBadgeClass}`}>{r.course?.department || "CSE"}</span>
+                      <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border ${deptBadgeClass}`}>{resDept}</span>
                       <span className={`px-2 py-0.5 rounded-lg text-[10px] font-extrabold border ${typeBadge.className}`}>{typeBadge.label}</span>
                     </div>
                     <span className="font-mono text-[10px] text-slate-600 dark:text-slate-300 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 shrink-0">
@@ -560,14 +565,15 @@ export default function AdminResourcesTab({
               {paginatedResources.length > 0 ? (
                 paginatedResources.map((r) => {
                   const typeBadge = getResourceTypeBadge(r.type);
-                  const deptBadgeClass = getDeptColorClass(r.course?.department);
+                  const resDept = r.course?.department || r.department || "CSE";
+                  const deptBadgeClass = getDeptColorClass(resDept);
                   return (
                     <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
                       <td className="px-6 py-4">
                         <div className="flex items-center gap-2.5">
                           <div className="flex flex-col gap-1 shrink-0">
                             <span className="font-mono font-black text-xs px-2 py-0.5 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 text-center">{r.course?.code || "GEN"}</span>
-                            <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border text-center ${deptBadgeClass}`}>{r.course?.department || "CSE"}</span>
+                            <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border text-center ${deptBadgeClass}`}>{resDept}</span>
                           </div>
                           <div className="min-w-0">
                             <p className="font-bold text-slate-900 dark:text-white truncate max-w-[140px] sm:max-w-xs" title={r.course?.title}>{r.course?.title || "General Course"}</p>
