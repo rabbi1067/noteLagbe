@@ -10,6 +10,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Locale;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -22,12 +23,18 @@ import com.notelagbe.exception.ApiException;
 import com.notelagbe.exception.ResourceNotFoundException;
 import com.notelagbe.repository.*;
 import com.notelagbe.util.UserValidationHelper;
+import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.CacheEvict;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.IncorrectResultSizeDataAccessException;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.List;
 import java.util.Map;
@@ -70,6 +77,12 @@ public class AdminService {
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private PlatformTelemetryService platformTelemetryService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CacheManager cacheManager;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private TransactionTemplate transactionTemplate;
 
     private static final List<ResourceType> NOTE_RESOURCE_TYPES = List.of(
             ResourceType.NOTE,
@@ -447,60 +460,167 @@ public class AdminService {
         liveSyncService.broadcast("staff", "deleted", userId);
     }
 
-    @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "teachers", "teacher_details", "admin_analytics", "admin_stats"}, allEntries = true)
-    @Transactional
+    private void evictCourseUnlockCaches() {
+        if (cacheManager == null) {
+            return;
+        }
+        for (String name : List.of("courses", "course_details", "course_resources", "teacher_resources", "admin_analytics", "admin_stats")) {
+            var cache = cacheManager.getCache(name);
+            if (cache != null) {
+                cache.clear();
+            }
+        }
+    }
+
+    private void runAfterCommitOrNow(Runnable task) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    task.run();
+                }
+            });
+        } else {
+            task.run();
+        }
+    }
+
+    private Map<String, Object> toUnlockedCourseDto(UnlockedCourse uc, Course course, Teacher teacher) {
+        Map<String, Object> item = new LinkedHashMap<>();
+        item.put("id", uc.getId());
+        item.put("courseId", course.getId());
+        item.put("courseCode", course.getCode());
+        item.put("courseTitle", course.getTitle());
+        item.put("department", course.getDepartment());
+        item.put("teacherId", teacher != null ? teacher.getId() : null);
+        item.put("teacherName", teacher != null ? teacher.getName() : null);
+        item.put("teacherInitial", teacher != null ? teacher.getInitial() : null);
+        item.put("source", uc.getSource() != null ? uc.getSource().name() : UnlockSource.ADMIN_GIFT.name());
+        item.put("unlockedAt", uc.getUnlockedAt());
+        item.put("expiresAt", uc.getExpiresAt());
+        item.put("isExpired", uc.getExpiresAt() != null && LocalDateTime.now().isAfter(uc.getExpiresAt()));
+        return item;
+    }
+
+    private record GiftUpsertResult(UnlockedCourse uc, boolean isExtension) {}
+
+    private GiftUpsertResult upsertGiftUnlockedCourse(User student, Course course, Teacher teacher, LocalDateTime expiresAt) {
+        Long targetTeacherId = teacher != null ? teacher.getId() : null;
+        Optional<UnlockedCourse> existingOpt;
+        List<UnlockedCourse> legacyDuplicates = Collections.emptyList();
+        try {
+            existingOpt = targetTeacherId != null
+                    ? unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherId(student.getId(), course.getId(), targetTeacherId)
+                    : unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherIsNull(student.getId(), course.getId());
+        } catch (IncorrectResultSizeDataAccessException ex) {
+            List<UnlockedCourse> matches = unlockedCourseRepository.findAllByUserIdAndCourseId(student.getId(), course.getId())
+                    .stream()
+                    .filter(existing -> targetTeacherId == null
+                            ? existing.getTeacher() == null
+                            : (existing.getTeacher() != null && targetTeacherId.equals(existing.getTeacher().getId())))
+                    .toList();
+            if (!matches.isEmpty()) {
+                existingOpt = Optional.of(matches.get(0));
+                if (matches.size() > 1) {
+                    legacyDuplicates = matches.subList(1, matches.size());
+                }
+            } else {
+                existingOpt = Optional.empty();
+            }
+        }
+
+        UnlockedCourse uc;
+        boolean isExtension = existingOpt.isPresent();
+        if (isExtension) {
+            uc = existingOpt.get();
+            uc.setSource(UnlockSource.ADMIN_GIFT);
+            uc.setExpiresAt(expiresAt);
+            uc.setUnlockedAt(LocalDateTime.now());
+        } else {
+            uc = new UnlockedCourse(student, course, teacher, UnlockSource.ADMIN_GIFT, expiresAt);
+        }
+
+        if (!legacyDuplicates.isEmpty()) {
+            unlockedCourseRepository.deleteAll(legacyDuplicates);
+        }
+        UnlockedCourse saved = unlockedCourseRepository.save(uc);
+        return new GiftUpsertResult(saved != null ? saved : uc, isExtension);
+    }
+
     public Map<String, Object> giftCourseToStudent(Long studentId, GiftCourseRequest req, User currentUser) {
         // Security: Strictly restricted to Super Admin
         if (currentUser.getRole() != Role.ROLE_SUPER_ADMIN) {
             throw new ApiException("Access Denied: Only Super Administrators have authority to gift course access to students.");
         }
 
-        User student = userRepository.findById(studentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Student user not found with ID: " + studentId));
-
-        if (student.getRole() != Role.ROLE_STUDENT) {
-            throw new ApiException("Course gifts can only be granted to Student accounts.");
-        }
-
         if (req.getCourseCode() == null || req.getCourseCode().trim().isEmpty()) {
             throw new ApiException("Target course code is required.");
         }
 
-        Course course = courseRepository.findByCodeIgnoreCase(req.getCourseCode().trim())
-                .orElseThrow(() -> new ResourceNotFoundException("Course not found with code: " + req.getCourseCode()));
+        // Fast, tightly-scoped write transaction so DB connection & row locks release BEFORE REQUIRES_NEW notifications/email/SSE
+        record GiftWriteResult(
+                User student,
+                Course course,
+                Teacher teacher,
+                UnlockedCourse savedUc,
+                boolean isExtension
+        ) {}
 
-        Teacher teacher = null;
-        if (req.getTeacherId() != null && req.getTeacherId() > 0) {
-            teacher = teacherRepository.findById(req.getTeacherId())
-                    .orElseThrow(() -> new ResourceNotFoundException("Faculty member not found with ID: " + req.getTeacherId()));
+        GiftWriteResult writeResult;
+        org.springframework.transaction.support.TransactionCallback<GiftWriteResult> writeAction = status -> {
+            User student = userRepository.findById(studentId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Student user not found with ID: " + studentId));
+
+            if (student.getRole() != Role.ROLE_STUDENT) {
+                throw new ApiException("Course gifts can only be granted to Student accounts.");
+            }
+
+            Course course = courseRepository.findByCodeIgnoreCase(req.getCourseCode().trim())
+                    .orElseThrow(() -> new ResourceNotFoundException("Course not found with code: " + req.getCourseCode()));
+
+            Teacher teacher = null;
+            if (req.getTeacherId() != null && req.getTeacherId() > 0) {
+                teacher = teacherRepository.findById(req.getTeacherId())
+                        .orElseThrow(() -> new ResourceNotFoundException("Faculty member not found with ID: " + req.getTeacherId()));
+            }
+
+            LocalDateTime expiresAt = (req.getValidityMonths() != null && req.getValidityMonths() > 0)
+                    ? LocalDateTime.now().plusMonths(req.getValidityMonths())
+                    : null;
+
+            GiftUpsertResult upsertResult;
+            try {
+                upsertResult = upsertGiftUnlockedCourse(student, course, teacher, expiresAt);
+            } catch (DataIntegrityViolationException raceEx) {
+                // Concurrent retry/double-submit raced on unique constraint: recover idempotently
+                GiftUpsertResult recovered = upsertGiftUnlockedCourse(student, course, teacher, expiresAt);
+                upsertResult = new GiftUpsertResult(recovered.uc(), true);
+            }
+            return new GiftWriteResult(student, course, teacher, upsertResult.uc(), upsertResult.isExtension());
+        };
+
+        writeResult = transactionTemplate != null
+                ? transactionTemplate.execute(writeAction)
+                : writeAction.doInTransaction(null);
+
+        if (writeResult == null) {
+            throw new ApiException("Failed to persist gifted course access.");
         }
 
-        LocalDateTime expiresAt = null;
-        if (req.getValidityMonths() != null && req.getValidityMonths() > 0) {
-            expiresAt = LocalDateTime.now().plusMonths(req.getValidityMonths());
-        }
+        User student = writeResult.student();
+        Course course = writeResult.course();
+        Teacher teacher = writeResult.teacher();
+        UnlockedCourse savedUc = writeResult.savedUc();
+        LocalDateTime expiresAt = savedUc.getExpiresAt();
+        boolean isExtension = writeResult.isExtension();
 
-        Optional<UnlockedCourse> existingOpt = teacher != null
-                ? unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherId(student.getId(), course.getId(), teacher.getId())
-                : unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherIsNull(student.getId(), course.getId());
-        UnlockedCourse uc;
-        boolean isExtension = false;
-        if (existingOpt.isPresent()) {
-            uc = existingOpt.get();
-            uc.setSource(UnlockSource.ADMIN_GIFT);
-            uc.setExpiresAt(expiresAt);
-            uc.setUnlockedAt(LocalDateTime.now());
-            isExtension = true;
-        } else {
-            uc = new UnlockedCourse(student, course, teacher, UnlockSource.ADMIN_GIFT, expiresAt);
-        }
-        unlockedCourseRepository.save(uc);
+        evictCourseUnlockCaches();
 
         String teacherLabel = teacher != null
                 ? teacher.getName() + (teacher.getInitial() != null && !teacher.getInitial().isBlank() ? " [" + teacher.getInitial() + "]" : "")
                 : "All Faculty (Full Course)";
 
-        // 1. In-App Bell Notification + real-time SSE trigger for NotificationBell
+        // 1. In-App Bell Notification (now runs AFTER outer write transaction committed — zero HikariCP REQUIRES_NEW contention)
         boolean bellNotified = false;
         try {
             String validityText = expiresAt == null ? "permanent lifetime access" : "access for " + req.getValidityMonths() + " months";
@@ -516,9 +636,11 @@ public class AdminService {
                     "/courses/" + course.getCode()
             );
             bellNotified = true;
-        } catch (Exception ignored) {}
+        } catch (Exception ex) {
+            log.warn("Non-fatal bell notification error during course gift for user {}: {}", student.getId(), ex.getMessage());
+        }
 
-        // 2. Async Email Notification to student
+        // 2. Async Email Notification to student (never blocks response)
         boolean emailQueued = false;
         try {
             if (student.getEmail() != null && !student.getEmail().isBlank()
@@ -534,7 +656,9 @@ public class AdminService {
                     req.getValidityMonths(),
                     req.getNote()
             );
-        } catch (Exception ignored) {}
+        } catch (Exception ex) {
+            log.warn("Non-fatal email dispatch error during course gift for user {}: {}", student.getId(), ex.getMessage());
+        }
 
         liveSyncService.broadcast("course_unlock", "gifted", student.getId());
 
@@ -554,6 +678,7 @@ public class AdminService {
         res.put("isExtension", isExtension);
         res.put("bellNotified", bellNotified);
         res.put("emailQueued", emailQueued);
+        res.put("unlockedCourse", toUnlockedCourseDto(savedUc, course, teacher));
         return res;
     }
 
@@ -601,7 +726,7 @@ public class AdminService {
         return res;
     }
 
-    @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "teachers", "teacher_details", "admin_analytics", "admin_stats"}, allEntries = true)
+    @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "admin_analytics", "admin_stats"}, allEntries = true)
     @Transactional
     public Map<String, Object> revokeStudentUnlockedCourse(Long studentId, Long courseId, Long unlockId, Long teacherId, User currentUser) {
         if (currentUser.getRole() != Role.ROLE_SUPER_ADMIN) {
@@ -619,20 +744,23 @@ public class AdminService {
             Teacher teacher = uc.getTeacher();
             UnlockSource source = uc.getSource();
             unlockedCourseRepository.delete(uc);
-            liveSyncService.broadcast("course_unlock", "revoked", studentId);
+            runAfterCommitOrNow(() -> liveSyncService.broadcast("course_unlock", "revoked", studentId));
             return buildRevokeResponse(student, course, teacher, source, "Access revoked successfully.");
         }
 
         if (teacherId != null) {
-            Optional<UnlockedCourse> ucOpt = unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherId(studentId, courseId, teacherId);
-            if (ucOpt.isPresent()) {
-                UnlockedCourse uc = ucOpt.get();
-                User student = uc.getUser();
-                Course course = uc.getCourse();
-                Teacher teacher = uc.getTeacher();
-                UnlockSource source = uc.getSource();
-                unlockedCourseRepository.delete(uc);
-                liveSyncService.broadcast("course_unlock", "revoked", studentId);
+            List<UnlockedCourse> scopedMatches = unlockedCourseRepository.findAllByUserIdAndCourseId(studentId, courseId)
+                    .stream()
+                    .filter(uc -> uc.getTeacher() != null && teacherId.equals(uc.getTeacher().getId()))
+                    .toList();
+            if (!scopedMatches.isEmpty()) {
+                UnlockedCourse first = scopedMatches.get(0);
+                User student = first.getUser();
+                Course course = first.getCourse();
+                Teacher teacher = first.getTeacher();
+                UnlockSource source = first.getSource();
+                unlockedCourseRepository.deleteAll(scopedMatches);
+                runAfterCommitOrNow(() -> liveSyncService.broadcast("course_unlock", "revoked", studentId));
                 return buildRevokeResponse(student, course, teacher, source, "Gifted faculty access revoked successfully.");
             }
             throw new ResourceNotFoundException("Faculty gift record was not found for this student.");
@@ -646,7 +774,7 @@ public class AdminService {
             Teacher teacher = matches.size() == 1 ? first.getTeacher() : null;
             UnlockSource source = first.getSource();
             unlockedCourseRepository.deleteAll(matches);
-            liveSyncService.broadcast("course_unlock", "revoked", studentId);
+            runAfterCommitOrNow(() -> liveSyncService.broadcast("course_unlock", "revoked", studentId));
             return buildRevokeResponse(student, course, teacher, source, "Course access revoked successfully.");
         } else {
             throw new ResourceNotFoundException("Course was not unlocked for this student.");

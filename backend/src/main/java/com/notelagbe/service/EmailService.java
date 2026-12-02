@@ -74,6 +74,13 @@ public class EmailService {
     private final SecureRandom secureRandom = new SecureRandom();
     private final Map<String, RelayAuthorization> pendingRelayNonces = new ConcurrentHashMap<>();
     private volatile boolean directSmtpBlockedDetected = false;
+    private volatile CachedEffectiveConfig cachedEffectiveConfig;
+    private volatile CachedBoolean cachedNotificationsEnabled;
+
+    private static final long EMAIL_SETTINGS_CACHE_TTL_MS = 30_000L;
+
+    private record CachedEffectiveConfig(EffectiveEmailConfig config, long expiresAtMs) {}
+    private record CachedBoolean(boolean value, long expiresAtMs) {}
     private final HttpClient httpClient = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(10))
             .followRedirects(HttpClient.Redirect.NORMAL)
@@ -199,7 +206,13 @@ public class EmailService {
                 .filter(s -> !s.isEmpty());
     }
 
+    private void invalidateEmailSettingsCache() {
+        cachedEffectiveConfig = null;
+        cachedNotificationsEnabled = null;
+    }
+
     private void saveOrDeleteDbSetting(String key, String value) {
+        invalidateEmailSettingsCache();
         Optional<SystemSetting> existing = systemSettingRepository.findBySettingKey(key);
         if (value == null || value.trim().isEmpty()) {
             existing.ifPresent(systemSettingRepository::delete);
@@ -348,6 +361,17 @@ public class EmailService {
     }
 
     private EffectiveEmailConfig resolveConfig() {
+        long now = System.currentTimeMillis();
+        CachedEffectiveConfig cached = cachedEffectiveConfig;
+        if (cached != null && now < cached.expiresAtMs()) {
+            return cached.config();
+        }
+        EffectiveEmailConfig computed = computeEffectiveConfig();
+        cachedEffectiveConfig = new CachedEffectiveConfig(computed, now + EMAIL_SETTINGS_CACHE_TTL_MS);
+        return computed;
+    }
+
+    private EffectiveEmailConfig computeEffectiveConfig() {
         Optional<String> dbProvider = getDbSetting(SETTING_KEY_PROVIDER);
         Optional<String> dbSender = getDbSetting(SETTING_KEY_SENDER_EMAIL);
         Optional<String> dbSenderName = getDbSetting(SETTING_KEY_SENDER_NAME);
@@ -629,16 +653,25 @@ public class EmailService {
     }
 
     public boolean isEmailNotificationsEnabled() {
-        return systemSettingRepository.findBySettingKey(SETTING_KEY_EMAIL_ENABLED)
+        long now = System.currentTimeMillis();
+        CachedBoolean cached = cachedNotificationsEnabled;
+        if (cached != null && now < cached.expiresAtMs()) {
+            return cached.value();
+        }
+        boolean enabled = systemSettingRepository.findBySettingKey(SETTING_KEY_EMAIL_ENABLED)
                 .map(s -> "true".equalsIgnoreCase(s.getSettingValue()))
                 .orElse(true); // Default enabled
+        cachedNotificationsEnabled = new CachedBoolean(enabled, now + EMAIL_SETTINGS_CACHE_TTL_MS);
+        return enabled;
     }
 
     public void setEmailNotificationsEnabled(boolean enabled) {
+        cachedNotificationsEnabled = null;
         SystemSetting setting = systemSettingRepository.findBySettingKey(SETTING_KEY_EMAIL_ENABLED)
                 .orElse(new SystemSetting(SETTING_KEY_EMAIL_ENABLED, String.valueOf(enabled)));
         setting.setSettingValue(String.valueOf(enabled));
         systemSettingRepository.save(setting);
+        cachedNotificationsEnabled = new CachedBoolean(enabled, System.currentTimeMillis() + EMAIL_SETTINGS_CACHE_TTL_MS);
         log.info("Email notification setting updated to: {}", enabled);
     }
 

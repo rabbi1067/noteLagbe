@@ -342,4 +342,54 @@ class ProductionAuditHardeningTest {
         telemetryService.flushToDatabase();
         verify(telemetryRepo, times(1)).save(any(TelemetryBucket.class));
     }
+
+    @Test
+    void giftCourseRecoversFromLegacyDuplicateNullTeacherRowsAndReturnsUnlockedCourseDto() {
+        AdminService adminService = new AdminService(
+                userRepository, teacherRepository, courseRepository, resourceRepository,
+                paymentRequestRepository, contributionRequestRepository, waiverRequestRepository,
+                reviewRepository, passwordEncoder, notificationRepository, unlockedCourseRepository,
+                subscriptionRepository, userCourseReviewRepository, liveSyncService, notificationService,
+                createConfiguredEmailService(),
+                org.mockito.Mockito.mock(ActivityLogRepository.class)
+        );
+
+        User superAdmin = new User();
+        superAdmin.setId(1L);
+        superAdmin.setRole(Role.ROLE_SUPER_ADMIN);
+
+        User student = new User();
+        student.setId(22L);
+        student.setName("Nabil Hasan");
+        student.setEmail("nabil@seu.edu.bd");
+        student.setRole(Role.ROLE_STUDENT);
+
+        Course course = new Course();
+        course.setId(55L);
+        course.setCode("CSE261");
+        course.setTitle("Numerical Methods");
+        course.setDepartment("CSE");
+
+        UnlockedCourse dup1 = new UnlockedCourse(student, course, null, UnlockSource.ADMIN_GIFT, null);
+        dup1.setId(101L);
+        UnlockedCourse dup2 = new UnlockedCourse(student, course, null, UnlockSource.ADMIN_GIFT, null);
+        dup2.setId(102L);
+
+        when(userRepository.findById(22L)).thenReturn(Optional.of(student));
+        when(courseRepository.findByCodeIgnoreCase("CSE261")).thenReturn(Optional.of(course));
+        when(unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherIsNull(22L, 55L))
+                .thenThrow(new org.springframework.dao.IncorrectResultSizeDataAccessException(2, 1));
+        when(unlockedCourseRepository.findAllByUserIdAndCourseId(22L, 55L))
+                .thenReturn(List.of(dup1, dup2));
+        when(unlockedCourseRepository.save(any(UnlockedCourse.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        com.notelagbe.dto.GiftCourseRequest giftReq = new com.notelagbe.dto.GiftCourseRequest("CSE261", null, 4, "Merit");
+        Map<String, Object> res = adminService.giftCourseToStudent(22L, giftReq, superAdmin);
+
+        assertEquals(true, res.get("success"));
+        assertEquals(true, res.get("isExtension"));
+        assertNotNull(res.get("unlockedCourse"));
+        verify(unlockedCourseRepository).deleteAll(List.of(dup2));
+        verify(liveSyncService).broadcast("course_unlock", "gifted", 22L);
+    }
 }

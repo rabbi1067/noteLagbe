@@ -1809,6 +1809,21 @@ export default function AdminDashboardPage() {
       toast.error("🚨 Security Alert: High-frequency traffic spike or brute-force hit detected!");
     }
 
+    if (entity === "activity_log") {
+      // Activity log events are handled directly inside AdminActivityLogsTab; never reload all 18 admin endpoints
+      return;
+    }
+
+    if (entity === "course_unlock") {
+      if (Date.now() - lastSelfQueueMutationAtRef.current < 2000) {
+        return;
+      }
+      if (showGiftCourseModal && giftTargetStudent?.id) {
+        void fetchStudentUnlockedCourses(giftTargetStudent.id);
+      }
+      return;
+    }
+
     if (isQueueEvent || entity === "focus") {
       const needResources = entity === "contribution" || entity === "focus";
       const needSubscribers = isSuperAdmin && (entity === "payment" || entity === "waiver" || entity === "subscription" || entity === "focus");
@@ -3215,6 +3230,7 @@ export default function AdminDashboardPage() {
 
     setGiftingCourse(true);
     try {
+      markSelfQueueMutation();
       const res = await api.admin.giftCourseToStudent(giftTargetStudent.id, {
         courseCode: giftCourseCode,
         teacherId: targetTeacherId && targetTeacherId > 0 ? targetTeacherId : undefined,
@@ -3227,12 +3243,27 @@ export default function AdminDashboardPage() {
         ? " 🔔 Bell & Email Notification sent!"
         : " 🔔 Bell Notification sent!";
       toast.success((res.message || `Access for ${giftCourseCode} gifted successfully!`) + notifSuffix);
+
+      // Instantly update modal list from response payload without waiting for an extra round-trip
+      if (res.unlockedCourse) {
+        setStudentUnlockedCourses((prev) => {
+          const filtered = prev.filter((item: any) => {
+            if (res.unlockedCourse.id && item.id === res.unlockedCourse.id) return false;
+            return !(
+              item.courseId === res.unlockedCourse.courseId &&
+              (item.teacherId ?? null) === (res.unlockedCourse.teacherId ?? null)
+            );
+          });
+          return [res.unlockedCourse, ...filtered];
+        });
+      } else {
+        void fetchStudentUnlockedCourses(giftTargetStudent.id);
+      }
+
       // Reset selectors so admin can immediately gift another faculty or course if desired
       setGiftCourseCode("");
       setGiftTeacherId("");
       setGiftNote("");
-      // Refresh the student's unlocked courses list in real-time
-      fetchStudentUnlockedCourses(giftTargetStudent.id);
       notifyDataChanged("course_unlock", "gifted", giftTargetStudent.id);
     } catch (err: any) {
       toast.error(err.message || "Failed to gift course.");
@@ -3261,6 +3292,7 @@ export default function AdminDashboardPage() {
       onConfirm: async () => {
         setRevokingUnlockKey(unlockedCourse.id || unlockedCourse.courseId);
         try {
+          markSelfQueueMutation();
           await api.admin.revokeStudentUnlockedCourse(
             giftTargetStudent.id,
             unlockedCourse.courseId,
@@ -3268,7 +3300,11 @@ export default function AdminDashboardPage() {
             unlockedCourse.teacherId ?? undefined
           );
           toast.success(`Access to ${unlockedCourse.courseCode}${facultyLabel} has been revoked.`);
-          fetchStudentUnlockedCourses(giftTargetStudent.id);
+          setStudentUnlockedCourses((prev) =>
+            prev.filter((item: any) =>
+              unlockedCourse.id ? item.id !== unlockedCourse.id : item.courseId !== unlockedCourse.courseId
+            )
+          );
           notifyDataChanged("course_unlock", "revoked", giftTargetStudent.id);
         } catch (err: any) {
           toast.error(err.message || "Failed to revoke course access.");

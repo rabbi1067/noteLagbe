@@ -444,9 +444,10 @@ async function executeFetch<T>(endpoint: string, options: RequestInit = {}): Pro
   const isFormData = options.body instanceof FormData;
   const isAuthEndpoint = endpointPath.startsWith("/auth/");
   const isAdminEndpoint = endpointPath.startsWith("/admin/");
+  const isSafeRead = method === "GET" || method === "HEAD";
   const canRetryOnColdStart =
     !isFormData &&
-    (method === "GET" || method === "HEAD" || SAFE_COLD_START_RETRY_ENDPOINTS.has(endpointPath) || isAdminEndpoint);
+    (isSafeRead || SAFE_COLD_START_RETRY_ENDPOINTS.has(endpointPath));
 
   const headers: Record<string, string> = {
     ...(isFormData ? {} : { "Content-Type": "application/json" }),
@@ -512,10 +513,11 @@ async function executeFetch<T>(endpoint: string, options: RequestInit = {}): Pro
 
   try {
     response = await fetchWithTimeout(`${requestPrimaryBase}${endpoint}`, requestInit, firstTimeoutMs);
-    if (
-      (canRetryOnColdStart || (!isFormData && (response.status === 502 || response.status === 503 || response.status === 504))) &&
-      (response.status === 502 || response.status === 503 || response.status === 504)
-    ) {
+    const shouldRetryGateway =
+      response.status === 502 ||
+      response.status === 503 ||
+      (canRetryOnColdStart && response.status === 504);
+    if (canRetryOnColdStart && shouldRetryGateway) {
       emitWakingNotice(2);
       if (requestFallbackBase === requestPrimaryBase) {
         await new Promise((r) => setTimeout(r, 600));
