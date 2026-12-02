@@ -588,8 +588,11 @@ public class AdminController {
     public ResponseEntity<Resource> createResource(
             @Valid @RequestBody ResourceCreateRequest request,
             @AuthenticationPrincipal CustomUserDetails userDetails) {
-        Resource created = resourceService.createResource(request, userDetails != null ? userDetails.getUser() : null);
-        logAdminAction("RESOURCE_UPLOAD", "CONTENT", "Admin uploaded material: " + created.getTitle() + (created.getCourse() != null ? " for course " + created.getCourse().getCode() : ""));
+        User actor = resolveActor(userDetails);
+        Resource created = resourceService.createResource(request, actor);
+        logAdminAction(actor, "RESOURCE_UPLOAD", "CONTENT",
+                formatActorPrefix(actor) + " uploaded material: " + created.getTitle()
+                        + (created.getCourse() != null ? " for course " + created.getCourse().getCode() : ""));
         evictAnalyticsCache();
         return ResponseEntity.ok(created);
     }

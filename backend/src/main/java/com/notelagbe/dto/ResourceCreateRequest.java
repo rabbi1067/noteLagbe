@@ -21,10 +21,10 @@ public class ResourceCreateRequest {
     private ResourceType type = ResourceType.NOTE;
 
     @NotBlank(message = "File URL or attachment link is required")
-    @Size(max = 500, message = "File URL cannot exceed 500 characters")
+    @Size(max = 1000, message = "File URL cannot exceed 1000 characters")
     private String fileUrl;
 
-    @Size(max = 500, message = "Preview URL cannot exceed 500 characters")
+    @Size(max = 1000, message = "Preview URL cannot exceed 1000 characters")
     private String previewUrl;
 
     @Size(max = 1000, message = "Video URL cannot exceed 1000 characters")

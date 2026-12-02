@@ -160,10 +160,23 @@ public class ResourceService {
 
     private void evictCaches() {
         if (cacheManager != null) {
-            for (String cacheName : List.of("courses", "course_details", "teachers", "teacher_details", "teacher_courses", "course_resources", "teacher_resources", "duplicate_slots")) {
+            for (String cacheName : List.of("courses", "course_details", "teachers", "teacher_details", "teacher_courses", "course_resources", "teacher_resources", "duplicate_slots", "admin_analytics", "admin_stats")) {
                 var c = cacheManager.getCache(cacheName);
                 if (c != null) c.clear();
             }
+        }
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+        } else {
+            action.run();
         }
     }
 
@@ -432,6 +445,10 @@ public class ResourceService {
         r.setSemesterName(canonicalSemester);
         r.setAcademicYear(resourceDuplicateService.resolveAcademicYear(canonicalSemester, req.getAcademicYear()));
         r.setCourse(course);
+        String courseDept = (course.getDepartment() != null && !course.getDepartment().trim().isEmpty())
+                ? course.getDepartment().trim().toUpperCase(java.util.Locale.ROOT)
+                : "CSE";
+        r.setDepartment(courseDept);
         r.setTeacher(teacher);
         r.setUploader(uploader);
         r.setStatus(ResourceStatus.APPROVED);
@@ -446,9 +463,15 @@ public class ResourceService {
             }
         }
 
-        evictCaches();
-        liveSyncService.broadcast("resource", "created", saved.getId());
-        liveSyncService.broadcast("teacher_course", "updated", teacher != null ? teacher.getId() : 0);
+        final String courseCodeForSync = course.getCode();
+        final Long savedId = saved.getId();
+        final Long teacherIdForSync = teacher != null ? teacher.getId() : 0L;
+        runAfterCommit(() -> {
+            resourceDuplicateService.evictCourse(courseCodeForSync);
+            evictCaches();
+            liveSyncService.broadcast("resource", "created", savedId);
+            liveSyncService.broadcast("teacher_course", "updated", teacherIdForSync);
+        });
         return saved;
     }
 
@@ -481,7 +504,12 @@ public class ResourceService {
         }
 
         if (req.getCourseCode() != null && !req.getCourseCode().trim().isEmpty()) {
-            courseRepository.findByCodeIgnoreCase(req.getCourseCode().trim()).ifPresent(r::setCourse);
+            courseRepository.findByCodeIgnoreCase(req.getCourseCode().trim()).ifPresent(c -> {
+                r.setCourse(c);
+                if (c.getDepartment() != null && !c.getDepartment().trim().isEmpty()) {
+                    r.setDepartment(c.getDepartment().trim().toUpperCase(java.util.Locale.ROOT));
+                }
+            });
         }
 
         if (req.getTeacherId() != null) {
@@ -515,9 +543,14 @@ public class ResourceService {
             }
         }
 
-        evictCaches();
-        liveSyncService.broadcast("resource", "updated", id);
-        liveSyncService.broadcast("teacher_course", "updated", updated.getTeacher() != null ? updated.getTeacher().getId() : 0);
+        final String courseCodeForSync = updated.getCourse() != null ? updated.getCourse().getCode() : null;
+        final Long teacherIdForSync = updated.getTeacher() != null ? updated.getTeacher().getId() : 0L;
+        runAfterCommit(() -> {
+            resourceDuplicateService.evictCourse(courseCodeForSync);
+            evictCaches();
+            liveSyncService.broadcast("resource", "updated", id);
+            liveSyncService.broadcast("teacher_course", "updated", teacherIdForSync);
+        });
         return updated;
     }
 
@@ -535,9 +568,11 @@ public class ResourceService {
         r.setFileUrl(trimmed);
         r.setPreviewUrl(trimmed);
         Resource updated = resourceRepository.save(r);
-        evictCaches();
-        liveSyncService.broadcast("resource", "updated", id);
-        liveSyncService.broadcast("contribution", "updated", id);
+        runAfterCommit(() -> {
+            evictCaches();
+            liveSyncService.broadcast("resource", "updated", id);
+            liveSyncService.broadcast("contribution", "updated", id);
+        });
         return updated;
     }
 
@@ -558,7 +593,7 @@ public class ResourceService {
         // Delete remote file from R2 or Cloudinary only after the DB transaction commits
         if (rawFileUrl != null && !rawFileUrl.isBlank()) {
             String fileUrl = rawFileUrl.trim();
-            Runnable cleanupTask = () -> {
+            runAfterCommit(() -> {
                 try {
                     if (r2Service.isConfigured() && (fileUrl.contains("r2_") || fileUrl.contains(".r2.") || fileUrl.contains("r2.dev"))) {
                         r2Service.deleteFileByKeyOrUrl(fileUrl);
@@ -568,17 +603,7 @@ public class ResourceService {
                 } catch (Exception ex) {
                     log.warn("Post-commit remote file delete failed for {}: {}", fileUrl, ex.getMessage());
                 }
-            };
-            if (TransactionSynchronizationManager.isSynchronizationActive()) {
-                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-                    @Override
-                    public void afterCommit() {
-                        cleanupTask.run();
-                    }
-                });
-            } else {
-                cleanupTask.run();
-            }
+            });
         }
 
         // If no more approved resources exist for this teacher and course, clean up TeacherCourse mapping
@@ -590,10 +615,15 @@ public class ResourceService {
             }
         }
 
-        evictCaches();
-        liveSyncService.broadcast("resource", "deleted", id);
-        liveSyncService.broadcast("teacher_course", "updated", teacher != null ? teacher.getId() : 0);
-        liveSyncService.broadcast("contribution", "deleted", id);
+        final String courseCodeForSync = course != null ? course.getCode() : null;
+        final Long teacherIdForSync = teacher != null ? teacher.getId() : 0L;
+        runAfterCommit(() -> {
+            resourceDuplicateService.evictCourse(courseCodeForSync);
+            evictCaches();
+            liveSyncService.broadcast("resource", "deleted", id);
+            liveSyncService.broadcast("teacher_course", "updated", teacherIdForSync);
+            liveSyncService.broadcast("contribution", "deleted", id);
+        });
     }
 
     public boolean isCourseUnlockedForUser(String courseCode, User user) {

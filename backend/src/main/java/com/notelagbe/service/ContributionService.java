@@ -8,13 +8,17 @@ import com.notelagbe.exception.ApiException;
 import com.notelagbe.exception.ResourceNotFoundException;
 import com.notelagbe.repository.*;
 import com.notelagbe.security.UrlSecurityValidator;
+import org.springframework.cache.CacheManager;
 import org.springframework.cache.annotation.CacheEvict;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionCallback;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.InputStream;
 import java.net.URI;
@@ -70,6 +74,20 @@ public class ContributionService {
 
     public void setEmailService(EmailService emailService) {
         this.emailService = emailService;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private TransactionTemplate transactionTemplate;
+
+    public void setTransactionTemplate(TransactionTemplate transactionTemplate) {
+        this.transactionTemplate = transactionTemplate;
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CacheManager cacheManager;
+
+    public void setCacheManager(CacheManager cacheManager) {
+        this.cacheManager = cacheManager;
     }
 
     public ContributionService(ContributionRequestRepository contributionRequestRepository,
@@ -318,273 +336,388 @@ public class ContributionService {
         return approveContribution(contributionId, feedback, editedTitle, teacherId, resourceType, semesterName, courseCode, null);
     }
 
-    @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "teachers", "teacher_details", "teacher_courses", "duplicate_slots"}, allEntries = true)
-    @Transactional
-    public ContributionRequest approveContribution(Long contributionId, String feedback, String editedTitle, Long teacherId, String resourceType, String semesterName, String courseCode, String department) {
-        ContributionRequest cr = contributionRequestRepository.findByIdForUpdate(contributionId)
-                .or(() -> contributionRequestRepository.findById(contributionId))
-                .orElseThrow(() -> new ResourceNotFoundException("Contribution request not found: " + contributionId));
-
-        if (cr.getStatus() == ResourceStatus.APPROVED) {
-            throw new ApiException("Contribution is already approved!");
+    private void evictContributionCaches(String courseCode) {
+        if (courseCode != null && !courseCode.isBlank()) {
+            resourceDuplicateService.evictCourse(courseCode);
         }
-
-        // 1. Update and approve resource with admin edits
-        Resource res = cr.getUploadedResource();
-        if (editedTitle != null && !editedTitle.trim().isEmpty()) {
-            res.setTitle(editedTitle.trim());
-        }
-        if (teacherId != null) {
-            if (teacherId <= 0) {
-                res.setTeacher(null); // Central / All Faculty
-            } else {
-                teacherRepository.findById(teacherId).ifPresent(res::setTeacher);
-            }
-        }
-        if (resourceType != null && !resourceType.trim().isEmpty()) {
-            try {
-                res.setType(ResourceType.valueOf(resourceType.trim().toUpperCase()));
-            } catch (Exception ignored) {}
-        }
-        if (semesterName != null && !semesterName.trim().isEmpty()) {
-            res.setSemesterName(resourceDuplicateService.normalizeSemesterName(semesterName));
-        } else {
-            String normalizedExisting = resourceDuplicateService.normalizeSemesterName(res.getSemesterName());
-            if (!normalizedExisting.isEmpty()) {
-                res.setSemesterName(normalizedExisting);
-            }
-        }
-        res.setAcademicYear(resourceDuplicateService.resolveAcademicYear(res.getSemesterName(), res.getAcademicYear()));
-        if (courseCode != null && !courseCode.trim().isEmpty()) {
-            courseRepository.findByCodeIgnoreCase(courseCode.trim()).ifPresent(res::setCourse);
-        }
-
-        // Department handling: set on both resource and course
-        if (department != null && !department.trim().isEmpty()) {
-            String cleanDept = department.trim().toUpperCase();
-            res.setDepartment(cleanDept);
-            if (res.getCourse() != null) {
-                res.getCourse().setDepartment(cleanDept);
-                courseRepository.save(res.getCourse());
-            }
-        } else if (res.getCourse() != null && (res.getDepartment() == null || res.getDepartment().trim().isEmpty())) {
-            res.setDepartment(res.getCourse().getDepartment() != null ? res.getCourse().getDepartment() : "CSE");
-        }
-
-        resourceDuplicateService.assertNoDuplicate(
-                res.getCourse() != null ? res.getCourse().getCode() : null,
-                res.getTeacher() != null ? res.getTeacher().getId() : null,
-                res.getType(),
-                res.getSemesterName(),
-                res.getTitle(),
-                res.getId()
-        );
-
-        res.setStatus(ResourceStatus.APPROVED);
-        resourceRepository.save(res);
-
-        // Ensure teacher is officially linked to this course in teacher_courses
-        if (res.getTeacher() != null && res.getCourse() != null) {
-            if (!teacherCourseRepository.existsByCourseIdAndTeacherId(res.getCourse().getId(), res.getTeacher().getId())) {
-                TeacherCourse tc = new TeacherCourse(res.getTeacher(), res.getCourse(), "General", "ADMIN_ASSIGNED");
-                teacherCourseRepository.save(tc);
-            }
-        }
-
-        // 2. Reward the contributor
-        User contributor = cr.getUser();
-        boolean isCreditReward = cr.getRewardType() == ContributionRewardType.WALLET_10_CREDITS;
-
-        if (isCreditReward) {
-            if (creditWalletService != null) {
-                creditWalletService.awardContributionCredits(
-                        contributor,
-                        cr.getId(),
-                        res.getCourse() != null ? res.getCourse().getCode() : "SEU"
-                );
-            }
-        } else {
-            // Auto-unlock the 2 requested reward courses for the contributor for 3 Months (1 Full Semester / 90 Days)!
-            LocalDateTime rewardExpiresAt = LocalDateTime.now().plusMonths(3);
-
-            if (cr.getRequestedCourse1() != null) {
-                Teacher t1 = cr.getRequestedTeacher1();
-                if (t1 != null) {
-                    Optional<UnlockedCourse> existing1 = unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherId(contributor.getId(), cr.getRequestedCourse1().getId(), t1.getId());
-                    if (existing1.isPresent()) {
-                        UnlockedCourse uc = existing1.get();
-                        LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(LocalDateTime.now())) ? uc.getExpiresAt() : LocalDateTime.now();
-                        uc.setExpiresAt(base.plusMonths(3));
-                        uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
-                        unlockedCourseRepository.save(uc);
-                    } else {
-                        unlockedCourseRepository.save(new UnlockedCourse(contributor, cr.getRequestedCourse1(), t1, UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
-                    }
-                } else {
-                    Optional<UnlockedCourse> existing1 = unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherIsNull(contributor.getId(), cr.getRequestedCourse1().getId());
-                    if (existing1.isPresent()) {
-                        UnlockedCourse uc = existing1.get();
-                        LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(LocalDateTime.now())) ? uc.getExpiresAt() : LocalDateTime.now();
-                        uc.setExpiresAt(base.plusMonths(3));
-                        uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
-                        unlockedCourseRepository.save(uc);
-                    } else {
-                        unlockedCourseRepository.save(new UnlockedCourse(contributor, cr.getRequestedCourse1(), UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
-                    }
-                }
-            }
-
-            if (cr.getRequestedCourse2() != null) {
-                Teacher t2 = cr.getRequestedTeacher2();
-                if (t2 != null) {
-                    Optional<UnlockedCourse> existing2 = unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherId(contributor.getId(), cr.getRequestedCourse2().getId(), t2.getId());
-                    if (existing2.isPresent()) {
-                        UnlockedCourse uc = existing2.get();
-                        LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(LocalDateTime.now())) ? uc.getExpiresAt() : LocalDateTime.now();
-                        uc.setExpiresAt(base.plusMonths(3));
-                        uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
-                        unlockedCourseRepository.save(uc);
-                    } else {
-                        unlockedCourseRepository.save(new UnlockedCourse(contributor, cr.getRequestedCourse2(), t2, UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
-                    }
-                } else {
-                    Optional<UnlockedCourse> existing2 = unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherIsNull(contributor.getId(), cr.getRequestedCourse2().getId());
-                    if (existing2.isPresent()) {
-                        UnlockedCourse uc = existing2.get();
-                        LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(LocalDateTime.now())) ? uc.getExpiresAt() : LocalDateTime.now();
-                        uc.setExpiresAt(base.plusMonths(3));
-                        uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
-                        unlockedCourseRepository.save(uc);
-                    } else {
-                        unlockedCourseRepository.save(new UnlockedCourse(contributor, cr.getRequestedCourse2(), UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt));
-                    }
+        if (cacheManager != null) {
+            for (String cacheName : List.of(
+                    "courses", "course_details", "course_resources",
+                    "teacher_resources", "teachers", "teacher_details",
+                    "teacher_courses", "duplicate_slots",
+                    "admin_analytics", "admin_stats")) {
+                var cache = cacheManager.getCache(cacheName);
+                if (cache != null) {
+                    cache.clear();
                 }
             }
         }
+    }
 
-        // 3. Update contribution request
-        String c1Code = cr.getRequestedCourse1() != null ? cr.getRequestedCourse1().getCode() : "Course 1";
-        if (cr.getRequestedTeacher1() != null) {
-            c1Code += " (" + (cr.getRequestedTeacher1().getInitial() != null ? cr.getRequestedTeacher1().getInitial() : cr.getRequestedTeacher1().getName()) + ")";
-        }
-        String c2Code = cr.getRequestedCourse2() != null ? cr.getRequestedCourse2().getCode() : "Course 2";
-        if (cr.getRequestedTeacher2() != null) {
-            c2Code += " (" + (cr.getRequestedTeacher2().getInitial() != null ? cr.getRequestedTeacher2().getInitial() : cr.getRequestedTeacher2().getName()) + ")";
-        }
-        cr.setStatus(ResourceStatus.APPROVED);
-
-        if (isCreditReward) {
-            cr.setAdminFeedback(feedback != null && !feedback.trim().isEmpty()
-                    ? feedback.trim()
-                    : "Verified and approved! 10 Credits added to your NoteLagbe Wallet (valid for 6 months). You can unlock any course anytime!");
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
         } else {
-            cr.setAdminFeedback(feedback != null && !feedback.trim().isEmpty()
-                    ? feedback.trim()
-                    : "Verified and approved! Your 2 requested reward courses (" + c1Code + ", " + c2Code + ") have been unlocked for 3 months (1 Full Semester) free.");
+            action.run();
         }
-        cr.setReviewedAt(LocalDateTime.now());
+    }
 
-        // Send in-app notification to contributor
+    private void upsertRewardCourseUnlock(
+            User contributor,
+            Course targetCourse,
+            Teacher targetTeacher,
+            LocalDateTime rewardExpiresAt
+    ) {
+        if (contributor == null || targetCourse == null) {
+            return;
+        }
         try {
-            if (isCreditReward) {
-                notificationService.createNotification(
-                        contributor,
-                        "Academic Contribution Approved! 🪙",
-                        "Your uploaded material for " + (res.getCourse() != null ? res.getCourse().getCode() : "SEU") + " is verified. 10 Credits added to your NoteLagbe Wallet (valid for 6 months / 1 Course Unlock)!",
-                        "CONTRIBUTION_APPROVED",
-                        "/courses"
-                );
+            Optional<UnlockedCourse> existingOpt = targetTeacher != null
+                    ? unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherId(contributor.getId(), targetCourse.getId(), targetTeacher.getId())
+                    : unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherIsNull(contributor.getId(), targetCourse.getId());
+
+            if (existingOpt.isPresent()) {
+                UnlockedCourse uc = existingOpt.get();
+                LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(LocalDateTime.now()))
+                        ? uc.getExpiresAt()
+                        : LocalDateTime.now();
+                uc.setExpiresAt(base.plusMonths(3));
+                uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
+                unlockedCourseRepository.save(uc);
             } else {
-                notificationService.createNotification(
-                        contributor,
-                        "Academic Contribution Approved! 🎉",
-                        "Your uploaded material for " + (res.getCourse() != null ? res.getCourse().getCode() : "SEU") + " is verified. " + c1Code + " & " + c2Code + " are now unlocked for 3 months (90 days) free!",
-                        "CONTRIBUTION_APPROVED",
-                        "/courses"
-                );
+                UnlockedCourse created = targetTeacher != null
+                        ? new UnlockedCourse(contributor, targetCourse, targetTeacher, UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt)
+                        : new UnlockedCourse(contributor, targetCourse, UnlockSource.CONTRIBUTION_REWARD, rewardExpiresAt);
+                unlockedCourseRepository.save(created);
+            }
+        } catch (DataIntegrityViolationException raceEx) {
+            // Recover idempotently if two reward slots or concurrent approvals race on unique_user_course_teacher
+            Optional<UnlockedCourse> recoveredOpt = targetTeacher != null
+                    ? unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherId(contributor.getId(), targetCourse.getId(), targetTeacher.getId())
+                    : unlockedCourseRepository.findByUserIdAndCourseIdAndTeacherIsNull(contributor.getId(), targetCourse.getId());
+            recoveredOpt.ifPresent(uc -> {
+                LocalDateTime base = (uc.getExpiresAt() != null && uc.getExpiresAt().isAfter(LocalDateTime.now()))
+                        ? uc.getExpiresAt()
+                        : LocalDateTime.now();
+                uc.setExpiresAt(base.plusMonths(3));
+                uc.setSource(UnlockSource.CONTRIBUTION_REWARD);
+                unlockedCourseRepository.save(uc);
+            });
+        }
+    }
+
+    @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "teachers", "teacher_details", "teacher_courses", "duplicate_slots", "admin_analytics", "admin_stats"}, allEntries = true)
+    public ContributionRequest approveContribution(Long contributionId, String feedback, String editedTitle, Long teacherId, String resourceType, String semesterName, String courseCode, String department) {
+        record ApprovalTxResult(
+                ContributionRequest saved,
+                Resource res,
+                User contributor,
+                boolean isCreditReward,
+                String finalCourseCode,
+                String c1Code,
+                String c2Code,
+                String feedbackText,
+                Long courseId,
+                Long teacherId
+        ) {}
+
+        // Execute ONLY fast, tightly-scoped DB writes inside transaction so locks & connection release BEFORE REQUIRES_NEW notifications/email/SSE
+        TransactionCallback<ApprovalTxResult> writeAction = status -> {
+            ContributionRequest cr = contributionRequestRepository.findByIdForUpdate(contributionId)
+                    .or(() -> contributionRequestRepository.findById(contributionId))
+                    .orElseThrow(() -> new ResourceNotFoundException("Contribution request not found: " + contributionId));
+
+            if (cr.getStatus() == ResourceStatus.APPROVED) {
+                throw new ApiException("Contribution is already approved!");
+            }
+
+            // 1. Update and approve resource with admin edits
+            Resource res = cr.getUploadedResource();
+            if (editedTitle != null && !editedTitle.trim().isEmpty()) {
+                res.setTitle(editedTitle.trim());
+            }
+            if (teacherId != null) {
+                if (teacherId <= 0) {
+                    res.setTeacher(null); // Central / All Faculty
+                } else {
+                    teacherRepository.findById(teacherId).ifPresent(res::setTeacher);
+                }
+            }
+            if (resourceType != null && !resourceType.trim().isEmpty()) {
+                try {
+                    res.setType(ResourceType.valueOf(resourceType.trim().toUpperCase()));
+                } catch (Exception ignored) {}
+            }
+            if (semesterName != null && !semesterName.trim().isEmpty()) {
+                res.setSemesterName(resourceDuplicateService.normalizeSemesterName(semesterName));
+            } else {
+                String normalizedExisting = resourceDuplicateService.normalizeSemesterName(res.getSemesterName());
+                if (!normalizedExisting.isEmpty()) {
+                    res.setSemesterName(normalizedExisting);
+                }
+            }
+            res.setAcademicYear(resourceDuplicateService.resolveAcademicYear(res.getSemesterName(), res.getAcademicYear()));
+            if (courseCode != null && !courseCode.trim().isEmpty()) {
+                courseRepository.findByCodeIgnoreCase(courseCode.trim()).ifPresent(res::setCourse);
+            }
+
+            // Department handling: set on both resource and course
+            if (department != null && !department.trim().isEmpty()) {
+                String cleanDept = department.trim().toUpperCase();
+                res.setDepartment(cleanDept);
+                if (res.getCourse() != null) {
+                    res.getCourse().setDepartment(cleanDept);
+                    courseRepository.save(res.getCourse());
+                }
+            } else if (res.getCourse() != null && (res.getDepartment() == null || res.getDepartment().trim().isEmpty())) {
+                res.setDepartment(res.getCourse().getDepartment() != null ? res.getCourse().getDepartment() : "CSE");
+            }
+
+            resourceDuplicateService.assertNoDuplicate(
+                    res.getCourse() != null ? res.getCourse().getCode() : null,
+                    res.getTeacher() != null ? res.getTeacher().getId() : null,
+                    res.getType(),
+                    res.getSemesterName(),
+                    res.getTitle(),
+                    res.getId()
+            );
+
+            res.setStatus(ResourceStatus.APPROVED);
+            resourceRepository.save(res);
+
+            // Ensure teacher is officially linked to this course in teacher_courses
+            if (res.getTeacher() != null && res.getCourse() != null) {
+                if (!teacherCourseRepository.existsByCourseIdAndTeacherId(res.getCourse().getId(), res.getTeacher().getId())) {
+                    TeacherCourse tc = new TeacherCourse(res.getTeacher(), res.getCourse(), "General", "ADMIN_ASSIGNED");
+                    teacherCourseRepository.save(tc);
+                }
+            }
+
+            // 2. Reward the contributor
+            User contributor = cr.getUser();
+            boolean isCreditReward = cr.getRewardType() == ContributionRewardType.WALLET_10_CREDITS;
+
+            if (isCreditReward) {
+                if (creditWalletService != null) {
+                    creditWalletService.awardContributionCredits(
+                            contributor,
+                            cr.getId(),
+                            res.getCourse() != null ? res.getCourse().getCode() : "SEU"
+                    );
+                }
+            } else {
+                // Auto-unlock the 2 requested reward courses for the contributor for 3 Months (1 Full Semester / 90 Days)!
+                LocalDateTime rewardExpiresAt = LocalDateTime.now().plusMonths(3);
+
+                if (cr.getRequestedCourse1() != null) {
+                    upsertRewardCourseUnlock(contributor, cr.getRequestedCourse1(), cr.getRequestedTeacher1(), rewardExpiresAt);
+                }
+                if (cr.getRequestedCourse2() != null) {
+                    boolean sameCourse = cr.getRequestedCourse1() != null
+                            && cr.getRequestedCourse1().getId() != null
+                            && cr.getRequestedCourse1().getId().equals(cr.getRequestedCourse2().getId());
+                    Long t1Id = cr.getRequestedTeacher1() != null ? cr.getRequestedTeacher1().getId() : null;
+                    Long t2Id = cr.getRequestedTeacher2() != null ? cr.getRequestedTeacher2().getId() : null;
+                    boolean sameTarget = sameCourse && java.util.Objects.equals(t1Id, t2Id);
+                    if (sameTarget) {
+                        unlockedCourseRepository.flush();
+                    }
+                    upsertRewardCourseUnlock(contributor, cr.getRequestedCourse2(), cr.getRequestedTeacher2(), rewardExpiresAt);
+                }
+            }
+
+            // 3. Update contribution request
+            String c1Code = cr.getRequestedCourse1() != null ? cr.getRequestedCourse1().getCode() : "Course 1";
+            if (cr.getRequestedTeacher1() != null) {
+                c1Code += " (" + (cr.getRequestedTeacher1().getInitial() != null ? cr.getRequestedTeacher1().getInitial() : cr.getRequestedTeacher1().getName()) + ")";
+            }
+            String c2Code = cr.getRequestedCourse2() != null ? cr.getRequestedCourse2().getCode() : "Course 2";
+            if (cr.getRequestedTeacher2() != null) {
+                c2Code += " (" + (cr.getRequestedTeacher2().getInitial() != null ? cr.getRequestedTeacher2().getInitial() : cr.getRequestedTeacher2().getName()) + ")";
+            }
+            cr.setStatus(ResourceStatus.APPROVED);
+
+            String resolvedFeedback;
+            if (isCreditReward) {
+                resolvedFeedback = feedback != null && !feedback.trim().isEmpty()
+                        ? feedback.trim()
+                        : "Verified and approved! 10 Credits added to your NoteLagbe Wallet (valid for 6 months). You can unlock any course anytime!";
+            } else {
+                resolvedFeedback = feedback != null && !feedback.trim().isEmpty()
+                        ? feedback.trim()
+                        : "Verified and approved! Your 2 requested reward courses (" + c1Code + ", " + c2Code + ") have been unlocked for 3 months (1 Full Semester) free.";
+            }
+            cr.setAdminFeedback(resolvedFeedback);
+            cr.setReviewedAt(LocalDateTime.now());
+
+            ContributionRequest saved = contributionRequestRepository.save(cr);
+            String finalCourseCode = (res.getCourse() != null && res.getCourse().getCode() != null) ? res.getCourse().getCode() : "SEU";
+            Long resolvedCourseId = res.getCourse() != null ? res.getCourse().getId() : null;
+            Long resolvedTeacherId = res.getTeacher() != null ? res.getTeacher().getId() : null;
+
+            return new ApprovalTxResult(
+                    saved,
+                    res,
+                    contributor,
+                    isCreditReward,
+                    finalCourseCode,
+                    c1Code,
+                    c2Code,
+                    resolvedFeedback,
+                    resolvedCourseId,
+                    resolvedTeacherId
+            );
+        };
+
+        ApprovalTxResult result = transactionTemplate != null
+                ? transactionTemplate.execute(writeAction)
+                : writeAction.doInTransaction(null);
+
+        if (result == null || result.saved() == null) {
+            throw new ApiException("Failed to persist contribution approval.");
+        }
+
+        ContributionRequest saved = result.saved();
+        Resource res = result.res();
+        User contributor = result.contributor();
+        boolean isCreditReward = result.isCreditReward();
+        String finalCourseCode = result.finalCourseCode();
+
+        // Execute post-commit cache invalidation, REQUIRES_NEW notification, async email, and SSE sync outside DB lock
+        evictContributionCaches(finalCourseCode);
+
+        try {
+            if (contributor != null) {
+                if (isCreditReward) {
+                    notificationService.createNotification(
+                            contributor,
+                            "Academic Contribution Approved! 🪙",
+                            "Your uploaded material for " + finalCourseCode + " is verified. 10 Credits added to your NoteLagbe Wallet (valid for 6 months / 1 Course Unlock)!",
+                            "CONTRIBUTION_APPROVED",
+                            "/courses"
+                    );
+                } else {
+                    notificationService.createNotification(
+                            contributor,
+                            "Academic Contribution Approved! 🎉",
+                            "Your uploaded material for " + finalCourseCode + " is verified. " + result.c1Code() + " & " + result.c2Code() + " are now unlocked for 3 months (90 days) free!",
+                            "CONTRIBUTION_APPROVED",
+                            "/courses"
+                    );
+                }
             }
         } catch (Exception e) {
             log.warn("Failed to dispatch contribution approval notification: {}", e.getMessage());
         }
 
-        // Trigger Async Email Notification to contributor
         if (emailService != null) {
             try {
                 emailService.sendContributionApprovalEmail(
                         contributor,
                         res.getTitle(),
                         res.getCourse() != null ? res.getCourse().getCode() : "SEU Course",
-                        isCreditReward ? "10_CREDITS" : c1Code,
-                        isCreditReward ? "WALLET" : c2Code,
-                        cr.getAdminFeedback()
+                        isCreditReward ? "10_CREDITS" : result.c1Code(),
+                        isCreditReward ? "WALLET" : result.c2Code(),
+                        result.feedbackText()
                 );
             } catch (Exception e) {
                 log.warn("Failed to dispatch contribution approval email: {}", e.getMessage());
             }
         }
 
-        ContributionRequest saved = contributionRequestRepository.save(cr);
         liveSyncService.broadcast("contribution", "approved", saved.getId());
-        liveSyncService.broadcast("resource", "approved", res.getId());
-        if (res.getCourse() != null) {
-            liveSyncService.broadcast("course", "updated", res.getCourse().getId());
+        if (res != null && res.getId() != null) {
+            liveSyncService.broadcast("resource", "approved", res.getId());
         }
-        if (res.getTeacher() != null) {
-            liveSyncService.broadcast("teacher", "updated", res.getTeacher().getId());
+        if (result.courseId() != null) {
+            liveSyncService.broadcast("course", "updated", result.courseId());
         }
-        liveSyncService.broadcast("subscription", "unlocked", contributor.getId());
+        if (result.teacherId() != null) {
+            liveSyncService.broadcast("teacher", "updated", result.teacherId());
+        }
+        if (contributor != null && contributor.getId() != null) {
+            liveSyncService.broadcast("subscription", "unlocked", contributor.getId());
+        }
         return saved;
     }
 
-    @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "teachers", "teacher_details", "teacher_courses", "duplicate_slots"}, allEntries = true)
-    @Transactional
+    @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "teachers", "teacher_details", "teacher_courses", "duplicate_slots", "admin_analytics", "admin_stats"}, allEntries = true)
     public ContributionRequest rejectContribution(Long contributionId, String feedback) {
-        ContributionRequest cr = contributionRequestRepository.findByIdForUpdate(contributionId)
-                .or(() -> contributionRequestRepository.findById(contributionId))
-                .orElseThrow(() -> new ResourceNotFoundException("Contribution request not found: " + contributionId));
+        record RejectionTxResult(
+                ContributionRequest saved,
+                User contributor,
+                String fileUrl,
+                String courseCode,
+                String resourceTitle,
+                String safeFeedback,
+                Long resourceId
+        ) {}
 
-        if (cr.getStatus() == ResourceStatus.APPROVED) {
-            throw new ApiException("Contribution is already approved and cannot be rejected.");
+        TransactionCallback<RejectionTxResult> writeAction = status -> {
+            ContributionRequest cr = contributionRequestRepository.findByIdForUpdate(contributionId)
+                    .or(() -> contributionRequestRepository.findById(contributionId))
+                    .orElseThrow(() -> new ResourceNotFoundException("Contribution request not found: " + contributionId));
+
+            if (cr.getStatus() == ResourceStatus.APPROVED) {
+                throw new ApiException("Contribution is already approved and cannot be rejected.");
+            }
+
+            Resource res = cr.getUploadedResource();
+            String fileUrl = res != null ? res.getFileUrl() : null;
+            String courseCode = (res != null && res.getCourse() != null) ? res.getCourse().getCode() : "SEU";
+            String resourceTitle = res != null ? res.getTitle() : "Study Material";
+            Long resourceId = res != null ? res.getId() : null;
+
+            if (res != null) {
+                res.setStatus(ResourceStatus.REJECTED);
+                res.setFileUrl(null);
+                res.setPreviewUrl(null);
+                resourceRepository.save(res);
+            }
+
+            cr.setStatus(ResourceStatus.REJECTED);
+            String safeFeedback = feedback != null ? feedback.trim() : "";
+            cr.setAdminFeedback(safeFeedback.length() > 240 ? safeFeedback.substring(0, 237) + "..." : safeFeedback);
+            cr.setReviewedAt(LocalDateTime.now());
+
+            ContributionRequest saved = contributionRequestRepository.save(cr);
+            return new RejectionTxResult(saved, cr.getUser(), fileUrl, courseCode, resourceTitle, safeFeedback, resourceId);
+        };
+
+        RejectionTxResult result = transactionTemplate != null
+                ? transactionTemplate.execute(writeAction)
+                : writeAction.doInTransaction(null);
+
+        if (result == null || result.saved() == null) {
+            throw new ApiException("Failed to persist contribution rejection.");
         }
 
-        Resource res = cr.getUploadedResource();
-        String fileUrl = res != null ? res.getFileUrl() : null;
-        String courseCode = (res != null && res.getCourse() != null) ? res.getCourse().getCode() : "SEU";
-        String resourceTitle = res != null ? res.getTitle() : "Study Material";
+        evictContributionCaches(result.courseCode());
 
-        // 1. Permanently delete physical file from Cloud Storage asynchronously after DB commit
-        if (fileUrl != null && !fileUrl.trim().isEmpty()) {
-            schedulePhysicalFileDeletionAfterCommit(fileUrl);
+        if (result.fileUrl() != null && !result.fileUrl().trim().isEmpty()) {
+            schedulePhysicalFileDeletionAfterCommit(result.fileUrl());
         }
 
-        // 2. Safely clear fileUrl/previewUrl and mark resource REJECTED
-        if (res != null) {
-            res.setStatus(ResourceStatus.REJECTED);
-            res.setFileUrl(null);
-            res.setPreviewUrl(null);
-            resourceRepository.save(res);
-        }
-
-        cr.setStatus(ResourceStatus.REJECTED);
-        String safeFeedback = feedback != null ? feedback.trim() : "";
-        // Defensive guard: if MySQL/TiDB column is still legacy VARCHAR(255), never exceed 240 chars
-        cr.setAdminFeedback(safeFeedback.length() > 240 ? safeFeedback.substring(0, 237) + "..." : safeFeedback);
-        cr.setReviewedAt(LocalDateTime.now());
-
-        // 3. Send in-app notification to contributor with full rejection reason
         try {
-            User contributor = cr.getUser();
+            User contributor = result.contributor();
             if (contributor != null) {
+                String safeFeedback = result.safeFeedback();
                 String reason = !safeFeedback.isEmpty()
                         ? safeFeedback
                         : "Submission does not meet curriculum or quality standards.";
                 String clippedReason = reason.length() > 180 ? reason.substring(0, 177) + "..." : reason;
+                String resourceTitle = result.resourceTitle();
                 String safeResTitle = resourceTitle != null && resourceTitle.length() > 60
                         ? resourceTitle.substring(0, 57) + "..." : (resourceTitle != null ? resourceTitle : "Material");
                 notificationService.createNotification(
                         contributor,
                         "Submission Declined: " + safeResTitle,
-                        "Your contribution for " + courseCode + " was declined. Reason: " + clippedReason,
+                        "Your contribution for " + result.courseCode() + " was declined. Reason: " + clippedReason,
                         "CONTRIBUTION_REJECTED",
                         "/contribute"
                 );
@@ -593,11 +726,10 @@ public class ContributionService {
             log.warn("Failed to dispatch contribution rejection notification: {}", e.getMessage());
         }
 
-        ContributionRequest saved = contributionRequestRepository.save(cr);
-        resourceDuplicateService.evictCourse(courseCode);
+        ContributionRequest saved = result.saved();
         liveSyncService.broadcast("contribution", "rejected", saved.getId());
-        if (res != null) {
-            liveSyncService.broadcast("resource", "deleted", res.getId());
+        if (result.resourceId() != null) {
+            liveSyncService.broadcast("resource", "deleted", result.resourceId());
         }
         return saved;
     }
@@ -643,7 +775,7 @@ public class ContributionService {
         deleteContributionWithDetails(contributionId);
     }
 
-    @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "teachers", "teacher_details", "teacher_courses", "duplicate_slots"}, allEntries = true)
+    @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "teachers", "teacher_details", "teacher_courses", "duplicate_slots", "admin_analytics", "admin_stats"}, allEntries = true)
     @Transactional
     public Map<String, Object> deleteContributionWithDetails(Long contributionId) {
         ContributionRequest cr = contributionRequestRepository.findByIdForUpdate(contributionId)
@@ -654,6 +786,7 @@ public class ContributionService {
         String studentEmail = cr.getUser() != null ? cr.getUser().getEmail() : "";
         String title = res != null ? res.getTitle() : "Material";
         String courseCode = (res != null && res.getCourse() != null) ? res.getCourse().getCode() : "N/A";
+        Long resourceId = res != null ? res.getId() : null;
 
         boolean shouldDeleteResource = res != null && res.getStatus() != ResourceStatus.APPROVED;
         if (shouldDeleteResource && res.getFileUrl() != null && !res.getFileUrl().trim().isEmpty()) {
@@ -664,11 +797,13 @@ public class ContributionService {
         if (shouldDeleteResource) {
             resourceRepository.delete(res);
         }
-        resourceDuplicateService.evictCourse(courseCode);
-        liveSyncService.broadcast("contribution", "deleted", contributionId);
-        if (shouldDeleteResource) {
-            liveSyncService.broadcast("resource", "deleted", res.getId());
-        }
+        runAfterCommit(() -> {
+            evictContributionCaches(courseCode);
+            liveSyncService.broadcast("contribution", "deleted", contributionId);
+            if (shouldDeleteResource && resourceId != null) {
+                liveSyncService.broadcast("resource", "deleted", resourceId);
+            }
+        });
         return Map.of(
                 "id", contributionId,
                 "studentName", studentName,

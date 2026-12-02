@@ -15,7 +15,7 @@ import { useLanguage } from "@/context/LanguageContext";
 import { useTheme } from "@/context/ThemeContext";
 import NotificationBell from "@/components/NotificationBell";
 import BrandLogo from "@/components/BrandLogo";
-import { api, ChatMessageDto, warmupBackend, getToken } from "@/lib/api";
+import { api, ChatMessageDto, warmupBackend, getToken, clearClientApiCache } from "@/lib/api";
 import { notifyDataChanged, useDataSync } from "@/lib/sync";
 import {
   Calendar,
@@ -492,7 +492,18 @@ export default function AdminDashboardPage() {
   // Financial Waivers States
   const [waiverStatusFilter, setWaiverStatusFilter] = useState<"PENDING" | "APPROVED" | "REJECTED" | "ALL">("PENDING");
   const [waiverSearch, setWaiverSearch] = useState("");
-  const [processingQueueKey, setProcessingQueueKey] = useState<string | null>(null);
+  const [processingQueueKeys, setProcessingQueueKeys] = useState<Record<string, boolean>>({});
+  const processingQueueKeysRef = useRef<Record<string, boolean>>({});
+  const setQueueKeyBusy = useCallback((key: string, busy: boolean) => {
+    if (busy) {
+      processingQueueKeysRef.current = { ...processingQueueKeysRef.current, [key]: true };
+    } else {
+      const next = { ...processingQueueKeysRef.current };
+      delete next[key];
+      processingQueueKeysRef.current = next;
+    }
+    setProcessingQueueKeys(processingQueueKeysRef.current);
+  }, []);
 
   // Campus Notice Board States
   const [noticeSearch, setNoticeSearch] = useState("");
@@ -941,9 +952,12 @@ export default function AdminDashboardPage() {
     const prevPayments = payments;
     const feedback = rejectPaymentNotes.trim() || "Payment could not be verified in mobile banking statement.";
 
-    // 1. Instantly close modal and optimistically update UI (0ms delay)
+    const actionKey = `payment-${id}`;
+    if (processingQueueKeysRef.current[actionKey]) return;
+
+    // 1. Instantly close modal and lock only this payment row
     setRejectingPayment(null);
-    setProcessingQueueKey(`payment-${id}`);
+    setQueueKeyBusy(actionKey, true);
     markSelfQueueMutation();
 
     setPayments((prev) =>
@@ -969,12 +983,13 @@ export default function AdminDashboardPage() {
     try {
       const updated = await api.admin.rejectPayment(id, feedback);
       applyStatusUpdate(setPayments, id, updated, "REJECTED");
+      clearClientApiCache();
       notifyDataChanged("payment", "rejected", id);
     } catch (err: any) {
       setPayments(prevPayments);
       toast.error(err.message || "Failed to reject payment on server. Restored to pending.");
     } finally {
-      setProcessingQueueKey(null);
+      setQueueKeyBusy(actionKey, false);
     }
   };
 
@@ -1218,55 +1233,44 @@ export default function AdminDashboardPage() {
   const handleConfirmRejectModal = async () => {
     if (!rejectingContribution) return;
     const id = rejectingContribution.id;
+    const actionKey = `contribution-${id}`;
+    if (processingQueueKeysRef.current[actionKey]) return;
     const uploadedResId = rejectingContribution.uploadedResource?.id;
-    const prevContributions = contributions;
-    const prevResources = resources;
     const feedback = rejectFeedback.trim() || "Submission does not meet quality or curriculum standards.";
 
-    // 1. Instantly close modal and optimistically update UI (0ms delay)
-    setRejectingContribution(null);
-    setProcessingQueueKey(`contribution-${id}`);
+    setQueueKeyBusy(actionKey, true);
     markSelfQueueMutation();
 
-    setContributions((prev) =>
-      prev.map((c) =>
-        c.id === id
-          ? {
-              ...c,
-              status: "REJECTED" as const,
-              adminFeedback: feedback,
-              reviewedAt: new Date().toISOString(),
-            }
-          : c
-      )
-    );
-    if (uploadedResId) {
-      setResources((prev) => prev.filter((r) => r.id !== uploadedResId));
-    }
-
-    toast.success(
-      language === "bn"
-        ? "সাবমিশন বাতিল করা হয়েছে!"
-        : "Contribution rejected and file purged!"
-    );
-
-    // 2. Background persistence to server
     try {
       const updated = await api.admin.rejectContribution(id, feedback);
-      applyStatusUpdate(setContributions, id, updated, "REJECTED");
+      applyStatusUpdate(setContributions, id, updated ?? { ...rejectingContribution, status: "REJECTED" as const, adminFeedback: feedback, reviewedAt: new Date().toISOString() }, "REJECTED");
+      if (uploadedResId) {
+        setResources((prev) => prev.filter((r) => r.id !== uploadedResId));
+      }
+      setStats((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              pendingContributions: Math.max(0, (prev.pendingContributions || 0) - 1),
+            }
+          : prev
+      );
+      setRejectingContribution(null);
+      clearClientApiCache();
+      invalidateDuplicateSlotCache(rejectingContribution.courseCode);
       notifyDataChanged("contribution", "rejected", id);
       if (uploadedResId) {
         notifyDataChanged("resource", "deleted", uploadedResId);
       }
+      toast.success(
+        language === "bn"
+          ? "সাবমিশন বাতিল করা হয়েছে এবং ডাটাবেজে আপডেট হয়েছে!"
+          : "Contribution rejected and saved to database!"
+      );
     } catch (err: any) {
-      // Rollback on network failure
-      setContributions(prevContributions);
-      if (uploadedResId) {
-        setResources(prevResources);
-      }
-      toast.error(err.message || "Failed to reject contribution on server. Restored to pending.");
+      toast.error(err.message || "Failed to reject contribution on server.");
     } finally {
-      setProcessingQueueKey(null);
+      setQueueKeyBusy(actionKey, false);
     }
   };
 
@@ -1312,10 +1316,14 @@ export default function AdminDashboardPage() {
       return;
     }
 
+    const targetId = editingContribution.id;
+    const actionKey = `contribution-${targetId}`;
+    if (processingQueueKeysRef.current[actionKey]) return;
+
     setSavingContributionEdit(true);
-    setProcessingQueueKey(`contribution-${editingContribution.id}`);
+    setQueueKeyBusy(actionKey, true);
     try {
-      const updated = await api.admin.approveContribution(editingContribution.id, {
+      const updated = await api.admin.approveContribution(targetId, {
         title: contribEditTitle.trim(),
         teacherId: contribEditTeacherId === "0" || !contribEditTeacherId ? null : Number(contribEditTeacherId),
         resourceType: contribEditType,
@@ -1325,7 +1333,6 @@ export default function AdminDashboardPage() {
         feedback: contribEditFeedback.trim(),
       });
 
-      const targetId = editingContribution.id;
       const resourceId = updated?.uploadedResource?.id ?? editingContribution.uploadedResource?.id;
       setContributions((prev) =>
         prev.map((c) => (c.id === targetId ? (updated ?? { ...c, status: "APPROVED" }) : c))
@@ -1337,8 +1344,18 @@ export default function AdminDashboardPage() {
             : [updated.uploadedResource, ...prev]
         );
       }
+      setStats((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              pendingContributions: Math.max(0, (prev.pendingContributions || 0) - 1),
+              totalResources: (prev.totalResources || 0) + 1,
+            }
+          : prev
+      );
       markSelfQueueMutation();
-      invalidateDuplicateSlotCache();
+      clearClientApiCache();
+      invalidateDuplicateSlotCache(contribEditCourseCode.trim());
       notifyDataChanged("contribution", "approved", targetId);
       notifyDataChanged("subscription", "unlocked", targetId);
       notifyDataChanged("resource", "approved", resourceId);
@@ -1346,14 +1363,14 @@ export default function AdminDashboardPage() {
         notifyDataChanged("course", "updated", contribEditCourseCode.trim());
       }
       confetti({ particleCount: 70, spread: 80, origin: { y: 0.6 } });
-      toast.success("Contribution updated and approved! Published with correct details.");
+      toast.success("Contribution updated, saved to database, and approved!");
       setEditingContribution(null);
       void refreshVerificationQueues({ includeResources: true });
     } catch (err: any) {
       toast.error(err.message || "Failed to update and approve contribution");
     } finally {
       setSavingContributionEdit(false);
-      setProcessingQueueKey(null);
+      setQueueKeyBusy(actionKey, false);
     }
   };
 
@@ -2180,16 +2197,25 @@ export default function AdminDashboardPage() {
 
   const handleSaveResource = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingResource) return;
+
+    const cleanTitle = resTitle.trim();
+    const resolvedFileUrl = (resFileUrl.trim() || editingResource?.fileUrl || "").trim();
+
     if (!resCourseCode) {
       toast.error("Please select a target course for the material");
       return;
     }
-    if (!resTitle.trim()) {
-      toast.error("Please enter a title for the material");
+    if (cleanTitle.length < 3 || cleanTitle.length > 150) {
+      toast.error("Material title must be between 3 and 150 characters");
       return;
     }
-    if (!resFileUrl.trim()) {
+    if (!resolvedFileUrl) {
       toast.error("Please upload a file or document from your device");
+      return;
+    }
+    if (resolvedFileUrl.length > 1000) {
+      toast.error("Uploaded file URL exceeds the 1000 character limit");
       return;
     }
 
@@ -2198,9 +2224,8 @@ export default function AdminDashboardPage() {
       return;
     }
 
-    const resolvedFileUrl = resFileUrl.trim() || editingResource?.fileUrl || "";
     const payload: any = {
-      title: resTitle.trim(),
+      title: cleanTitle,
       type: resType,
       fileUrl: resolvedFileUrl,
       previewUrl: resolvedFileUrl,
@@ -2213,83 +2238,76 @@ export default function AdminDashboardPage() {
     const matchedCourse = courses.find((c) => c.code?.toUpperCase() === resCourseCode.toUpperCase());
     const matchedTeacher = teachers.find((t) => Number(t.id) === Number(resTeacherId));
 
-    if (editingResource) {
-      const targetId = editingResource.id;
-      const prevResource = editingResource;
-      const optimisticUpdated = {
-        ...editingResource,
-        ...payload,
-        course: matchedCourse || editingResource.course,
-        teacher: matchedTeacher || editingResource.teacher,
-      };
+    setSavingResource(true);
+    try {
+      let savedRecord: any;
+      if (editingResource) {
+        const targetId = editingResource.id;
+        savedRecord = await api.admin.updateResource(targetId, payload);
+        const mergedUpdated = {
+          ...editingResource,
+          ...payload,
+          ...(savedRecord || {}),
+          course: savedRecord?.course || matchedCourse || editingResource.course,
+          teacher: savedRecord?.teacher !== undefined ? savedRecord.teacher : matchedTeacher || editingResource.teacher,
+        };
+        setResources((prev) => prev.map((r) => (r.id === targetId ? mergedUpdated : r)));
+        invalidateDuplicateSlotCache(payload.courseCode);
+        clearClientApiCache();
+        notifyDataChanged("resource", "updated", targetId);
+        toast.success("Resource updated and saved to database!");
+      } else {
+        savedRecord = await api.admin.createResource(payload);
+        const persistedNew = {
+          ...payload,
+          ...(savedRecord || {}),
+          course: savedRecord?.course || matchedCourse || { code: resCourseCode, name: resCourseCode },
+          teacher: savedRecord?.teacher !== undefined ? savedRecord.teacher : matchedTeacher || null,
+          status: savedRecord?.status || "APPROVED",
+          createdAt: savedRecord?.createdAt || new Date().toISOString(),
+        };
+        setResources((prev) =>
+          persistedNew.id && prev.some((r) => r.id === persistedNew.id)
+            ? prev.map((r) => (r.id === persistedNew.id ? persistedNew : r))
+            : [persistedNew, ...prev]
+        );
+        setStats((prev: any) =>
+          prev
+            ? {
+                ...prev,
+                totalResources: (prev.totalResources || 0) + 1,
+              }
+            : prev
+        );
+        invalidateDuplicateSlotCache(payload.courseCode);
+        clearClientApiCache();
+        notifyDataChanged("resource", "created", savedRecord?.id || payload.title);
+        confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
+        toast.success("New academic material saved to database!");
+      }
 
-      // 1. Instant 0ms Optimistic UI update
-      setResources((prev) => prev.map((r) => (r.id === targetId ? optimisticUpdated : r)));
+      // Update course/faculty video ONLY if the video input was actually modified by admin
+      const cleanVid = (resCourseVideoUrl || "").trim();
+      const initialVid = (initialResCourseVideoRef.current || "").trim();
+      if (resCourseCode && cleanVid !== initialVid) {
+        setCourses((prev) =>
+          prev.map((c) =>
+            c.code?.toUpperCase() === resCourseCode.toUpperCase()
+              ? { ...c, videoUrl: cleanVid ? cleanVid : null }
+              : c
+          )
+        );
+        const videoPromise = resTeacherId
+          ? api.admin.updateTeacherCourseVideo(Number(resTeacherId), resCourseCode, cleanVid || null)
+          : api.admin.updateCourse(resCourseCode, { videoUrl: cleanVid || "" });
+        videoPromise.catch(() => {});
+      }
+
       closeResourceModal();
-      toast.success("Resource updated successfully!");
-
-      // 2. Perform API call in background without blocking UI
-      api.admin.updateResource(targetId, payload)
-        .then((updated) => {
-          if (updated) {
-            setResources((prev) => prev.map((r) => (r.id === targetId ? { ...optimisticUpdated, ...updated } : r)));
-          }
-          invalidateDuplicateSlotCache();
-          notifyDataChanged("resource", "updated", targetId);
-        })
-        .catch((err: any) => {
-          // Rollback on error
-          setResources((prev) => prev.map((r) => (r.id === targetId ? prevResource : r)));
-          toast.error(err.message || "Failed to update resource");
-        });
-    } else {
-      const tempId = Date.now();
-      const optimisticNew = {
-        id: tempId,
-        ...payload,
-        course: matchedCourse || { code: resCourseCode, name: resCourseCode },
-        teacher: matchedTeacher || null,
-        status: "APPROVED",
-        createdAt: new Date().toISOString(),
-      };
-
-      // 1. Instant 0ms Optimistic UI update
-      setResources((prev) => [optimisticNew, ...prev]);
-      closeResourceModal();
-      confetti({ particleCount: 50, spread: 60, origin: { y: 0.7 } });
-      toast.success("New academic material uploaded successfully!");
-
-      // 2. Perform API call in background without blocking UI
-      api.admin.createResource(payload)
-        .then((created) => {
-          if (created?.id) {
-            setResources((prev) => prev.map((r) => (r.id === tempId ? created : r)));
-            notifyDataChanged("resource", "created", payload.title);
-          }
-          invalidateDuplicateSlotCache(payload.courseCode);
-        })
-        .catch((err: any) => {
-          // Rollback on error
-          setResources((prev) => prev.filter((r) => r.id !== tempId));
-          toast.error(err.message || "Failed to save resource");
-        });
-    }
-
-    // Update course/faculty video ONLY if the video input was actually modified by admin
-    const cleanVid = (resCourseVideoUrl || "").trim();
-    const initialVid = (initialResCourseVideoRef.current || "").trim();
-    if (resCourseCode && cleanVid !== initialVid) {
-      setCourses((prev) =>
-        prev.map((c) =>
-          c.code?.toUpperCase() === resCourseCode.toUpperCase()
-            ? { ...c, videoUrl: cleanVid ? cleanVid : null }
-            : c
-        )
-      );
-      const videoPromise = resTeacherId
-        ? api.admin.updateTeacherCourseVideo(Number(resTeacherId), resCourseCode, cleanVid || null)
-        : api.admin.updateCourse(resCourseCode, { videoUrl: cleanVid || "" });
-      videoPromise.catch(() => {});
+    } catch (err: any) {
+      toast.error(err.message || (editingResource ? "Failed to update resource in database" : "Failed to save material to database"));
+    } finally {
+      setSavingResource(false);
     }
   };
 
@@ -3396,7 +3414,7 @@ export default function AdminDashboardPage() {
   };
 
   const handleOpenPaymentApproveModal = (p: any) => {
-    if (processingQueueKey) return;
+    if (processingQueueKeysRef.current[`payment-${p.id}`]) return;
     setPaymentToApprove(p);
   };
 
@@ -3409,13 +3427,13 @@ export default function AdminDashboardPage() {
 
   const handleConfirmPaymentApprove = async (id: number, notes: string) => {
     const actionKey = `payment-${id}`;
-    if (isApprovingPaymentModal || processingQueueKey) return;
+    if (isApprovingPaymentModal || processingQueueKeysRef.current[actionKey]) return;
     const targetItem = payments.find((p) => p.id === id);
     if (!targetItem) return;
 
     const prevPayments = payments;
     markSelfQueueMutation();
-    setProcessingQueueKey(actionKey);
+    setQueueKeyBusy(actionKey, true);
     setIsApprovingPaymentModal(true);
 
     // Instant optimistic update (0ms UI latency)
@@ -3432,6 +3450,7 @@ export default function AdminDashboardPage() {
     try {
       const updated = await api.admin.approvePayment(id, notes);
       applyStatusUpdate(setPayments, id, updated, "APPROVED");
+      clearClientApiCache();
       notifyDataChanged("payment", "approved", id);
       confetti({ particleCount: 75, spread: 80, origin: { y: 0.6 } });
       toast.success(
@@ -3445,12 +3464,12 @@ export default function AdminDashboardPage() {
       toast.error(err.message || "Failed to approve payment. Restored to pending.");
     } finally {
       setIsApprovingPaymentModal(false);
-      setProcessingQueueKey(null);
+      setQueueKeyBusy(actionKey, false);
     }
   };
 
   const handleRejectPayment = (id: number) => {
-    if (processingQueueKey) return;
+    if (processingQueueKeysRef.current[`payment-${id}`]) return;
     const found = payments.find((p) => p.id === id);
     if (found) {
       handleOpenRejectPaymentModal(found);
@@ -3461,37 +3480,12 @@ export default function AdminDashboardPage() {
 
   const handleApproveContribution = async (id: number) => {
     const actionKey = `contribution-${id}`;
-    if (processingQueueKey) return;
+    if (processingQueueKeysRef.current[actionKey]) return;
     const targetItem = contributions.find((c) => c.id === id);
     if (!targetItem) return;
 
-    const prevContributions = contributions;
-    const prevResources = resources;
-
-    // Instant optimistic update (0ms delay - instantly moves from pending to published)
     markSelfQueueMutation();
-    setProcessingQueueKey(actionKey);
-
-    const optimisticUpdated = {
-      ...targetItem,
-      status: "APPROVED" as const,
-      reviewedAt: new Date().toISOString(),
-    };
-    applyStatusUpdate(setContributions, id, optimisticUpdated, "APPROVED");
-
-    if (targetItem.uploadedResource?.id) {
-      const resId = targetItem.uploadedResource.id;
-      setResources((prev) =>
-        prev.map((r) => (r.id === resId ? { ...r, status: "APPROVED" as const } : r))
-      );
-    }
-
-    confetti({ particleCount: 70, spread: 80, origin: { y: 0.6 } });
-    toast.success(
-      targetItem?.rewardType === "WALLET_10_CREDITS"
-        ? "Contribution approved! Resource published & 10 credits added to student's wallet."
-        : "Contribution approved! Resource is published and student's 2 reward courses unlocked."
-    );
+    setQueueKeyBusy(actionKey, true);
 
     try {
       let updated: any;
@@ -3499,38 +3493,74 @@ export default function AdminDashboardPage() {
         updated = await api.admin.approveContribution(id);
       } catch (firstErr: any) {
         if (/waking up|timed out|timeout|sleep|সংযোগ/i.test(firstErr?.message || "")) {
-          await new Promise((r) => setTimeout(r, 1200));
+          await new Promise((r) => setTimeout(r, 800));
           updated = await api.admin.approveContribution(id);
         } else {
           throw firstErr;
         }
       }
 
-      applyStatusUpdate(setContributions, id, updated, "APPROVED");
-      if (updated?.uploadedResource?.id) {
+      applyStatusUpdate(
+        setContributions,
+        id,
+        updated ?? {
+          ...targetItem,
+          status: "APPROVED" as const,
+          reviewedAt: new Date().toISOString(),
+        },
+        "APPROVED"
+      );
+
+      const approvedResource = updated?.uploadedResource;
+      const targetResId = approvedResource?.id ?? targetItem.uploadedResource?.id;
+      if (targetResId) {
         setResources((prev) =>
-          prev.some((r) => r.id === updated.uploadedResource.id)
-            ? prev.map((r) => (r.id === updated.uploadedResource.id ? updated.uploadedResource : r))
-            : [updated.uploadedResource, ...prev]
+          prev.some((r) => r.id === targetResId)
+            ? prev.map((r) =>
+                r.id === targetResId
+                  ? (approvedResource ? approvedResource : { ...r, status: "APPROVED" as const })
+                  : r
+              )
+            : approvedResource
+              ? [approvedResource, ...prev]
+              : prev
         );
       }
+
+      setStats((prev: any) =>
+        prev
+          ? {
+              ...prev,
+              pendingContributions: Math.max(0, (prev.pendingContributions || 0) - 1),
+              totalResources: (prev.totalResources || 0) + 1,
+            }
+          : prev
+      );
+
+      clearClientApiCache();
+      invalidateDuplicateSlotCache(targetItem?.courseCode || approvedResource?.course?.code);
       notifyDataChanged("contribution", "approved", id);
       notifyDataChanged("subscription", "unlocked", id);
-      notifyDataChanged("resource", "approved", id);
+      notifyDataChanged("resource", "approved", targetResId || id);
       if (targetItem?.courseCode) {
         notifyDataChanged("course", "updated", targetItem.courseCode);
       }
+
+      confetti({ particleCount: 70, spread: 80, origin: { y: 0.6 } });
+      toast.success(
+        targetItem?.rewardType === "WALLET_10_CREDITS"
+          ? "Contribution approved & saved to database! Resource published & 10 credits added to student's wallet."
+          : "Contribution approved & saved to database! Resource published & 2 reward courses unlocked."
+      );
     } catch (err: any) {
-      setContributions(prevContributions);
-      setResources(prevResources);
-      toast.error(err.message || "Failed to approve contribution on server. Restored to pending.");
+      toast.error(err.message || "Failed to approve contribution on server.");
     } finally {
-      setProcessingQueueKey(null);
+      setQueueKeyBusy(actionKey, false);
     }
   };
 
   const handleRejectContribution = (id: number) => {
-    if (processingQueueKey) return;
+    if (processingQueueKeysRef.current[`contribution-${id}`]) return;
     const found = contributions.find((c) => c.id === id);
     if (found) {
       handleOpenRejectModal(found);
@@ -3541,15 +3571,13 @@ export default function AdminDashboardPage() {
 
   const handleApproveWaiver = async (id: number) => {
     const actionKey = `waiver-${id}`;
-    if (processingQueueKey) return;
+    if (processingQueueKeysRef.current[actionKey]) return;
     const targetItem = waivers.find((w) => w.id === id);
     if (!targetItem) return;
 
-    const prevWaivers = waivers;
     markSelfQueueMutation();
-    setProcessingQueueKey(actionKey);
+    setQueueKeyBusy(actionKey, true);
 
-    // Instant optimistic update
     setWaivers((prev) =>
       prev.map((w) => (w.id === id ? { ...w, status: "APPROVED" as const } : w))
     );
@@ -3569,17 +3597,19 @@ export default function AdminDashboardPage() {
         }
       }
       applyStatusUpdate(setWaivers, id, updated, "APPROVED");
+      clearClientApiCache();
       notifyDataChanged("waiver", "approved", id);
     } catch (err: any) {
-      setWaivers(prevWaivers);
+      setWaivers((prev) => prev.map((w) => (w.id === id ? targetItem : w)));
       toast.error(err.message || "Failed to approve waiver. Restored to pending.");
     } finally {
-      setProcessingQueueKey(null);
+      setQueueKeyBusy(actionKey, false);
     }
   };
 
   const handleRejectWaiver = (id: number) => {
-    if (processingQueueKey) return;
+    const actionKey = `waiver-${id}`;
+    if (processingQueueKeysRef.current[actionKey]) return;
     openDeleteConfirm({
       title: "Decline Financial Waiver",
       itemType: "Waiver",
@@ -3587,11 +3617,10 @@ export default function AdminDashboardPage() {
       warningText: "Are you sure you want to decline this financial waiver application?",
       confirmButtonText: "Decline Application",
       onConfirm: async () => {
-        const prevWaivers = waivers;
-        setProcessingQueueKey(`waiver-${id}`);
+        const snapshotItem = waivers.find((w) => w.id === id);
+        setQueueKeyBusy(actionKey, true);
         markSelfQueueMutation();
 
-        // Instant optimistic update
         setWaivers((prev) =>
           prev.map((w) => (w.id === id ? { ...w, status: "REJECTED" as const } : w))
         );
@@ -3600,13 +3629,16 @@ export default function AdminDashboardPage() {
         try {
           const updated = await api.admin.rejectWaiver(id, "Declined based on quota availability.");
           applyStatusUpdate(setWaivers, id, updated, "REJECTED");
+          clearClientApiCache();
           notifyDataChanged("waiver", "rejected", id);
         } catch (err: any) {
-          setWaivers(prevWaivers);
+          if (snapshotItem) {
+            setWaivers((prev) => prev.map((w) => (w.id === id ? snapshotItem : w)));
+          }
           toast.error(err.message || "Failed to decline waiver. Restored to pending.");
           throw err;
         } finally {
-          setProcessingQueueKey(null);
+          setQueueKeyBusy(actionKey, false);
         }
       },
     });
@@ -3614,12 +3646,11 @@ export default function AdminDashboardPage() {
 
   const handleApproveReview = async (id: number) => {
     const actionKey = `review-${id}`;
-    if (processingQueueKey) return;
-    const prevReviews = adminReviews;
+    if (processingQueueKeysRef.current[actionKey]) return;
+    const snapshotItem = adminReviews.find((r) => r.id === id);
     markSelfQueueMutation();
-    setProcessingQueueKey(actionKey);
+    setQueueKeyBusy(actionKey, true);
 
-    // Instant optimistic update
     setAdminReviews((prev) =>
       prev.map((r) => (r.id === id ? { ...r, status: "APPROVED" as const } : r))
     );
@@ -3628,23 +3659,25 @@ export default function AdminDashboardPage() {
     try {
       const updated = await api.admin.approveReview(id);
       applyStatusUpdate(setAdminReviews, id, updated, "APPROVED");
+      clearClientApiCache();
       notifyDataChanged("review", "approved", id);
     } catch (err: any) {
-      setAdminReviews(prevReviews);
+      if (snapshotItem) {
+        setAdminReviews((prev) => prev.map((r) => (r.id === id ? snapshotItem : r)));
+      }
       toast.error(err.message || "Failed to approve review. Restored to pending.");
     } finally {
-      setProcessingQueueKey(null);
+      setQueueKeyBusy(actionKey, false);
     }
   };
 
   const handleRejectReview = async (id: number) => {
     const actionKey = `review-${id}`;
-    if (processingQueueKey) return;
-    const prevReviews = adminReviews;
+    if (processingQueueKeysRef.current[actionKey]) return;
+    const snapshotItem = adminReviews.find((r) => r.id === id);
     markSelfQueueMutation();
-    setProcessingQueueKey(actionKey);
+    setQueueKeyBusy(actionKey, true);
 
-    // Instant optimistic update
     setAdminReviews((prev) =>
       prev.map((r) => (r.id === id ? { ...r, status: "REJECTED" as const } : r))
     );
@@ -3653,17 +3686,21 @@ export default function AdminDashboardPage() {
     try {
       const updated = await api.admin.rejectReview(id);
       applyStatusUpdate(setAdminReviews, id, updated, "REJECTED");
+      clearClientApiCache();
       notifyDataChanged("review", "rejected", id);
     } catch (err: any) {
-      setAdminReviews(prevReviews);
+      if (snapshotItem) {
+        setAdminReviews((prev) => prev.map((r) => (r.id === id ? snapshotItem : r)));
+      }
       toast.error(err.message || "Failed to reject review. Restored to pending.");
     } finally {
-      setProcessingQueueKey(null);
+      setQueueKeyBusy(actionKey, false);
     }
   };
 
   const handleDeleteReview = (id: number) => {
-    if (processingQueueKey) return;
+    const actionKey = `review-${id}`;
+    if (processingQueueKeysRef.current[actionKey]) return;
     openDeleteConfirm({
       title: "Permanently Delete Faculty Review",
       itemType: "Review",
@@ -3671,11 +3708,12 @@ export default function AdminDashboardPage() {
       warningText: "Are you sure you want to permanently delete this faculty review? It will be completely removed from public view and database.",
       confirmButtonText: "Delete Review",
       onConfirm: async () => {
-        setProcessingQueueKey(`review-${id}`);
+        setQueueKeyBusy(actionKey, true);
         try {
           await api.admin.deleteReview(id);
           setAdminReviews((prev) => prev.filter((r) => r.id !== id));
           markSelfQueueMutation();
+          clearClientApiCache();
           notifyDataChanged("review", "deleted", id);
           toast.success("Review deleted permanently");
           showDeleteSuccess("Review Deleted Successfully!", "The faculty review has been permanently erased.", `Review #${id}`);
@@ -3684,7 +3722,7 @@ export default function AdminDashboardPage() {
           toast.error(err.message || "Failed to delete review");
           throw err;
         } finally {
-          setProcessingQueueKey(null);
+          setQueueKeyBusy(actionKey, false);
         }
       },
     });
@@ -5967,7 +6005,7 @@ export default function AdminDashboardPage() {
                   {pendingReviewsList.length > 0 ? (
                     <div className="space-y-2.5">
                       {pendingReviewsList.slice(0, 5).map((rev) => {
-                        const isBusy = processingQueueKey === `review-${rev.id}`;
+                        const isBusy = Boolean(processingQueueKeys[`review-${rev.id}`]);
                         return (
                           <div
                             key={rev.id}
@@ -6000,7 +6038,7 @@ export default function AdminDashboardPage() {
                             <div className="flex items-center gap-1.5 shrink-0">
                               <button
                                 type="button"
-                                disabled={Boolean(processingQueueKey)}
+                                disabled={isBusy}
                                 onClick={() => handleApproveReview(rev.id)}
                                 title="Approve & Publish"
                                 className="p-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white transition-colors cursor-pointer"
@@ -6009,7 +6047,7 @@ export default function AdminDashboardPage() {
                               </button>
                               <button
                                 type="button"
-                                disabled={Boolean(processingQueueKey)}
+                                disabled={isBusy}
                                 onClick={() => handleRejectReview(rev.id)}
                                 title="Reject"
                                 className="p-1.5 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-50 text-rose-500 dark:text-rose-400 border border-rose-500/30 transition-colors cursor-pointer"
@@ -7149,7 +7187,7 @@ export default function AdminDashboardPage() {
               format12HourDateTime={format12HourDateTime}
               handleToggleSubscriptionPause={handleToggleSubscriptionPause}
               pausingSubId={pausingSubId}
-              processingQueueKey={processingQueueKey}
+              processingQueueKeys={processingQueueKeys}
               handleOpenPaymentApproveModal={handleOpenPaymentApproveModal}
               handleOpenRejectPaymentModal={handleOpenRejectPaymentModal}
             />
@@ -7474,7 +7512,7 @@ export default function AdminDashboardPage() {
                             <>
                               <button
                                 type="button"
-                                disabled={Boolean(processingQueueKey)}
+                                disabled={Boolean(processingQueueKeys[`contribution-${c.id}`])}
                                 onClick={() => handleOpenEditContributionModal(c)}
                                 className="px-3.5 py-2.5 rounded-xl font-bold text-xs bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white shadow-md shadow-blue-600/25 flex items-center gap-1.5 cursor-pointer"
                                 title="Edit title, faculty initial or details before approving"
@@ -7484,20 +7522,20 @@ export default function AdminDashboardPage() {
                               </button>
                               <button
                                 type="button"
-                                disabled={Boolean(processingQueueKey)}
+                                disabled={Boolean(processingQueueKeys[`contribution-${c.id}`])}
                                 onClick={() => handleApproveContribution(c.id)}
                                 className="px-3.5 py-2.5 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white shadow-md shadow-emerald-600/25 flex items-center gap-1.5 cursor-pointer"
                               >
-                                {processingQueueKey === `contribution-${c.id}` ? (
+                                {processingQueueKeys[`contribution-${c.id}`] ? (
                                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
                                 ) : (
                                   <Check className="w-3.5 h-3.5" />
                                 )}
-                                <span>{processingQueueKey === `contribution-${c.id}` ? "Approving..." : "Quick Approve"}</span>
+                                <span>{processingQueueKeys[`contribution-${c.id}`] ? "Approving..." : "Quick Approve"}</span>
                               </button>
                               <button
                                 type="button"
-                                disabled={Boolean(processingQueueKey)}
+                                disabled={Boolean(processingQueueKeys[`contribution-${c.id}`])}
                                 onClick={() => handleRejectContribution(c.id)}
                                 className="px-3.5 py-2.5 rounded-xl font-bold text-xs bg-rose-950/40 hover:bg-rose-900/60 disabled:opacity-50 text-rose-400 border border-rose-800/60 cursor-pointer"
                               >
@@ -7768,20 +7806,20 @@ export default function AdminDashboardPage() {
                             <>
                               <button
                                 type="button"
-                                disabled={Boolean(processingQueueKey)}
+                                disabled={Boolean(processingQueueKeys[`waiver-${w.id}`])}
                                 onClick={() => handleApproveWaiver(w.id)}
                                 className="px-4 py-2.5 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white shadow-md shadow-emerald-600/25 flex items-center gap-1.5 cursor-pointer"
                               >
-                                {processingQueueKey === `waiver-${w.id}` ? (
+                                {processingQueueKeys[`waiver-${w.id}`] ? (
                                   <Loader2 className="w-4 h-4 animate-spin" />
                                 ) : (
                                   <Check className="w-4 h-4" />
                                 )}
-                                <span>{processingQueueKey === `waiver-${w.id}` ? "Granting..." : "Accept & Grant 6"}</span>
+                                <span>{processingQueueKeys[`waiver-${w.id}`] ? "Granting..." : "Accept & Grant 6"}</span>
                               </button>
                               <button
                                 type="button"
-                                disabled={Boolean(processingQueueKey)}
+                                disabled={Boolean(processingQueueKeys[`waiver-${w.id}`])}
                                 onClick={() => handleRejectWaiver(w.id)}
                                 className="px-4 py-2.5 rounded-xl font-bold text-xs bg-rose-950/40 hover:bg-rose-900/60 disabled:opacity-50 text-rose-400 border border-rose-800/60 cursor-pointer"
                               >
@@ -7961,22 +7999,22 @@ export default function AdminDashboardPage() {
                         {rev.status !== "APPROVED" && (
                           <button
                             type="button"
-                            disabled={Boolean(processingQueueKey)}
+                            disabled={Boolean(processingQueueKeys[`review-${rev.id}`])}
                             onClick={() => handleApproveReview(rev.id)}
                             className="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white flex items-center gap-1.5 shadow-sm cursor-pointer"
                           >
-                            {processingQueueKey === `review-${rev.id}` ? (
+                            {processingQueueKeys[`review-${rev.id}`] ? (
                               <Loader2 className="w-3.5 h-3.5 animate-spin" />
                             ) : (
                               <Check className="w-3.5 h-3.5" />
                             )}
-                            <span>{processingQueueKey === `review-${rev.id}` ? "Publishing..." : "Approve & Publish"}</span>
+                            <span>{processingQueueKeys[`review-${rev.id}`] ? "Publishing..." : "Approve & Publish"}</span>
                           </button>
                         )}
                         {rev.status === "APPROVED" && (
                           <button
                             type="button"
-                            disabled={Boolean(processingQueueKey)}
+                            disabled={Boolean(processingQueueKeys[`review-${rev.id}`])}
                             onClick={() => handleRejectReview(rev.id)}
                             className="px-3.5 py-2 rounded-xl text-xs font-bold bg-amber-600/20 hover:bg-amber-600/30 disabled:opacity-50 text-amber-700 dark:text-amber-300 border border-amber-600/40 cursor-pointer"
                           >
@@ -7986,7 +8024,7 @@ export default function AdminDashboardPage() {
                         {rev.status === "PENDING" && (
                           <button
                             type="button"
-                            disabled={Boolean(processingQueueKey)}
+                            disabled={Boolean(processingQueueKeys[`review-${rev.id}`])}
                             onClick={() => handleRejectReview(rev.id)}
                             className="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-50 text-rose-700 dark:text-rose-400 border border-rose-500/30 cursor-pointer"
                           >
@@ -7995,7 +8033,7 @@ export default function AdminDashboardPage() {
                         )}
                         <button
                           type="button"
-                          disabled={Boolean(processingQueueKey)}
+                          disabled={Boolean(processingQueueKeys[`review-${rev.id}`])}
                           onClick={() => handleDeleteReview(rev.id)}
                           className="p-2 rounded-xl text-slate-400 hover:text-rose-600 dark:hover:text-rose-400 disabled:opacity-50 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                           title="Delete permanently"
@@ -9955,7 +9993,7 @@ export default function AdminDashboardPage() {
         isAiGeneratingPaymentReject={isAiGeneratingPaymentReject}
         handleAiSuggestPaymentRejectReason={handleAiSuggestPaymentRejectReason}
         handleConfirmRejectPaymentModal={handleConfirmRejectPaymentModal}
-        processingQueueKey={processingQueueKey}
+        processingQueueKeys={processingQueueKeys}
         deleteConfirmModal={deleteConfirmModal}
         setDeleteConfirmModal={setDeleteConfirmModal}
         isProcessingDelete={isProcessingDelete}

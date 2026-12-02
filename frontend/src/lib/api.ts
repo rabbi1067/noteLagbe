@@ -479,10 +479,12 @@ async function executeFetch<T>(endpoint: string, options: RequestInit = {}): Pro
 
   const primaryBase = API_BASE_URL.replace(/\/+$/, "");
   const directBase = resolveDirectBackendApiUrl();
-  // Route standard JSON API calls through same-origin `/api/*` first so browsers & Render do NOT pay 2x CORS OPTIONS preflights.
-  // Use direct origin first only for heavy file uploads/downloads, streaming AI endpoints, or while recovering from a cold start.
+  // Route standard JSON GETs through same-origin `/api/*` first so browsers & Render do NOT pay 2x CORS OPTIONS preflights.
+  // Use direct origin first for heavy file uploads/downloads, streaming AI endpoints, admin write mutations (avoiding serverless proxy hops/timeouts), or while recovering from a cold start.
+  const isMutation = method !== "GET" && method !== "HEAD";
   const isHeavyOrStreamingEndpoint =
     isFormData ||
+    (isAdminEndpoint && isMutation) ||
     endpointPath.startsWith("/ai/") ||
     endpointPath.endsWith("/file") ||
     endpointPath.endsWith("/download-zip") ||
@@ -495,6 +497,7 @@ async function executeFetch<T>(endpoint: string, options: RequestInit = {}): Pro
       ? directBase
       : primaryBase;
   const hasDistinctFallback = requestFallbackBase !== requestPrimaryBase;
+  const canRetryGatewayOnAdminMutation = isAdminEndpoint && isMutation && hasDistinctFallback;
   const firstTimeoutMs = isFormData
     ? 120_000
     : isAdminEndpoint
@@ -532,7 +535,10 @@ async function executeFetch<T>(endpoint: string, options: RequestInit = {}): Pro
       response.status === 502 ||
       response.status === 503 ||
       (canRetryOnColdStart && response.status === 504);
-    if (canRetryOnColdStart && shouldRetryGateway) {
+    if (
+      (canRetryOnColdStart && shouldRetryGateway) ||
+      (canRetryGatewayOnAdminMutation && (response.status === 502 || response.status === 503))
+    ) {
       emitWakingNotice(2);
       if (requestFallbackBase === requestPrimaryBase) {
         await new Promise((r) => setTimeout(r, 600));
@@ -680,10 +686,12 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
     // Invalidate client read cache on any data change
     clearClientApiCache();
 
+    const bodyStr = typeof options.body === "string" ? options.body : "";
+    const mutationKey = `${method}:${endpoint}:${bodyStr}`;
     const now = Date.now();
-    const lastTime = lastMutationTimestamps.get(endpoint) || 0;
-    
-    // Drop rapid clicks arriving within 350ms on the exact same endpoint
+    const lastTime = lastMutationTimestamps.get(mutationKey) || 0;
+
+    // Drop rapid identical duplicate clicks arriving within 350ms, while allowing distinct items to be processed immediately back-to-back
     if (now - lastTime < 350) {
       throw new Error(
         isBanglaLocale()
@@ -691,11 +699,9 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
           : "You are clicking too fast! Please wait a moment."
       );
     }
-    lastMutationTimestamps.set(endpoint, now);
+    lastMutationTimestamps.set(mutationKey, now);
 
     // Lock in-flight request to deduplicate concurrent identical submissions
-    const bodyStr = typeof options.body === "string" ? options.body : "";
-    const mutationKey = `${method}:${endpoint}:${bodyStr}`;
     if (inFlightMutations.has(mutationKey)) {
       return inFlightMutations.get(mutationKey)!;
     }

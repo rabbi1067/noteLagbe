@@ -69,7 +69,7 @@ interface AdminPaymentsTabProps {
   format12HourDateTime: (val?: string | null) => string;
   handleToggleSubscriptionPause: (subId: number, paused: boolean) => void;
   pausingSubId: number | null;
-  processingQueueKey: string | null;
+  processingQueueKeys: Record<string, boolean>;
   handleOpenPaymentApproveModal: (p: any) => void;
   handleOpenRejectPaymentModal: (p: any) => void;
 }
@@ -110,7 +110,7 @@ export default function AdminPaymentsTab({
   format12HourDateTime,
   handleToggleSubscriptionPause,
   pausingSubId,
-  processingQueueKey,
+  processingQueueKeys,
   handleOpenPaymentApproveModal,
   handleOpenRejectPaymentModal,
 }: AdminPaymentsTabProps) {
@@ -929,16 +929,16 @@ export default function AdminPaymentsTab({
                     <>
                       <button
                         type="button"
-                        disabled={Boolean(processingQueueKey)}
+                        disabled={Boolean(processingQueueKeys[`payment-${p.id}`])}
                         onClick={() => handleOpenPaymentApproveModal(p)}
                         className="px-4 py-2.5 rounded-xl font-bold text-xs bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white shadow-md shadow-emerald-600/25 flex items-center gap-1.5 cursor-pointer"
                       >
-                        {processingQueueKey === `payment-${p.id}` ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
-                        <span>{processingQueueKey === `payment-${p.id}` ? "Processing..." : language === "bn" ? "যাচাই ও অনুমোদন" : "Review & Approve"}</span>
+                        {processingQueueKeys[`payment-${p.id}`] ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
+                        <span>{processingQueueKeys[`payment-${p.id}`] ? "Processing..." : language === "bn" ? "যাচাই ও অনুমোদন" : "Review & Approve"}</span>
                       </button>
                       <button
                         type="button"
-                        disabled={Boolean(processingQueueKey)}
+                        disabled={Boolean(processingQueueKeys[`payment-${p.id}`])}
                         onClick={() => handleOpenRejectPaymentModal(p)}
                         className="px-4 py-2.5 rounded-xl font-bold text-xs bg-rose-950/40 hover:bg-rose-900/60 disabled:opacity-50 text-rose-400 border border-rose-800/60 cursor-pointer"
                       >

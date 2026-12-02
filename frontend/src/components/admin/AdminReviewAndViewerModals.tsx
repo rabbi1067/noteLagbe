@@ -71,7 +71,7 @@ interface AdminReviewAndViewerModalsProps {
   isAiGeneratingPaymentReject: boolean;
   handleAiSuggestPaymentRejectReason: () => void;
   handleConfirmRejectPaymentModal: () => void;
-  processingQueueKey: string | null;
+  processingQueueKeys: Record<string, boolean>;
   deleteConfirmModal: any;
   setDeleteConfirmModal: React.Dispatch<React.SetStateAction<any>>;
   isProcessingDelete: boolean;
@@ -136,7 +136,7 @@ export default function AdminReviewAndViewerModals({
   isAiGeneratingPaymentReject,
   handleAiSuggestPaymentRejectReason,
   handleConfirmRejectPaymentModal,
-  processingQueueKey,
+  processingQueueKeys,
   deleteConfirmModal,
   setDeleteConfirmModal,
   isProcessingDelete,
@@ -567,10 +567,10 @@ export default function AdminReviewAndViewerModals({
               <button
                 type="button"
                 onClick={handleConfirmRejectModal}
-                disabled={Boolean(processingQueueKey)}
+                disabled={Boolean(processingQueueKeys[`contribution-${rejectingContribution.id}`])}
                 className="px-5 py-2.5 rounded-xl font-black text-xs text-white bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 shadow-md shadow-rose-600/25 disabled:opacity-50 transition-all flex items-center gap-1.5 cursor-pointer"
               >
-                {processingQueueKey === `contribution-${rejectingContribution.id}` ? (
+                {processingQueueKeys[`contribution-${rejectingContribution.id}`] ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     <span>{language === "bn" ? "বাতিল ও জানানো হচ্ছে..." : "Rejecting & Notifying..."}</span>
@@ -691,10 +691,10 @@ export default function AdminReviewAndViewerModals({
               <button
                 type="button"
                 onClick={handleConfirmRejectPaymentModal}
-                disabled={Boolean(processingQueueKey)}
+                disabled={Boolean(processingQueueKeys[`payment-${rejectingPayment.id}`])}
                 className="px-5 py-2.5 rounded-xl font-black text-xs text-white bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-700 hover:to-red-700 shadow-md shadow-rose-600/25 disabled:opacity-50 transition-all flex items-center gap-1.5 cursor-pointer"
               >
-                {processingQueueKey === `payment-${rejectingPayment.id}` ? (
+                {processingQueueKeys[`payment-${rejectingPayment.id}`] ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     <span>{language === "bn" ? "বাতিল ও জানানো হচ্ছে..." : "Rejecting & Notifying..."}</span>
