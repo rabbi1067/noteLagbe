@@ -46,7 +46,16 @@ export default function CoursesPage() {
         setCourses(enriched);
         setAllCourses(enriched);
         try {
-          localStorage.setItem("notelagbe_cached_courses_v8", JSON.stringify(enriched));
+          // Shared catalog cache must NEVER persist per-user unlock flags across sessions/accounts
+          const publicSnapshot = enriched.map((c: any) => ({
+            ...c,
+            unlocked: false,
+            unlockedTeacherIds: [],
+          }));
+          localStorage.setItem("notelagbe_cached_courses_v8", JSON.stringify(publicSnapshot));
+          if (user?.id) {
+            localStorage.setItem(`notelagbe_cached_courses_u${user.id}_v9`, JSON.stringify(enriched));
+          }
         } catch {}
       }
     } catch {
@@ -54,16 +63,20 @@ export default function CoursesPage() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user?.id]);
 
   // Load from local storage cache if available and revalidate silently
   useEffect(() => {
     try {
-      const cached = localStorage.getItem("notelagbe_cached_courses_v8");
+      const scopedKey = user?.id ? `notelagbe_cached_courses_u${user.id}_v9` : null;
+      const cached = (scopedKey ? localStorage.getItem(scopedKey) : null) || localStorage.getItem("notelagbe_cached_courses_v8");
       if (cached) {
         const parsed = JSON.parse(cached);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const enriched = mergeCoursesWithCatalog(parsed);
+          const sanitized = scopedKey
+            ? parsed
+            : parsed.map((c: any) => ({ ...c, unlocked: false, unlockedTeacherIds: [] }));
+          const enriched = mergeCoursesWithCatalog(sanitized);
           setCourses(enriched);
           setAllCourses(enriched);
         }
@@ -71,10 +84,14 @@ export default function CoursesPage() {
     } catch {}
 
     fetchCourses(true);
-  }, [fetchCourses]);
+  }, [fetchCourses, user?.id]);
 
   // Enterprise Live Sync: Instantly updates when admin adds/edits/deletes courses
-  useDataSync(() => {
+  useDataSync((payload) => {
+    if (payload?.action === "connected" || payload?.action === "view_count") return;
+    if (payload?.entity && !["course", "resource", "subscription", "payment", "contribution", "waiver", "course_unlock", "teacher", "all"].includes(payload.entity)) {
+      return;
+    }
     setSyncTick((v) => v + 1);
     fetchCourses(true);
   });

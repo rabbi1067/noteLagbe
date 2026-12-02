@@ -84,9 +84,14 @@ export default function PDFCanvasViewer({
   // Track the source signature currently loaded to prevent redundant reload / detached ArrayBuffer errors
   const currentDocSourceRef = useRef<string | null>(null);
 
-  // Active rendering tasks map to prevent race conditions when navigating rapidly
+  // Active rendering tasks, per-page rendered signature, and virtualization state (prevents mobile OOM crashes)
   const renderTasksRef = useRef<Map<number, any>>(new Map());
   const canvasRefs = useRef<Map<number, HTMLCanvasElement>>(new Map());
+  const pageContainerRefs = useRef<Map<number, HTMLDivElement>>(new Map());
+  const renderedSignaturesRef = useRef<Map<number, string>>(new Map());
+  const [pageAspectRatios, setPageAspectRatios] = useState<Record<number, number>>({});
+  const [defaultAspectRatio, setDefaultAspectRatio] = useState<number>(0.707); // A4 portrait fallback
+  const [activeRenderWindow, setActiveRenderWindow] = useState<number[]>([1, 2, 3]);
 
   // Observe container dimensions for perfect responsive scaling
   useEffect(() => {
@@ -185,9 +190,12 @@ export default function PDFCanvasViewer({
         }
 
         currentDocSourceRef.current = sourceSignature;
+        renderedSignaturesRef.current.clear();
+        setPageAspectRatios({});
         setPdfDoc(loadedDoc);
         const total = loadedDoc.numPages;
         setNumPages(total);
+        setActiveRenderWindow(total <= 6 ? Array.from({ length: total }, (_, i) => i + 1) : [1, 2, 3]);
         onTotalPagesDetectedRef.current?.(total);
         setLoading(false);
       } catch (err: any) {
@@ -210,10 +218,33 @@ export default function PDFCanvasViewer({
     };
   }, [pdfBytes, blobUrl]);
 
+  // Release offscreen canvas GPU bitmap memory so iOS/Android Safari never exceeds Jetsam RAM limits
+  const releaseOffscreenPageCanvas = useCallback((pageIndex: number) => {
+    const existingTask = renderTasksRef.current.get(pageIndex);
+    if (existingTask) {
+      try {
+        existingTask.cancel();
+      } catch {}
+      renderTasksRef.current.delete(pageIndex);
+    }
+    const canvas = canvasRefs.current.get(pageIndex);
+    if (canvas && (canvas.width > 0 || canvas.height > 0)) {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    renderedSignaturesRef.current.delete(pageIndex);
+  }, []);
+
   // Render a specific page onto its corresponding canvas
   const renderPage = useCallback(
     async (pageIndex: number, canvas: HTMLCanvasElement) => {
       if (!pdfDoc || pageIndex < 1 || pageIndex > numPages) return;
+
+      const extraRot = pageExtraRotations[pageIndex] || 0;
+      const renderSignature = `${currentDocSourceRef.current || ""}_${zoom}_${rotation}_${extraRot}_${Math.round(containerWidth)}`;
+      if (renderedSignaturesRef.current.get(pageIndex) === renderSignature && canvas.width > 0 && canvas.height > 0) {
+        return;
+      }
 
       // Cancel any ongoing render task for this specific page
       const existingTask = renderTasksRef.current.get(pageIndex);
@@ -227,23 +258,45 @@ export default function PDFCanvasViewer({
         const page = await pdfDoc.getPage(pageIndex);
 
         // Calculate rotation: base page rotation + global rotation + per-page rotation
-        const extraRot = pageExtraRotations[pageIndex] || 0;
         const totalRotation = ((page.rotate || 0) + rotation + extraRot) % 360;
 
         // Measure base viewport at 1.0 scale to fit container
         const baseViewport = page.getViewport({ scale: 1, rotation: totalRotation });
+        if (baseViewport.width > 0 && baseViewport.height > 0) {
+          const aspect = baseViewport.width / baseViewport.height;
+          setPageAspectRatios((prev) => {
+            if (prev[pageIndex] !== undefined && Math.abs(prev[pageIndex] - aspect) <= 0.01) {
+              return prev;
+            }
+            return { ...prev, [pageIndex]: aspect };
+          });
+          if (pageIndex === 1) {
+            setDefaultAspectRatio((prev) => (Math.abs(prev - aspect) > 0.01 ? aspect : prev));
+          }
+        }
 
         // Calculate fit-width scale with safe margins for mobile & desktop
         const horizontalPadding = containerWidth > 640 ? 48 : 16;
-        const targetWidth = Math.max(containerWidth - horizontalPadding, 280);
+        const targetWidth = Math.max(containerWidth - horizontalPadding, 260);
         const fitScale = targetWidth / baseViewport.width;
 
         // Apply user zoom multiplier
         const userScale = zoom / 100;
         const effectiveScale = fitScale * userScale;
 
-        // High-DPI sharpness factor (capped at 2.0 to balance memory and sharpness on mobile)
-        const dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2) : 1;
+        // Mobile-safe High-DPI scaling + Canvas Pixel Budget Guard:
+        // Prevents iOS WebKit/Android Chrome from OOM-crashing when zoomed or reading high-res scanned PDFs.
+        const isCompactMobile =
+          typeof window !== "undefined" && (window.innerWidth < 768 || navigator.maxTouchPoints > 0);
+        let dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, isCompactMobile ? 1.5 : 2) : 1;
+
+        const maxCanvasPixels = isCompactMobile ? 3_800_000 : 10_000_000;
+        const estWidth = baseViewport.width * effectiveScale * dpr;
+        const estHeight = baseViewport.height * effectiveScale * dpr;
+        const estPixels = estWidth * estHeight;
+        if (estPixels > maxCanvasPixels && estPixels > 0) {
+          dpr = Math.max(0.75, dpr * Math.sqrt(maxCanvasPixels / estPixels));
+        }
 
         const viewport = page.getViewport({
           scale: effectiveScale * dpr,
@@ -251,12 +304,11 @@ export default function PDFCanvasViewer({
         });
 
         // Set high-res pixel dimensions on canvas buffer
-        canvas.width = Math.floor(viewport.width);
-        canvas.height = Math.floor(viewport.height);
+        canvas.width = Math.max(1, Math.floor(viewport.width));
+        canvas.height = Math.max(1, Math.floor(viewport.height));
 
         // Strict Aspect-Ratio Preservation:
         // Width adapts responsively up to maxWidth, while height is strictly driven by the native aspect ratio!
-        // This eliminates vertical stretching/elongation on mobile and desktop alike.
         const cssWidth = Math.floor(viewport.width / dpr);
         canvas.style.width = "100%";
         canvas.style.maxWidth = `${cssWidth}px`;
@@ -279,6 +331,7 @@ export default function PDFCanvasViewer({
 
         await renderTask.promise;
         renderTasksRef.current.delete(pageIndex);
+        renderedSignaturesRef.current.set(pageIndex, renderSignature);
       } catch (err: any) {
         if (err?.name === "RenderingCancelledException") {
           // Harmless: superseded by a newer render
@@ -290,7 +343,63 @@ export default function PDFCanvasViewer({
     [pdfDoc, numPages, rotation, pageExtraRotations, containerWidth, zoom]
   );
 
-  // Trigger render when relevant parameters change
+  // Viewport IntersectionObserver for scroll mode virtualization (keeps max ~5-6 pages decoded in RAM)
+  useEffect(() => {
+    if (!pdfDoc || numPages === 0 || viewMode !== "scroll") return;
+    if (numPages <= 6) {
+      setActiveRenderWindow(Array.from({ length: numPages }, (_, i) => i + 1));
+      return;
+    }
+    if (typeof window === "undefined" || typeof IntersectionObserver === "undefined") {
+      setActiveRenderWindow(Array.from({ length: Math.min(numPages, 8) }, (_, i) => i + 1));
+      return;
+    }
+
+    const orderList =
+      pageOrder && pageOrder.length === numPages
+        ? pageOrder
+        : Array.from({ length: numPages }, (_, i) => i + 1);
+    const intersectingPositions = new Set<number>();
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          const idxAttr = entry.target.getAttribute("data-page-idx");
+          const pos = idxAttr ? parseInt(idxAttr, 10) : -1;
+          if (pos < 0) continue;
+          if (entry.isIntersecting) {
+            intersectingPositions.add(pos);
+          } else {
+            intersectingPositions.delete(pos);
+          }
+        }
+
+        if (intersectingPositions.size === 0) return;
+        const minPos = Math.min(...intersectingPositions);
+        const maxPos = Math.max(...intersectingPositions);
+        const startPos = Math.max(0, minPos - 1);
+        const endPos = Math.min(orderList.length - 1, maxPos + 2);
+        const nextWindow = orderList.slice(startPos, endPos + 1);
+        setActiveRenderWindow(nextWindow);
+      },
+      {
+        root: null,
+        rootMargin: "550px 0px",
+        threshold: 0.01,
+      }
+    );
+
+    orderList.forEach((_, idx) => {
+      const el = pageContainerRefs.current.get(idx + 1);
+      if (el) observer.observe(el);
+    });
+
+    return () => {
+      observer.disconnect();
+    };
+  }, [pdfDoc, numPages, viewMode, pageOrder]);
+
+  // Trigger render when relevant parameters or active visible window changes
   useEffect(() => {
     if (!pdfDoc || numPages === 0) return;
 
@@ -302,44 +411,56 @@ export default function PDFCanvasViewer({
         pageOrder && pageOrder[activePage - 1] !== undefined
           ? pageOrder[activePage - 1]
           : activePage;
+      // Release far canvases so switching pages in single-page mode stays minimal-RAM
+      canvasRefs.current.forEach((_, p) => {
+        if (p !== pageToRender) {
+          releaseOffscreenPageCanvas(p);
+        }
+      });
       const canvas = canvasRefs.current.get(pageToRender);
       if (canvas) {
         void renderPage(pageToRender, canvas);
       }
     } else {
-      // Continuous scroll mode: render visible pages in order
       const orderList =
         pageOrder && pageOrder.length === numPages
           ? pageOrder
           : Array.from({ length: numPages }, (_, i) => i + 1);
+      const activeSet = new Set(activeRenderWindow);
 
-      // Senior Mobile Optimization: Render Page 1 immediately so user sees the document instantly!
-      // Then progressively render remaining pages in background to prevent mobile CPU/GPU choking.
-      const firstPage = orderList[0] || 1;
-      const firstCanvas = canvasRefs.current.get(firstPage);
-      if (firstCanvas) {
+      // Keep pages slightly outside active window (+/- 2 pages) before reclaiming bitmaps on mobile
+      if (numPages > 6) {
+        orderList.forEach((p, idx) => {
+          const inActiveOrBuffer =
+            activeSet.has(p) ||
+            activeSet.has(orderList[Math.max(0, idx - 1)]) ||
+            activeSet.has(orderList[Math.min(orderList.length - 1, idx + 1)]);
+          if (!inActiveOrBuffer) {
+            releaseOffscreenPageCanvas(p);
+          }
+        });
+      }
+
+      const pagesToRender =
+        numPages <= 6 ? orderList : activeRenderWindow.filter((p) => p >= 1 && p <= numPages);
+      const firstPage = pagesToRender[0];
+      const firstCanvas = firstPage ? canvasRefs.current.get(firstPage) : undefined;
+      if (firstPage && firstCanvas) {
         void renderPage(firstPage, firstCanvas).then(() => {
           if (cancelled) return;
-          let delay = 20;
-          for (let i = 1; i < orderList.length; i++) {
-            const p = orderList[i];
+          let delay = 15;
+          for (let i = 1; i < pagesToRender.length; i++) {
+            const p = pagesToRender[i];
             const canvas = canvasRefs.current.get(p);
             if (canvas) {
               const tId = window.setTimeout(() => {
                 if (!cancelled) void renderPage(p, canvas);
               }, delay);
               scheduledTimers.push(tId);
-              delay += 35;
+              delay += 25;
             }
           }
         });
-      } else {
-        for (const p of orderList) {
-          const canvas = canvasRefs.current.get(p);
-          if (canvas) {
-            void renderPage(p, canvas);
-          }
-        }
       }
     }
 
@@ -347,7 +468,7 @@ export default function PDFCanvasViewer({
       cancelled = true;
       scheduledTimers.forEach((tId) => window.clearTimeout(tId));
     };
-  }, [pdfDoc, numPages, activePage, viewMode, pageOrder, renderPage]);
+  }, [pdfDoc, numPages, activePage, viewMode, pageOrder, activeRenderWindow, renderPage, releaseOffscreenPageCanvas]);
 
   // Touch Swipe navigation support for mobile single-page flip
   const touchStartXRef = useRef<number | null>(null);
@@ -468,16 +589,24 @@ export default function PDFCanvasViewer({
           </div>
         </div>
       ) : (
-        // Continuous Scroll Mode (All pages in a seamless vertical list)
+        // Continuous Scroll Mode (Virtualized page list so mobile never OOM-crashes)
         (pageOrder && pageOrder.length === numPages
           ? pageOrder
           : Array.from({ length: numPages }, (_, i) => i + 1)
         ).map((pageNum, idx) => {
           const displayNum = idx + 1;
+          const aspectRatio = pageAspectRatios[pageNum] || defaultAspectRatio;
+          const horizontalPadding = containerWidth > 640 ? 48 : 16;
+          const targetCssWidth = Math.max(containerWidth - horizontalPadding, 260) * (zoom / 100);
           return (
             <div
               key={`${pageNum}-${displayNum}`}
               id={`pdf-page-${displayNum}`}
+              data-page-idx={idx}
+              ref={(el) => {
+                if (el) pageContainerRefs.current.set(displayNum, el);
+                else pageContainerRefs.current.delete(displayNum);
+              }}
               className="relative flex flex-col items-center w-full max-w-full"
             >
               {/* Page Number Badge */}
@@ -487,7 +616,11 @@ export default function PDFCanvasViewer({
 
               {/* Page Canvas Container with Strict Aspect Ratio Preservation */}
               <div
-                style={{ maxWidth: "100%" }}
+                style={{
+                  maxWidth: "100%",
+                  width: `${Math.floor(targetCssWidth)}px`,
+                  aspectRatio: String(aspectRatio),
+                }}
                 className="relative shadow-2xl rounded-xl overflow-hidden border border-slate-700/60 bg-white mx-auto flex items-center justify-center"
               >
                 <canvas

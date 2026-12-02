@@ -259,15 +259,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   // -------------------------------------------------------------
   // Enterprise Inactivity Session Expiry & Security Guardian (OWASP)
-  // Auto-logs out when user is inactive to protect unattended lab/campus PCs.
-  // Admin / Staff: 20 minutes idle timeout
-  // Students: 45 minutes idle timeout
+  // Auto-logs out privileged staff/admin consoles after 25m idle to protect unattended PCs.
+  // Student mobile/web sessions stay signed in across tab/screen sleep (7-day JWT validity).
   // -------------------------------------------------------------
   useEffect(() => {
     if (!token || !user?.id) return;
 
     const isStaff = user.role === "ROLE_ADMIN" || user.role === "ROLE_SUPER_ADMIN" || user.role === "ROLE_MANAGER";
-    const IDLE_TIMEOUT_MS = isStaff ? 20 * 60 * 1000 : 45 * 60 * 1000;
+    const IDLE_TIMEOUT_MS = 25 * 60 * 1000;
     const WARNING_THRESHOLD_MS = 2 * 60 * 1000; // 2 minutes before auto-logout
 
     let lastRecordTime = Date.now();
@@ -288,54 +287,60 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
     };
 
-    // Ensure current activity baseline is registered immediately
-    try {
-      if (!localStorage.getItem("notelagbe_last_activity")) {
-        localStorage.setItem("notelagbe_last_activity", String(Date.now()));
-      }
-    } catch {}
+    if (isStaff) {
+      // Ensure current activity baseline is registered immediately for staff
+      try {
+        if (!localStorage.getItem("notelagbe_last_activity")) {
+          localStorage.setItem("notelagbe_last_activity", String(Date.now()));
+        }
+      } catch {}
+    }
 
     const events = ["mousedown", "keydown", "scroll", "touchstart", "click"];
-    events.forEach((evt) => window.addEventListener(evt, recordActivity, { passive: true }));
+    if (isStaff) {
+      events.forEach((evt) => window.addEventListener(evt, recordActivity, { passive: true }));
+    }
 
-    // Heartbeat check every 10 seconds across all tabs
-    const checkInterval = setInterval(() => {
-      let storedLast = Date.now();
-      try {
-        const raw = localStorage.getItem("notelagbe_last_activity");
-        if (raw) storedLast = parseInt(raw, 10);
-      } catch {}
+    // Heartbeat check every 10 seconds across all tabs for privileged staff sessions only
+    const checkInterval = isStaff
+      ? setInterval(() => {
+          let storedLast = Date.now();
+          try {
+            const raw = localStorage.getItem("notelagbe_last_activity");
+            if (raw) storedLast = parseInt(raw, 10);
+          } catch {}
 
-      const elapsed = Date.now() - storedLast;
+          const elapsed = Date.now() - storedLast;
 
-      // 1. Session Exceeded Inactivity Limit -> Auto Logout
-      if (elapsed >= IDLE_TIMEOUT_MS) {
-        clearInterval(checkInterval);
-        toast.dismiss("inactivity-warn");
-        logoutRef.current(false);
-        const isBn = getActiveLanguage() === "bn";
-        toast.error(
-          isBn
-            ? "🔒 নিরাপত্তার স্বার্থে ইনঅ্যাক্টিভিটির কারণে স্বয়ংক্রিয়ভাবে লগ-আউট করা হয়েছে। অনুগ্রহ করে আবার লগইন করুন।"
-            : "🔒 Security Session Timeout: You were automatically signed out due to inactivity to protect your account. Please log in again.",
-          { duration: 8000 }
-        );
-        return;
-      }
+          // 1. Session Exceeded Inactivity Limit -> Auto Logout
+          if (elapsed >= IDLE_TIMEOUT_MS) {
+            if (checkInterval) clearInterval(checkInterval);
+            toast.dismiss("inactivity-warn");
+            logoutRef.current(false);
+            const isBn = getActiveLanguage() === "bn";
+            toast.error(
+              isBn
+                ? "🔒 নিরাপত্তার স্বার্থে ইনঅ্যাক্টিভিটির কারণে স্বয়ংক্রিয়ভাবে লগ-আউট করা হয়েছে। অনুগ্রহ করে আবার লগইন করুন।"
+                : "🔒 Security Session Timeout: You were automatically signed out due to inactivity to protect your account. Please log in again.",
+              { duration: 8000 }
+            );
+            return;
+          }
 
-      // 2. Approaching Inactivity Limit (Within 2 minutes) -> Show warning alert
-      if (elapsed >= IDLE_TIMEOUT_MS - WARNING_THRESHOLD_MS && !warningToastShown) {
-        warningToastShown = true;
-        const minutesLeft = Math.ceil((IDLE_TIMEOUT_MS - elapsed) / 60000);
-        const isBn = getActiveLanguage() === "bn";
-        toast.warning(
-          isBn
-            ? `⚠️ ইনঅ্যাক্টিভিটি সতর্কতা: নিরাপত্তার জন্য আর ${minutesLeft} মিনিটের মধ্যে আপনার সেশন শেষ হবে। লগইন থাকতে কোথাও ক্লিক করুন।`
-            : `⚠️ Inactivity Warning: Your session will expire in ${minutesLeft} minute(s) due to inactivity for security. Click anywhere or press a key to stay logged in.`,
-          { id: "inactivity-warn", duration: 12000 }
-        );
-      }
-    }, 10000);
+          // 2. Approaching Inactivity Limit (Within 2 minutes) -> Show warning alert
+          if (elapsed >= IDLE_TIMEOUT_MS - WARNING_THRESHOLD_MS && !warningToastShown) {
+            warningToastShown = true;
+            const minutesLeft = Math.ceil((IDLE_TIMEOUT_MS - elapsed) / 60000);
+            const isBn = getActiveLanguage() === "bn";
+            toast.warning(
+              isBn
+                ? `⚠️ ইনঅ্যাক্টিভিটি সতর্কতা: নিরাপত্তার জন্য আর ${minutesLeft} মিনিটের মধ্যে আপনার সেশন শেষ হবে। লগইন থাকতে কোথাও ক্লিক করুন।`
+                : `⚠️ Inactivity Warning: Your session will expire in ${minutesLeft} minute(s) due to inactivity for security. Click anywhere or press a key to stay logged in.`,
+              { id: "inactivity-warn", duration: 12000 }
+            );
+          }
+        }, 10000)
+      : null;
 
     // Cross-tab and 401 session-expired listener
     const handleSessionExpired = () => {
@@ -354,8 +359,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     window.addEventListener("storage", handleStorageChange);
 
     return () => {
-      events.forEach((evt) => window.removeEventListener(evt, recordActivity));
-      clearInterval(checkInterval);
+      if (isStaff) {
+        events.forEach((evt) => window.removeEventListener(evt, recordActivity));
+      }
+      if (checkInterval) clearInterval(checkInterval);
       window.removeEventListener("notelagbe:session-expired", handleSessionExpired);
       window.removeEventListener("storage", handleStorageChange);
     };
@@ -385,7 +392,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const verifyIfDue = () => {
       if (typeof document !== "undefined" && document.hidden) return;
       if (!getToken()) return;
-      if (Date.now() - lastProfileCheckRef.current < 5000) return;
+      if (Date.now() - lastProfileCheckRef.current < 30000) return;
       void refreshProfileRef.current();
     };
 
@@ -394,7 +401,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (getToken()) {
         void refreshProfileRef.current();
       }
-    }, 20000);
+    }, 60000);
 
     window.addEventListener("focus", verifyIfDue);
     document.addEventListener("visibilitychange", verifyIfDue);
@@ -501,6 +508,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const login = useCallback(async (email: string, pass: string) => {
     try {
       const res = await api.auth.login({ email, password: pass });
+      clearClientApiCache();
       setToken(res.token);
       setTokenState(res.token);
       applySessionFromAuthResponse(res);
@@ -530,6 +538,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const loginWithGoogle = useCallback(async (idToken: string, email?: string, name?: string) => {
     try {
       const res = await api.auth.googleLogin({ idToken, email, name });
+      clearClientApiCache();
       setToken(res.token);
       setTokenState(res.token);
       applySessionFromAuthResponse(res);

@@ -192,6 +192,8 @@ function PageThumbnail({
 
   useEffect(() => {
     let active = true;
+    let loadingTask: any = null;
+    let docInstance: any = null;
     async function renderThumb() {
       if (!blobUrl && !pdfBytes) return;
       try {
@@ -199,7 +201,7 @@ function PageThumbnail({
         if (pdfjs.GlobalWorkerOptions) {
           pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.js";
         }
-        const loadingTask = pdfjs.getDocument(
+        loadingTask = pdfjs.getDocument(
           blobUrl
             ? {
                 url: blobUrl,
@@ -212,8 +214,9 @@ function PageThumbnail({
                 cMapPacked: true,
               }
         );
-        const doc = await loadingTask.promise;
-        const page = await doc.getPage(pageNum);
+        docInstance = await loadingTask.promise;
+        if (!active) return;
+        const page = await docInstance.getPage(pageNum);
         if (!active) return;
         const viewport = page.getViewport({ scale: 0.22, rotation });
         const canvas = canvasRef.current;
@@ -226,11 +229,22 @@ function PageThumbnail({
         if (active) setLoading(false);
       } catch {
         if (active) setLoading(false);
+      } finally {
+        if (docInstance) {
+          try {
+            await docInstance.destroy();
+          } catch {}
+        }
       }
     }
     void renderThumb();
     return () => {
       active = false;
+      if (loadingTask) {
+        try {
+          void loadingTask.destroy();
+        } catch {}
+      }
     };
   }, [pdfBytes, blobUrl, pageNum, rotation]);
 
@@ -326,6 +340,9 @@ export default function PDFViewerModal({
 
   const [docLoading, setDocLoading] = useState(false);
   const [docError, setDocError] = useState<string | null>(null);
+  const [accessLockedByServer, setAccessLockedByServer] = useState(false);
+  const [sessionAuthError, setSessionAuthError] = useState(false);
+  const effectiveUnlocked = Boolean(isUnlocked && !accessLockedByServer);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
   const activeBlobUrlRef = useRef<string | null>(null);
   const justSavedUrlRef = useRef<string | null>(null);
@@ -373,15 +390,17 @@ export default function PDFViewerModal({
       setActiveImageBytes(null);
       setImageIsLandscape(false);
       setImageCssFallback(false);
+      setAccessLockedByServer(false);
+      setSessionAuthError(false);
     });
     return () => {
       active = false;
     };
-  }, [isOpen, resource?.id]);
+  }, [isOpen, resource?.id, isUnlocked]);
 
   // Fetch document securely via Authorization header and render from local Blob URL
   useEffect(() => {
-    if (!isOpen || !resource || !isUnlocked || (!resource.id && !resource.fileUrl)) {
+    if (!isOpen || !resource || !effectiveUnlocked || (!resource.id && !resource.fileUrl)) {
       let active = true;
       queueMicrotask(() => {
         if (!active) return;
@@ -395,6 +414,7 @@ export default function PDFViewerModal({
         setImageCssFallback(false);
         setDocError(null);
         setDocLoading(false);
+        setSessionAuthError(false);
       });
       return () => {
         active = false;
@@ -463,6 +483,7 @@ export default function PDFViewerModal({
 
       setDocLoading(true);
       setDocError(null);
+      setSessionAuthError(false);
       replaceBlobUrl(null);
       setEmbedUrl("");
       setRawPdfBytes(null);
@@ -476,10 +497,11 @@ export default function PDFViewerModal({
 
       try {
         let res: Response | null = null;
+        let authOrLockStatus: number | null = null;
 
         // Senior Performance Strategy:
         // 1. Direct CDN Fetch: If fileUrl is a public CDN URL (Cloudinary, Cloudflare R2 pub, presigned S3),
-        // fetch directly from edge nodes with a 2.5s timeout!
+        // fetch directly from edge nodes with an 8s timeout (mobile 4G-safe for multi-MB PDFs).
         const isDirectCdn = Boolean(
           resource.fileUrl &&
           resource.fileUrl.startsWith("https://") &&
@@ -491,7 +513,7 @@ export default function PDFViewerModal({
         if (isDirectCdn && resource.fileUrl) {
           try {
             const cdnTimeout = new AbortController();
-            const cdnTimer = setTimeout(() => cdnTimeout.abort(), 2500);
+            const cdnTimer = setTimeout(() => cdnTimeout.abort(), 8500);
             const abortHandler = () => cdnTimeout.abort();
             controller.signal.addEventListener("abort", abortHandler);
 
@@ -517,20 +539,44 @@ export default function PDFViewerModal({
           }
 
           try {
-            // 4.5-second timeout for backend stream to prevent hanging on sleeping Render free containers
             const streamTimeout = new AbortController();
-            const timeoutTimer = setTimeout(() => streamTimeout.abort(), 4500);
+            const timeoutTimer = setTimeout(() => streamTimeout.abort(), 10000);
 
             const abortHandler = () => streamTimeout.abort();
             controller.signal.addEventListener("abort", abortHandler);
 
-            res = await fetch(targetUrl, {
+            const streamRes = await fetch(targetUrl, {
               method: "GET",
               headers,
               signal: streamTimeout.signal,
             });
             clearTimeout(timeoutTimer);
             controller.signal.removeEventListener("abort", abortHandler);
+
+            if (streamRes.status === 401 || streamRes.status === 403) {
+              authOrLockStatus = streamRes.status;
+              if (streamRes.status === 401) {
+                if (!cancelled) {
+                  setSessionAuthError(true);
+                  setDocError(
+                    language === "bn"
+                      ? "আপনার লগইন সেশন মেয়াদোত্তীর্ণ হয়েছে অথবা সাইন-ইন প্রয়োজন।"
+                      : "Your session has expired or you need to sign in to view this material."
+                  );
+                  setDocLoading(false);
+                }
+                return;
+              }
+              // 403 from server: reconcile local stale lock state immediately and show Unlock UI
+              void refreshProfile();
+              if (!cancelled) {
+                setAccessLockedByServer(true);
+                setDocError(null);
+                setDocLoading(false);
+              }
+              return;
+            }
+            res = streamRes;
           } catch (fetchErr) {
             console.warn("Backend stream timed out or failed, falling back:", fetchErr);
             res = null;
@@ -538,10 +584,10 @@ export default function PDFViewerModal({
         }
 
         // 3. Fallback to raw fileUrl if backend stream failed
-        if (!res && resource.fileUrl && !cancelled) {
+        if (!res && !authOrLockStatus && resource.fileUrl && !cancelled) {
           try {
             const rawTimeout = new AbortController();
-            const rawTimer = setTimeout(() => rawTimeout.abort(), 2500);
+            const rawTimer = setTimeout(() => rawTimeout.abort(), 7500);
             const abortHandler = () => rawTimeout.abort();
             controller.signal.addEventListener("abort", abortHandler);
 
@@ -558,10 +604,10 @@ export default function PDFViewerModal({
 
         // 4. Server-Side Next.js Proxy Fallback: If direct browser fetches failed due to Cloudinary/R2 CORS or security blocks,
         // use our internal Next.js API proxy which downloads server-to-server with ZERO CORS/X-Frame-Options blocks!
-        if ((!res || !res.ok) && resource.fileUrl && !cancelled && resource.fileUrl.startsWith("http")) {
+        if ((!res || !res.ok) && !authOrLockStatus && resource.fileUrl && !cancelled && resource.fileUrl.startsWith("http")) {
           try {
             const proxyTimeout = new AbortController();
-            const proxyTimer = setTimeout(() => proxyTimeout.abort(), 6000);
+            const proxyTimer = setTimeout(() => proxyTimeout.abort(), 10000);
             const abortHandler = () => proxyTimeout.abort();
             controller.signal.addEventListener("abort", abortHandler);
 
@@ -782,7 +828,7 @@ export default function PDFViewerModal({
         activeBlobUrlRef.current = null;
       }
     };
-  }, [isOpen, resource?.id, resource?.fileUrl, isUnlocked, isAdminMode, drivePreviewUrl, retryTick, replaceBlobUrl]);
+  }, [isOpen, resource?.id, resource?.fileUrl, effectiveUnlocked, isAdminMode, drivePreviewUrl, retryTick, replaceBlobUrl, language, refreshProfile]);
 
   const handleRotateActivePdfPage = useCallback(
     (deltaDeg: number) => {
@@ -1315,7 +1361,7 @@ export default function PDFViewerModal({
 
           <div className="flex items-center gap-2 shrink-0">
             {/* ONLY ADMINS GET DIRECT OPEN & DOWNLOAD BUTTONS */}
-            {canDownloadAndOpen && isUnlocked && (resource.fileUrl || resource.id) && (
+            {canDownloadAndOpen && effectiveUnlocked && (resource.fileUrl || resource.id) && (
               <>
                 {openableTabUrl && (
                   <a
@@ -1361,7 +1407,7 @@ export default function PDFViewerModal({
         </div>
 
         {/* Interactive Reader Controls Toolbar: Zoom, Rotate ("Side Korao"), View Width Mode */}
-        {isUnlocked && (resource.fileUrl || resource.id) && (
+        {effectiveUnlocked && (resource.fileUrl || resource.id) && (
           <div className="flex items-center justify-between px-3 sm:px-6 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/90 text-xs flex-wrap gap-2">
             
             {/* Left: View Width Switcher (Narrow vs Full Page) & PDF Page Layout Switcher */}
@@ -1730,7 +1776,7 @@ export default function PDFViewerModal({
             }
           }}
         >
-          {isUnlocked && (resource.fileUrl || resource.id) ? (
+          {effectiveUnlocked && (resource.fileUrl || resource.id) ? (
             <div
               className={`relative flex items-center justify-center transition-all duration-200 ease-out origin-center w-full ${
                 detectedKind === "pdf"
@@ -1772,10 +1818,27 @@ export default function PDFViewerModal({
                       <AlertCircle className="w-6 h-6 text-rose-400" />
                     </div>
                     <div className="space-y-1.5">
-                      <h4 className="text-base font-bold text-white">Document Preview Unavailable</h4>
+                      <h4 className="text-base font-bold text-white">
+                        {sessionAuthError
+                          ? (language === "bn" ? "সাইন-ইন প্রয়োজন" : "Sign In Required")
+                          : "Document Preview Unavailable"}
+                      </h4>
                       <p className="text-xs text-slate-300 leading-relaxed break-words">{docError}</p>
                     </div>
                     <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                      {sessionAuthError && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            setShowAuthModal(true);
+                          }}
+                          className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-500 text-white text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+                        >
+                          <Lock className="w-3.5 h-3.5" />
+                          {language === "bn" ? "সাইন ইন করুন" : "Sign In to View"}
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setRetryTick((t) => t + 1)}

@@ -99,4 +99,21 @@ class RateLimitAndAdminBypassTest {
         rateLimitFilter.doFilter(req2, res2, new MockFilterChain());
         assertEquals(429, res2.getStatus(), "Spoofing leftmost X-Forwarded-For must not bypass rate limits");
     }
+
+    @Test
+    void concurrentMobileCarrierLoginsOnSameIpNotBlockedByBurstGuard() throws Exception {
+        for (int i = 0; i < 5; i++) {
+            MockHttpServletRequest loginReq = new MockHttpServletRequest("POST", "/api/auth/login");
+            loginReq.setRemoteAddr("103.248.12.10");
+            MockHttpServletResponse loginRes = new MockHttpServletResponse();
+            rateLimitFilter.doFilter(loginReq, loginRes, new MockFilterChain());
+            assertEquals(200, loginRes.getStatus(), "Concurrent mobile CG-NAT login #" + (i + 1) + " should not be burst-dropped");
+
+            MockHttpServletRequest googleReq = new MockHttpServletRequest("POST", "/api/auth/google");
+            googleReq.setRemoteAddr("103.248.12.10");
+            MockHttpServletResponse googleRes = new MockHttpServletResponse();
+            rateLimitFilter.doFilter(googleReq, googleRes, new MockFilterChain());
+            assertEquals(200, googleRes.getStatus(), "Concurrent mobile CG-NAT Google SSO #" + (i + 1) + " should not be burst-dropped");
+        }
+    }
 }

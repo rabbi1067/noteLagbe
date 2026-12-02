@@ -193,9 +193,25 @@ export function setToken(token: string) {
     } catch {}
     try {
       const isSecure = window.location.protocol === "https:";
-      document.cookie = `notelagbe_token=${encodeURIComponent(token)}; path=/; max-age=604800; SameSite=Strict${isSecure ? "; Secure" : ""}`;
+      document.cookie = `notelagbe_token=${encodeURIComponent(token)}; path=/; max-age=604800; SameSite=Lax${isSecure ? "; Secure" : ""}`;
     } catch {}
   }
+}
+
+export function clearCourseStorageCaches() {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.removeItem("notelagbe_cached_courses_v8");
+    localStorage.removeItem("notelagbe_cached_courses_v7");
+    const keysToRemove: string[] = [];
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && (k.startsWith("notelagbe_res_") || k.startsWith("notelagbe_cached_courses_"))) {
+        keysToRemove.push(k);
+      }
+    }
+    keysToRemove.forEach((k) => localStorage.removeItem(k));
+  } catch {}
 }
 
 export function removeToken() {
@@ -205,8 +221,9 @@ export function removeToken() {
       localStorage.removeItem("notelagbe_user");
       localStorage.removeItem("notelagbe_last_activity");
     } catch {}
+    clearCourseStorageCaches();
     try {
-      document.cookie = "notelagbe_token=; path=/; max-age=0; SameSite=Strict";
+      document.cookie = "notelagbe_token=; path=/; max-age=0; SameSite=Lax";
     } catch {}
   }
 }
@@ -480,12 +497,13 @@ async function executeFetch<T>(endpoint: string, options: RequestInit = {}): Pro
     : directBase && directBase !== primaryBase
       ? directBase
       : primaryBase;
+  const hasDistinctFallback = requestFallbackBase !== requestPrimaryBase;
   const firstTimeoutMs = isFormData
     ? 120_000
     : isAdminEndpoint
       ? 25_000
       : isAuthEndpoint
-        ? 35_000
+        ? (hasDistinctFallback ? 14_000 : 35_000)
         : 30_000;
   const retryTimeoutMs = isAdminEndpoint
     ? 30_000
@@ -708,7 +726,7 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
       endpoint.startsWith("/reviews/teacher") ||
       endpoint.startsWith("/notices");
 
-    const cacheKey = `${token ? "auth" : "guest"}:${endpoint}`;
+    const cacheKey = `${token ? `auth_${token.slice(-12)}` : "guest"}:${endpoint}`;
     const noCache =
       options?.cache === "no-store" ||
       (options?.headers as any)?.["Cache-Control"] === "no-cache" ||

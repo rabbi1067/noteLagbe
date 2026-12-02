@@ -69,8 +69,12 @@ public class RateLimitFilter implements Filter {
                 limit = Bandwidth.builder().capacity(8).refillGreedy(8, Duration.ofMinutes(1)).build();
                 break;
             case "auth_login":
-                // Login tier: 25 attempts / min (brute force protection, generous enough for accidental typos)
-                limit = Bandwidth.builder().capacity(25).refillGreedy(25, Duration.ofMinutes(1)).build();
+                // Login tier: 40 attempts / min per IP/user (protects brute force while supporting shared campus WiFi & mobile carrier CG-NAT)
+                limit = Bandwidth.builder().capacity(40).refillGreedy(40, Duration.ofMinutes(1)).build();
+                break;
+            case "auth_google":
+                // Google SSO tier: 40 attempts / min per IP/user
+                limit = Bandwidth.builder().capacity(40).refillGreedy(40, Duration.ofMinutes(1)).build();
                 break;
             case "auth_register":
                 // Registration tier: 15 attempts / min
@@ -151,11 +155,14 @@ public class RateLimitFilter implements Filter {
         String clientIdentifier = getClientIdentifier(request, clientIp);
 
         // 1. Rapid Mutation Burst Guard (< 350ms anti-rapid-click shield)
-        // Protects against user spam-clicking submit buttons or double-clicking forms
+        // Protects against user spam-clicking submit buttons or double-clicking forms.
+        // Note: Unauthenticated /api/auth/login and /api/auth/google share CG-NAT/campus WiFi IPs;
+        // their client-side 350ms guard + account lockout + Token Bucket protect them without dropping concurrent students on shared WiFi.
         boolean isMutation = "POST".equalsIgnoreCase(method) || "PUT".equalsIgnoreCase(method) ||
                              "DELETE".equalsIgnoreCase(method) || "PATCH".equalsIgnoreCase(method);
+        boolean bypassSharedIpBurst = path.equals("/api/auth/login") || path.equals("/api/auth/google");
 
-        if (isMutation) {
+        if (isMutation && !bypassSharedIpBurst) {
             if (lastMutationTimes.size() > 25_000) {
                 long expiry = System.currentTimeMillis() - 60_000L;
                 lastMutationTimes.entrySet().removeIf(e -> e.getValue() < expiry);
@@ -251,6 +258,7 @@ public class RateLimitFilter implements Filter {
             return "auth_reset";
         }
         if (path.startsWith("/api/auth/login")) return "auth_login";
+        if (path.startsWith("/api/auth/google")) return "auth_google";
         if (path.startsWith("/api/auth/register")) return "auth_register";
         if (path.startsWith("/api/auth/me") || path.startsWith("/api/auth/profile") || path.startsWith("/api/auth/student-id/verify")) {
             return "general"; // Reading session profile must not share or deplete the brute-force login bucket!

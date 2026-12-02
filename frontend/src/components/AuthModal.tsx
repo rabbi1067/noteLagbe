@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/context/AuthContext";
 import { useLanguage, localizeErrorMessage } from "@/context/LanguageContext";
@@ -147,47 +147,70 @@ function AuthModalContent() {
   }, [loginWithGoogle]);
 
   // Load Google Identity Services (GSI) Client SDK cleanly (skip in embedded Messenger/FB WebViews where OAuth popups turn white)
+  const loadGsiScript = useCallback(() => {
+    if (typeof window === "undefined") return;
+    if ((window as any).google?.accounts?.oauth2) {
+      setGoogleReady(true);
+      return;
+    }
+
+    const scriptId = "google-identity-services";
+    const onScriptLoaded = () => setGoogleReady(true);
+    const existing = document.getElementById(scriptId) as HTMLScriptElement | null;
+    if (existing) {
+      existing.addEventListener("load", onScriptLoaded);
+      return () => existing.removeEventListener("load", onScriptLoaded);
+    }
+
+    const script = document.createElement("script");
+    script.id = scriptId;
+    script.src = "https://accounts.google.com/gsi/client";
+    script.async = true;
+    script.defer = true;
+    script.addEventListener("load", onScriptLoaded);
+    script.addEventListener("error", () => {
+      script.remove();
+    });
+    document.body.appendChild(script);
+    return () => {
+      script.removeEventListener("load", onScriptLoaded);
+    };
+  }, []);
+
   useEffect(() => {
     if (typeof window === "undefined") return;
     const detected = detectInAppBrowser();
     setInAppInfo(detected);
     if (detected.isInApp) return;
 
-    const scriptId = "google-identity-services";
-    const onScriptLoaded = () => setGoogleReady(true);
-    let createdScript: HTMLScriptElement | null = null;
-    let existingScript: HTMLElement | null = null;
+    return loadGsiScript();
+  }, [loadGsiScript]);
 
-    if (!(window as any).google?.accounts?.oauth2) {
-      if (!document.getElementById(scriptId)) {
-        createdScript = document.createElement("script");
-        createdScript.id = scriptId;
-        createdScript.src = "https://accounts.google.com/gsi/client";
-        createdScript.async = true;
-        createdScript.defer = true;
-        createdScript.addEventListener("load", onScriptLoaded);
-        document.body.appendChild(createdScript);
-      } else {
-        existingScript = document.getElementById(scriptId);
-        existingScript?.addEventListener("load", onScriptLoaded);
-      }
-    } else {
-      setGoogleReady(true);
-    }
-
-    return () => {
-      createdScript?.removeEventListener("load", onScriptLoaded);
-      existingScript?.removeEventListener("load", onScriptLoaded);
-    };
-  }, []);
-
-  // Safety guard so googleLoading overlay can never freeze UI if a popup is blocked or silently dismissed
+  // Safety guard so googleLoading overlay can never freeze UI if a popup is blocked or silently dismissed on mobile Safari/Chrome
   useEffect(() => {
     if (!googleLoading) return;
-    const timer = setTimeout(() => {
+    let focusResetTimer: ReturnType<typeof setTimeout> | null = null;
+    const hardTimer = setTimeout(() => {
       setGoogleLoading(false);
-    }, 20000);
-    return () => clearTimeout(timer);
+    }, 15000);
+
+    const scheduleResetOnReturn = () => {
+      if (document.hidden) return;
+      if (focusResetTimer) clearTimeout(focusResetTimer);
+      focusResetTimer = setTimeout(() => {
+        setGoogleLoading(false);
+      }, 2000);
+    };
+
+    window.addEventListener("focus", scheduleResetOnReturn);
+    document.addEventListener("visibilitychange", scheduleResetOnReturn);
+
+    return () => {
+      clearTimeout(hardTimer);
+      if (focusResetTimer) clearTimeout(focusResetTimer);
+      window.removeEventListener("focus", scheduleResetOnReturn);
+      document.removeEventListener("visibilitychange", scheduleResetOnReturn);
+    };
   }, [googleLoading]);
 
   const handleCopyCurrentLink = async () => {
@@ -230,14 +253,16 @@ function AuthModalContent() {
 
     const google = (window as any).google;
     if (!google?.accounts?.oauth2) {
+      loadGsiScript();
       toast.error(
         language === "bn"
-          ? "গুগল সার্ভিস লোড হচ্ছে, অনুগ্রহ করে কয়েক সেকেন্ড পর আবার চেষ্টা করুন।"
-          : "Google services are initializing, please retry in a few seconds."
+          ? "গুগল সার্ভিস লোড হচ্ছে — অনুগ্রহ করে ২ সেকেন্ড পর আবার ট্যাপ করুন অথবা নিচে ইমেইল দিয়ে লগইন করুন।"
+          : "Google services are still loading on your connection — tap again in 2 seconds or use Email login below."
       );
       return;
     }
 
+    void warmupBackend(true);
     setGoogleLoading(true);
 
     try {
@@ -273,6 +298,15 @@ function AuthModalContent() {
         error_callback: (err: any) => {
           setGoogleLoading(false);
           console.warn("Google OAuth error_callback:", err);
+          const errType = String(err?.type || "").toLowerCase();
+          if (errType === "popup_failed_to_open" || String(err?.message || "").toLowerCase().includes("popup_failed")) {
+            toast.error(
+              language === "bn"
+                ? "আপনার মোবাইল ব্রাউজার গুগল পপ-আপ ব্লক করেছে। ব্রাউজার সেটিংস থেকে Pop-up Allow করুন অথবা নিচে ইমেইল দিয়ে সাইন-ইন করুন।"
+                : "Your mobile browser blocked the Google pop-up. Allow pop-ups in browser settings or sign in with Email below."
+            );
+            return;
+          }
           if (err?.message && !err.message.includes("closed")) {
             toast.error(localizeErrorMessage(err.message, language));
           }

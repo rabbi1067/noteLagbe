@@ -83,15 +83,21 @@ export default function CourseDetailPage() {
     const fromCatalog = (coursesCatalogData as any[]).find((c) => c.code?.toUpperCase() === cleanCode);
     if (typeof window !== "undefined") {
       try {
-        const cached = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
-        if (cached) {
-          const list = JSON.parse(cached);
-          const found = list.find((c: any) => c.code?.toUpperCase() === cleanCode);
+        const scopedRaw = user?.id ? localStorage.getItem(`notelagbe_cached_courses_u${user.id}_v9`) : null;
+        const sharedRaw = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
+        const raw = scopedRaw || sharedRaw;
+        if (raw) {
+          const list = JSON.parse(raw);
+          const found = Array.isArray(list) ? list.find((c: any) => c.code?.toUpperCase() === cleanCode) : null;
           if (found) {
-            if ((!found.teachers || found.teachers.length === 0) && fromCatalog?.teachers?.length) {
-              return { ...found, teachers: fromCatalog.teachers };
+            // Never inherit stale user unlock flags from shared catalog cache
+            const baseCourse = scopedRaw
+              ? found
+              : { ...found, unlocked: false, unlockedTeacherIds: [] };
+            if ((!baseCourse.teachers || baseCourse.teachers.length === 0) && fromCatalog?.teachers?.length) {
+              return { ...baseCourse, teachers: fromCatalog.teachers };
             }
-            return found;
+            return baseCourse;
           }
         }
       } catch {}
@@ -210,8 +216,26 @@ export default function CourseDetailPage() {
     }
   }, [code, isAuthenticated, user?.id, loadCourseData]);
 
-  // Enterprise Live Sync: Refreshes course details and materials immediately when admin updates
-  useDataSync(() => {
+  // Enterprise Live Sync: Refreshes course details and materials on relevant updates without thrashing mobile viewer
+  useDataSync((payload) => {
+    if (payload?.action === "connected" || payload?.action === "view_count") return;
+    if (
+      payload?.entity &&
+      ![
+        "course",
+        "resource",
+        "review",
+        "payment",
+        "subscription",
+        "contribution",
+        "waiver",
+        "course_unlock",
+        "teacher",
+        "all",
+      ].includes(payload.entity)
+    ) {
+      return;
+    }
     try {
       const userKey = user?.id ? String(user.id) : "anon";
       localStorage.removeItem(`notelagbe_res_u${userKey}_${code.toUpperCase()}`);
@@ -284,10 +308,12 @@ export default function CourseDetailPage() {
   // Initialize Super Admin lock state from localStorage
   useEffect(() => {
     if (isSuperAdmin && typeof window !== "undefined") {
-      const saved = localStorage.getItem(`notelagbe_sa_test_lock_${code.toUpperCase()}`);
-      if (saved === "true") {
-        setSuperAdminTestLocked(true);
-      }
+      try {
+        const saved = localStorage.getItem(`notelagbe_sa_test_lock_${code.toUpperCase()}`);
+        if (saved === "true") {
+          setSuperAdminTestLocked(true);
+        }
+      } catch {}
     }
   }, [isSuperAdmin, code]);
 
@@ -299,7 +325,9 @@ export default function CourseDetailPage() {
       const res = await api.courses.toggleSuperAdminLock(code, targetLocked);
       setSuperAdminTestLocked(res.testLocked);
       if (typeof window !== "undefined") {
-        localStorage.setItem(`notelagbe_sa_test_lock_${code.toUpperCase()}`, String(res.testLocked));
+        try {
+          localStorage.setItem(`notelagbe_sa_test_lock_${code.toUpperCase()}`, String(res.testLocked));
+        } catch {}
       }
       toast.success(
         res.testLocked
@@ -317,7 +345,7 @@ export default function CourseDetailPage() {
 
   const isCourseUnlocked = isSuperAdmin && superAdminTestLocked
     ? false
-    : (course ? (course.unlocked || hasUnlocked(code)) : false);
+    : Boolean(isAuthenticated && user?.id && course && (course.unlocked || hasUnlocked(code)));
 
   const hasCourseQuota = Boolean(
     isAuthenticated &&
@@ -340,19 +368,19 @@ export default function CourseDetailPage() {
   );
 
   const hasAnyCourseAccess =
-    isCourseUnlocked ||
-    unlockedTeacherDetails.length > 0 ||
-    (course?.unlockedTeacherIds?.length ?? 0) > 0;
+    Boolean(isAuthenticated && user?.id) &&
+    (isCourseUnlocked ||
+      unlockedTeacherDetails.length > 0 ||
+      (course?.unlockedTeacherIds?.length ?? 0) > 0);
 
   const isResourceUnlockedForView = useCallback(
     (res: any): boolean => {
-      if (!res) return false;
+      if (!res || !isAuthenticated || !user?.id) return false;
       if (isSuperAdmin && superAdminTestLocked) return false;
       // Contributor student always has unlocked access to view their own contributed material
       if (
-        user?.id &&
-        (res.uploader?.id === user.id ||
-          (user.studentId && res.contributorStudentId === user.studentId))
+        res.uploader?.id === user.id ||
+        (user.studentId && res.contributorStudentId === user.studentId)
       ) {
         return true;
       }
@@ -366,7 +394,7 @@ export default function CourseDetailPage() {
         Boolean(course?.unlockedTeacherIds?.some((id: number) => Number(id) === Number(tId)))
       );
     },
-    [isSuperAdmin, superAdminTestLocked, user?.id, user?.studentId, isCourseUnlocked, hasUnlockedForTeacher, code, course?.unlockedTeacherIds]
+    [isAuthenticated, isSuperAdmin, superAdminTestLocked, user?.id, user?.studentId, isCourseUnlocked, hasUnlockedForTeacher, code, course?.unlockedTeacherIds]
   );
 
   const handleUnlockCourse = async () => {
