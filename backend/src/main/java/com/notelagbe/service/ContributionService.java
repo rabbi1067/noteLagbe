@@ -148,6 +148,7 @@ public class ContributionService {
         this.cloudinaryService = cloudinaryService != null ? cloudinaryService : new CloudinaryService();
     }
 
+    @CacheEvict(value = {"duplicate_slots", "admin_stats", "admin_analytics"}, allEntries = true)
     @Transactional
     public ContributionRequest submitContribution(ContributionSubmitRequest request, User user) {
         if (user == null || user.getId() == null) {
@@ -288,8 +289,16 @@ public class ContributionService {
         cr.setStatus(ResourceStatus.PENDING);
 
         ContributionRequest saved = contributionRequestRepository.save(cr);
-        resourceDuplicateService.evictCourse(uploadCourse.getCode());
-        liveSyncService.broadcast("contribution", "created", saved.getId());
+        final String uploadCourseCode = uploadCourse.getCode();
+        final Long savedId = saved.getId();
+        final Long savedResourceId = resource.getId();
+        runAfterCommit(() -> {
+            evictContributionCaches(uploadCourseCode);
+            liveSyncService.broadcast("contribution", "created", savedId);
+            if (savedResourceId != null) {
+                liveSyncService.broadcast("resource", "created", savedResourceId);
+            }
+        });
         return saved;
     }
 

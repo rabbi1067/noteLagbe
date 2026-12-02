@@ -482,9 +482,14 @@ async function executeFetch<T>(endpoint: string, options: RequestInit = {}): Pro
   // Route standard JSON GETs through same-origin `/api/*` first so browsers & Render do NOT pay 2x CORS OPTIONS preflights.
   // Use direct origin first for heavy file uploads/downloads, streaming AI endpoints, admin write mutations (avoiding serverless proxy hops/timeouts), or while recovering from a cold start.
   const isMutation = method !== "GET" && method !== "HEAD";
+  const isDirectSubmissionMutation =
+    endpointPath === "/contributions/submit" ||
+    endpointPath === "/waivers/submit" ||
+    endpointPath === "/payments/submit";
   const isHeavyOrStreamingEndpoint =
     isFormData ||
     (isAdminEndpoint && isMutation) ||
+    isDirectSubmissionMutation ||
     endpointPath.startsWith("/ai/") ||
     endpointPath.endsWith("/file") ||
     endpointPath.endsWith("/download-zip") ||
@@ -497,7 +502,7 @@ async function executeFetch<T>(endpoint: string, options: RequestInit = {}): Pro
       ? directBase
       : primaryBase;
   const hasDistinctFallback = requestFallbackBase !== requestPrimaryBase;
-  const canRetryGatewayOnAdminMutation = isAdminEndpoint && isMutation && hasDistinctFallback;
+  const canRetryGatewayOnWrite = (isAdminEndpoint || isDirectSubmissionMutation) && isMutation && hasDistinctFallback;
   const firstTimeoutMs = isFormData
     ? 120_000
     : isAdminEndpoint
@@ -537,7 +542,7 @@ async function executeFetch<T>(endpoint: string, options: RequestInit = {}): Pro
       (canRetryOnColdStart && response.status === 504);
     if (
       (canRetryOnColdStart && shouldRetryGateway) ||
-      (canRetryGatewayOnAdminMutation && (response.status === 502 || response.status === 503))
+      (canRetryGatewayOnWrite && (response.status === 502 || response.status === 503))
     ) {
       emitWakingNotice(2);
       if (requestFallbackBase === requestPrimaryBase) {

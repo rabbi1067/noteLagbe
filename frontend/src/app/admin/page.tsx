@@ -587,8 +587,10 @@ export default function AdminDashboardPage() {
   const inFlightTabLoadsRef = useRef<Map<string, Promise<void>>>(new Map());
   const [loadedAdminTabs, setLoadedAdminTabs] = useState<Record<string, boolean>>({});
   const isRefreshingQueuesRef = useRef(false);
-  const pendingQueueRefreshOptsRef = useRef<{ includeResources: boolean; includeSubscribers: boolean } | null>(null);
+  const pendingQueueRefreshOptsRef = useRef<{ includeResources: boolean; includeSubscribers: boolean; forceContributions: boolean } | null>(null);
   const queueSyncTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const adminMountedAtRef = useRef<number>(Date.now());
+  const lastVisibilitySyncAtRef = useRef<number>(0);
   const lastSelfQueueMutationAtRef = useRef(0);
   const markSelfQueueMutation = useCallback(() => {
     lastSelfQueueMutationAtRef.current = Date.now();
@@ -1564,24 +1566,32 @@ export default function AdminDashboardPage() {
       if (existing) return existing;
 
       const task = (async () => {
+        let loadedOk = true;
         try {
           if (groupKey === "courses") {
-            const cList = await api.courses.getAll().catch(() => []);
+            const cList = await api.courses.getAll().catch(() => null);
             if (Array.isArray(cList) && cList.length > 0) {
               const sortedCourses = mergeCoursesWithCatalog(cList);
               setCourses(sortedCourses);
               setResCourseCode((prev) => prev || sortedCourses[0]?.code);
             } else {
+              loadedOk = false;
               setCourses((prev) => (prev.length > 0 ? prev : sortCoursesNaturally(coursesCatalogData as any[])));
             }
           } else if (groupKey === "teachers") {
-            const tList = await api.teachers.getAll().catch(() => []);
+            const tList = await api.teachers.getAll().catch(() => null);
             if (Array.isArray(tList) && tList.length > 0) {
               setTeachers(tList);
+            } else {
+              loadedOk = false;
             }
           } else if (groupKey === "resources") {
             const rData = await api.admin.getResources().catch(() => null);
-            if (Array.isArray(rData)) setResources(rData);
+            if (Array.isArray(rData)) {
+              setResources(rData);
+            } else {
+              loadedOk = false;
+            }
           } else if (groupKey === "payments") {
             if (!isSuperAdmin) return;
             const [pData, subs, camps] = await Promise.all([
@@ -1590,21 +1600,29 @@ export default function AdminDashboardPage() {
               api.admin.getPricingCampaigns().catch(() => null),
             ]);
             if (Array.isArray(pData)) setPayments(pData);
+            else loadedOk = false;
             if (Array.isArray(subs)) setActiveSubscribers(subs);
             if (Array.isArray(camps)) setPricingCampaigns(camps);
           } else if (groupKey === "contributions") {
             const cData = await api.admin.getContributions().catch(() => null);
-            if (Array.isArray(cData)) setContributions(cData);
+            if (Array.isArray(cData)) {
+              setContributions(cData);
+            } else {
+              loadedOk = false;
+            }
           } else if (groupKey === "waivers") {
             if (!isSuperAdmin) return;
             const wData = await api.admin.getWaivers().catch(() => null);
             if (Array.isArray(wData)) setWaivers(wData);
+            else loadedOk = false;
           } else if (groupKey === "reviews") {
             const revData = await api.admin.getReviews().catch(() => null);
             if (Array.isArray(revData)) setAdminReviews(revData);
+            else loadedOk = false;
           } else if (groupKey === "notices") {
             const noticeData = await api.admin.getNotices().catch(() => null);
             if (Array.isArray(noticeData)) setNotices(noticeData);
+            else loadedOk = false;
           } else if (groupKey === "chat") {
             const [chatMsgs, pinnedChat, chatActiveData, chatRetentionData] = await Promise.all([
               api.chat.getMessages().catch(() => null),
@@ -1613,6 +1631,7 @@ export default function AdminDashboardPage() {
               api.admin.getChatRetention().catch(() => null),
             ]);
             if (Array.isArray(chatMsgs)) setChatMessages(chatMsgs);
+            else loadedOk = false;
             if (pinnedChat !== undefined) setPinnedChatMessage(pinnedChat);
             if (chatActiveData) setActiveChatUsersCount(chatActiveData?.activeCount ?? 0);
             if (chatRetentionData) {
@@ -1626,6 +1645,8 @@ export default function AdminDashboardPage() {
                 ? staffData
                 : staffData.filter((u: any) => u.role === "ROLE_STUDENT");
               setStaffList(visibleStaffList);
+            } else {
+              loadedOk = false;
             }
           } else if (groupKey === "settings") {
             const settingsData = await api.admin.getSettings().catch(() => defaultAdminSettings);
@@ -1642,11 +1663,15 @@ export default function AdminDashboardPage() {
               if (data && Array.isArray(data.groups)) {
                 setSectionGroupsCount(data.groups.length);
               }
+            } else {
+              loadedOk = false;
             }
           }
 
-          loadedAdminTabsRef.current.add(groupKey);
-          setLoadedAdminTabs((prev) => (prev[groupKey] ? prev : { ...prev, [groupKey]: true }));
+          if (loadedOk) {
+            loadedAdminTabsRef.current.add(groupKey);
+            setLoadedAdminTabs((prev) => (prev[groupKey] ? prev : { ...prev, [groupKey]: true }));
+          }
         } finally {
           inFlightTabLoadsRef.current.delete(groupKey);
         }
@@ -1792,7 +1817,17 @@ export default function AdminDashboardPage() {
 
   useEffect(() => {
     if (!isAdmin || activeTab === "overview") return;
-    void ensureAdminTabLoaded(activeTab, false);
+    const isLiveQueueTab =
+      activeTab === "contributions" ||
+      activeTab === "payments" ||
+      activeTab === "waivers" ||
+      activeTab === "reviews";
+    void ensureAdminTabLoaded(activeTab, isLiveQueueTab);
+    if (isLiveQueueTab) {
+      api.admin.getStats().then((sData) => {
+        if (sData) setStats(sData);
+      }).catch(() => {});
+    }
   }, [isAdmin, activeTab, ensureAdminTabLoaded]);
 
   // Restrict payments and waivers tabs strictly to Super Admin
@@ -1813,15 +1848,17 @@ export default function AdminDashboardPage() {
   );
 
   const refreshVerificationQueues = useCallback(
-    async (opts?: { includeResources?: boolean; includeSubscribers?: boolean }) => {
+    async (opts?: { includeResources?: boolean; includeSubscribers?: boolean; forceContributions?: boolean }) => {
       const includeResources = Boolean(opts?.includeResources);
       const includeSubscribers = Boolean(opts?.includeSubscribers) && isSuperAdmin;
+      const forceContributions = Boolean(opts?.forceContributions);
 
       if (isRefreshingQueuesRef.current) {
         const prev = pendingQueueRefreshOptsRef.current;
         pendingQueueRefreshOptsRef.current = {
           includeResources: Boolean(prev?.includeResources || includeResources),
           includeSubscribers: Boolean(prev?.includeSubscribers || includeSubscribers),
+          forceContributions: Boolean(prev?.forceContributions || forceContributions),
         };
         return;
       }
@@ -1829,7 +1866,7 @@ export default function AdminDashboardPage() {
       isRefreshingQueuesRef.current = true;
       try {
         const shouldRefreshPayments = isSuperAdmin && (activeTab === "payments" || loadedAdminTabsRef.current.has("payments"));
-        const shouldRefreshContribs = activeTab === "contributions" || loadedAdminTabsRef.current.has("contributions");
+        const shouldRefreshContribs = forceContributions || activeTab === "contributions" || loadedAdminTabsRef.current.has("contributions");
         const shouldRefreshWaivers = isSuperAdmin && (activeTab === "waivers" || loadedAdminTabsRef.current.has("waivers"));
         const [statsRes, pData, cData, wData, revData, resData, subData, campData] = await Promise.all([
           api.admin.getStats().catch(() => null),
@@ -1844,7 +1881,11 @@ export default function AdminDashboardPage() {
 
         if (statsRes) setStats(statsRes);
         if (Array.isArray(pData)) setPayments(pData);
-        if (Array.isArray(cData)) setContributions(cData);
+        if (Array.isArray(cData)) {
+          setContributions(cData);
+          loadedAdminTabsRef.current.add("contributions");
+          setLoadedAdminTabs((prev) => (prev.contributions ? prev : { ...prev, contributions: true }));
+        }
         if (Array.isArray(wData)) setWaivers(wData);
         if (Array.isArray(revData)) setAdminReviews(revData);
         if (Array.isArray(resData)) setResources(resData);
@@ -1862,6 +1903,28 @@ export default function AdminDashboardPage() {
     [isSuperAdmin, activeTab]
   );
 
+  // Revalidate queues/stats automatically when returning to Admin tab after sleep or background work (15s cooldown)
+  useEffect(() => {
+    if (!isAdmin || typeof window === "undefined") return;
+    const handleWakeSync = () => {
+      if (document.hidden) return;
+      const now = Date.now();
+      if (now - adminMountedAtRef.current < 4000 || now - lastVisibilitySyncAtRef.current < 15000) {
+        return;
+      }
+      lastVisibilitySyncAtRef.current = now;
+      void refreshVerificationQueues({
+        forceContributions: activeTab === "contributions" || loadedAdminTabsRef.current.has("contributions"),
+      });
+    };
+    window.addEventListener("focus", handleWakeSync);
+    document.addEventListener("visibilitychange", handleWakeSync);
+    return () => {
+      window.removeEventListener("focus", handleWakeSync);
+      document.removeEventListener("visibilitychange", handleWakeSync);
+    };
+  }, [isAdmin, activeTab, refreshVerificationQueues]);
+
   useEffect(() => {
     return () => {
       if (queueSyncTimerRef.current) {
@@ -1873,13 +1936,27 @@ export default function AdminDashboardPage() {
   // Enterprise Live Sync: Coalesced refresh so backend SSE bursts never trigger redundant 18-request storms
   useDataSync((payload) => {
     if (!isAdmin || !payload) return;
-    if (payload.action === "admin_broadcast" || payload.action === "connected") return;
+    if (payload.action === "admin_broadcast") return;
+
+    if (payload.action === "connected") {
+      // On SSE reconnection after sleep/cold boot, pull missed queue updates immediately
+      if (Date.now() - adminMountedAtRef.current > 4000) {
+        if (queueSyncTimerRef.current) clearTimeout(queueSyncTimerRef.current);
+        queueSyncTimerRef.current = setTimeout(() => {
+          void refreshVerificationQueues({
+            forceContributions: activeTab === "contributions" || loadedAdminTabsRef.current.has("contributions"),
+          });
+        }, 250);
+      }
+      return;
+    }
 
     const entity = payload.entity || "all";
     const isQueueEvent = QUEUE_SYNC_ENTITIES.has(entity);
 
-    // Ignore SSE echoes triggered by our own local moderation action (state is already updated instantly)
-    if (isQueueEvent && Date.now() - lastSelfQueueMutationAtRef.current < 1500) {
+    // Ignore SSE echoes triggered by our own local moderation action, EXCEPT always process new external student submissions
+    const isNewSubmissionCreated = entity === "contribution" && payload.action === "created";
+    if (isQueueEvent && !isNewSubmissionCreated && Date.now() - lastSelfQueueMutationAtRef.current < 1500) {
       return;
     }
 
@@ -1910,8 +1987,9 @@ export default function AdminDashboardPage() {
         void refreshVerificationQueues({
           includeResources: needResources,
           includeSubscribers: needSubscribers,
+          forceContributions: entity === "contribution",
         });
-      }, 300);
+      }, isNewSubmissionCreated ? 100 : 300);
       return;
     }
 

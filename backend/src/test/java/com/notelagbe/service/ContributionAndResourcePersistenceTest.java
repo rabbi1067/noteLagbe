@@ -208,4 +208,83 @@ class ContributionAndResourcePersistenceTest {
         Method method = ContributionRequestRepository.class.getMethod("findByIdForUpdate", Long.class);
         assertNull(method.getAnnotation(Lock.class), "findByIdForUpdate must not put @Lock(PESSIMISTIC_WRITE) over EAGER outer joins");
     }
+
+    @Test
+    void submitContributionEvictsAdminCachesAndBroadcastsCreation() {
+        ContributionService service = new ContributionService(
+                contributionRequestRepository,
+                resourceRepository,
+                courseRepository,
+                teacherRepository,
+                teacherCourseRepository,
+                unlockedCourseRepository,
+                liveSyncService,
+                inputSanitizationService,
+                notificationService,
+                resourceDuplicateService,
+                r2Service,
+                cloudinaryService
+        );
+        service.setCacheManager(cacheManager);
+
+        User student = new User();
+        student.setId(9L);
+        student.setName("Student");
+        student.setEmail("student9@seu.edu.bd");
+
+        Course cse263 = new Course();
+        cse263.setId(61L);
+        cse263.setCode("CSE263");
+        cse263.setDepartment("CSE");
+
+        Course r1 = new Course();
+        r1.setId(62L);
+        r1.setCode("CSE265");
+
+        Course r2 = new Course();
+        r2.setId(63L);
+        r2.setCode("CSE281");
+
+        com.notelagbe.dto.ContributionSubmitRequest req = new com.notelagbe.dto.ContributionSubmitRequest();
+        req.setTitle("CSE263 Final Question");
+        req.setCourseCode("CSE263");
+        req.setDepartment("CSE");
+        req.setResourceType(ResourceType.FINAL_QUESTION);
+        req.setSemesterName("Fall 2026");
+        req.setYear(2026);
+        req.setFileUrl("https://res.cloudinary.com/demo/raw/upload/cse263.pdf");
+        req.setRewardType("INSTANT_2_COURSES");
+        req.setRequestedCourseCode1("CSE265");
+        req.setRequestedCourseCode2("CSE281");
+
+        when(inputSanitizationService.validateGenuineText(anyString(), anyString(), anyInt(), anyInt(), anyBoolean()))
+                .thenReturn("CSE263 Final Question");
+        when(inputSanitizationService.sanitizePlainText(anyString())).thenReturn("Fall 2026");
+        when(resourceDuplicateService.normalizeSemesterName("Fall 2026")).thenReturn("Fall 2026");
+        when(resourceDuplicateService.resolveAcademicYear("Fall 2026", 2026)).thenReturn(2026);
+        when(courseRepository.findByCodeIgnoreCase("CSE263")).thenReturn(Optional.of(cse263));
+        when(courseRepository.findByCodeIgnoreCase("CSE265")).thenReturn(Optional.of(r1));
+        when(courseRepository.findByCodeIgnoreCase("CSE281")).thenReturn(Optional.of(r2));
+        when(resourceRepository.save(any(Resource.class))).thenAnswer(inv -> {
+            Resource res = inv.getArgument(0);
+            res.setId(701L);
+            return res;
+        });
+        when(contributionRequestRepository.save(any(ContributionRequest.class))).thenAnswer(inv -> {
+            ContributionRequest cr = inv.getArgument(0);
+            cr.setId(801L);
+            return cr;
+        });
+        lenient().when(cacheManager.getCache("admin_stats")).thenReturn(adminStatsCache);
+        lenient().when(cacheManager.getCache("admin_analytics")).thenReturn(adminAnalyticsCache);
+
+        ContributionRequest saved = service.submitContribution(req, student);
+
+        assertEquals(801L, saved.getId());
+        assertEquals(ResourceStatus.PENDING, saved.getStatus());
+        verify(adminStatsCache, times(1)).clear();
+        verify(adminAnalyticsCache, times(1)).clear();
+        verify(liveSyncService, times(1)).broadcast("contribution", "created", 801L);
+        verify(liveSyncService, times(1)).broadcast("resource", "created", 701L);
+    }
 }
