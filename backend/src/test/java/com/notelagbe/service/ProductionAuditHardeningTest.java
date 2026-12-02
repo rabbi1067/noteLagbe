@@ -114,7 +114,15 @@ class ProductionAuditHardeningTest {
         for (Map<String, Object> payload : emailService.payloads) {
             Object html = payload.get("htmlContent");
             assertNotNull(html);
-            assertTrue(html.toString().contains("width=\"100%\""), "Rendered CSS percentage must remain intact in HTML");
+            String rendered = html.toString();
+            assertTrue(rendered.contains("width=\"100%\""), "Rendered CSS percentage must remain intact in HTML");
+            assertTrue(rendered.contains("https://www.facebook.com/profile.php?id=61596670302773"),
+                    "Email footer must include official NoteLagbe Facebook Page");
+            assertTrue(rendered.contains("info.notelagbe@gmail.com"),
+                    "Email footer must include official NoteLagbe support email");
+            String lower = rendered.toLowerCase();
+            assertFalse(lower.contains("fazleyrabbi") || lower.contains("rabbi1067") || lower.contains("founder"),
+                    "Email footer must not expose personal founder name or social links");
         }
     }
 

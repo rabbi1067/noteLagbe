@@ -683,26 +683,25 @@ public class EmailService {
 
     private String buildEmailSocialFooterHtml(boolean darkTheme) {
         String borderColor = darkTheme ? "rgba(255, 255, 255, 0.12)" : "#e2e8f0";
-        String labelColor = darkTheme ? "#94a3b8" : "#64748b";
+        String headingColor = darkTheme ? "#94a3b8" : "#64748b";
         String subColor = darkTheme ? "#64748b" : "#94a3b8";
+        String emailBg = darkTheme ? "rgba(255, 255, 255, 0.08)" : "#f1f5f9";
+        String emailText = darkTheme ? "#e2e8f0" : "#0f172a";
+        String emailBorder = darkTheme ? "rgba(255, 255, 255, 0.16)" : "#cbd5e1";
 
         return """
             <div style="margin-top: 32px; padding-top: 22px; border-top: 1px solid %s; text-align: center;">
-                <div style="font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: %s; margin-bottom: 12px;">
-                    Connect with Developer &amp; Founder — Fazle Rabbi
+                <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.9px; text-transform: uppercase; color: %s; margin-bottom: 12px;">
+                    Official NoteLagbe Support &amp; Community
                 </div>
-                <div style="margin-bottom: 16px; text-align: center;">
-                    <a href="https://www.facebook.com/fazleyrabbi1067/" target="_blank" rel="noopener noreferrer" style="display: inline-block; margin: 3px 4px; padding: 7px 15px; background: #1877F2; color: #ffffff !important; text-decoration: none; border-radius: 8px; font-size: 11px; font-weight: 700; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-                        Facebook
+                <div style="margin-bottom: 16px;">
+                    <a href="https://www.facebook.com/profile.php?id=61596670302773" target="_blank" rel="noopener noreferrer"
+                       style="display: inline-block; background-color: #1877F2; color: #ffffff; text-decoration: none; font-size: 12px; font-weight: 700; padding: 8px 16px; border-radius: 6px; margin: 4px 5px;">
+                        Facebook Page
                     </a>
-                    <a href="https://x.com/FazleRabbi56251" target="_blank" rel="noopener noreferrer" style="display: inline-block; margin: 3px 4px; padding: 7px 15px; background: #0f1419; color: #ffffff !important; text-decoration: none; border-radius: 8px; font-size: 11px; font-weight: 700; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; border: 1px solid rgba(255,255,255,0.25);">
-                        X (Twitter)
-                    </a>
-                    <a href="https://github.com/rabbi1067" target="_blank" rel="noopener noreferrer" style="display: inline-block; margin: 3px 4px; padding: 7px 15px; background: #24292e; color: #ffffff !important; text-decoration: none; border-radius: 8px; font-size: 11px; font-weight: 700; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; border: 1px solid rgba(255,255,255,0.25);">
-                        GitHub
-                    </a>
-                    <a href="https://www.linkedin.com/in/fazleyrabbi1067/" target="_blank" rel="noopener noreferrer" style="display: inline-block; margin: 3px 4px; padding: 7px 15px; background: #0A66C2; color: #ffffff !important; text-decoration: none; border-radius: 8px; font-size: 11px; font-weight: 700; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;">
-                        LinkedIn
+                    <a href="mailto:info.notelagbe@gmail.com"
+                       style="display: inline-block; background-color: %s; color: %s; border: 1px solid %s; text-decoration: none; font-size: 12px; font-weight: 600; padding: 7px 14px; border-radius: 6px; margin: 4px 5px;">
+                        info.notelagbe@gmail.com
                     </a>
                 </div>
                 <div style="font-size: 12px; color: %s; line-height: 1.6;">
@@ -710,7 +709,7 @@ public class EmailService {
                     Permanent Campus: 251/A and 252, Tejgaon I/A, Dhaka-1208, Bangladesh
                 </div>
             </div>
-            """.formatted(borderColor, labelColor, subColor);
+            """.formatted(borderColor, headingColor, emailBg, emailText, emailBorder, subColor);
     }
 
     private String buildEmailSocialFooterHtml() {
