@@ -186,58 +186,63 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
   }, []);
 
+  const hydrateProfileData = useCallback((profile: UserProfile) => {
+    const mergedChatRead = getHighestKnownChatRead(profile.id, profile.chatLastReadMessageId);
+    const mergedProfile: UserProfile =
+      typeof mergedChatRead === "number"
+        ? { ...profile, chatLastReadMessageId: mergedChatRead }
+        : profile;
+    setUser(mergedProfile);
+    userRef.current = mergedProfile;
+    if (typeof window !== "undefined") {
+      try {
+        localStorage.setItem("notelagbe_user", JSON.stringify(mergedProfile));
+        if (typeof mergedChatRead === "number" && mergedChatRead > 0) {
+          localStorage.setItem(`notelagbe_chat_read_${profile.id}`, String(mergedChatRead));
+        }
+      } catch {}
+    }
+  }, [getHighestKnownChatRead]);
+
+  const handleProfileError = useCallback((err: any) => {
+    if (err?.code === "ACCOUNT_BLOCKED" || err?.blocked) {
+      forceBlockedLogout("auto_logout", err?.message, userRef.current?.email);
+      return;
+    }
+    const msg = err?.message || "";
+    if (
+      err?.status === 401 ||
+      msg.includes("401") ||
+      msg.includes("Unauthorized") ||
+      msg.includes("no longer exists")
+    ) {
+      clearLocalSession();
+      if (typeof window !== "undefined") {
+        if (window.location.pathname.startsWith("/admin") || window.location.pathname.startsWith("/dashboard")) {
+          window.location.replace("/");
+          return;
+        }
+      }
+      router.push("/");
+    }
+  }, [clearLocalSession, forceBlockedLogout, router]);
+
   const refreshProfile = useCallback(async () => {
     if (!getToken()) return;
     lastProfileCheckRef.current = Date.now();
     try {
       const profile = await api.auth.getMe();
-      const mergedChatRead = getHighestKnownChatRead(profile.id, profile.chatLastReadMessageId);
-      const mergedProfile: UserProfile =
-        typeof mergedChatRead === "number"
-          ? { ...profile, chatLastReadMessageId: mergedChatRead }
-          : profile;
-      setUser(mergedProfile);
-      userRef.current = mergedProfile;
-      if (typeof window !== "undefined") {
-        try {
-          localStorage.setItem("notelagbe_user", JSON.stringify(mergedProfile));
-          if (typeof mergedChatRead === "number" && mergedChatRead > 0) {
-            localStorage.setItem(`notelagbe_chat_read_${profile.id}`, String(mergedChatRead));
-          }
-        } catch {}
-      }
+      hydrateProfileData(profile);
     } catch (err: any) {
-      if (err?.code === "ACCOUNT_BLOCKED" || err?.blocked) {
-        forceBlockedLogout("auto_logout", err?.message, userRef.current?.email);
-        return;
-      }
-      const msg = err?.message || "";
-      if (
-        err?.status === 401 ||
-        msg.includes("401") ||
-        msg.includes("Unauthorized") ||
-        msg.includes("no longer exists")
-      ) {
-        clearLocalSession();
-        if (typeof window !== "undefined") {
-          if (window.location.pathname.startsWith("/admin") || window.location.pathname.startsWith("/dashboard")) {
-            window.location.replace("/");
-            return;
-          }
-        }
-        router.push("/");
-      }
+      handleProfileError(err);
     }
-  }, [clearLocalSession, forceBlockedLogout, router]);
-
-  useEffect(() => {
-    void warmupBackend();
-  }, []);
+  }, [handleProfileError, hydrateProfileData]);
 
   useEffect(() => {
     const storedToken = getToken();
     if (storedToken) {
       setTokenState(storedToken);
+      lastProfileCheckRef.current = Date.now();
       try {
         const savedUser = localStorage.getItem("notelagbe_user");
         if (savedUser) {
@@ -248,11 +253,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           }
         }
       } catch {}
-      refreshProfile().finally(() => setIsLoading(false));
+      // Coalesce initial profile hydration with notices, unread count, and campaign into 1 /api/bootstrap call
+      api.bootstrap
+        .getShell()
+        .then((boot) => {
+          if (boot?.user) {
+            hydrateProfileData(boot.user);
+          } else if (getToken()) {
+            // If /bootstrap returned user: null while token existed, verify session directly once
+            return refreshProfile();
+          }
+        })
+        .catch((err) => handleProfileError(err))
+        .finally(() => setIsLoading(false));
     } else {
+      // Warm shared shell cache once cleanly on public arrival
+      void api.bootstrap.getShell().catch(() => {});
       setIsLoading(false);
     }
-  }, [refreshProfile]);
+  }, [handleProfileError, hydrateProfileData, refreshProfile]);
 
   const logoutRef = useRef<(showToast?: boolean) => void>(() => {});
   const refreshProfileRef = useRef<() => Promise<void>>(async () => {});

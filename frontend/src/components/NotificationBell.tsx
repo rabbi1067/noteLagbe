@@ -142,7 +142,7 @@ export default function NotificationBell({ onOpenChange }: NotificationBellProps
     }
   };
 
-  // Initial load: campus notices & read IDs (scoped to authenticated user)
+  // Initial load: hydrate campus notices & unread count from shared /api/bootstrap (0 extra mount calls)
   useEffect(() => {
     if (!isAuthenticated) {
       setNotifications([]);
@@ -166,20 +166,45 @@ export default function NotificationBell({ onOpenChange }: NotificationBellProps
       }
     } catch {}
 
-    fetchCampusNotices();
+    let active = true;
+    api.bootstrap
+      .getShell()
+      .then((boot) => {
+        if (!active || !boot) return;
+        if (Array.isArray(boot.notices)) {
+          setCampusNotices(boot.notices);
+          try {
+            if (boot.notices.length > 0) {
+              localStorage.setItem("notelagbe_cached_notices", JSON.stringify(boot.notices));
+            }
+          } catch {}
+        }
+        if (typeof boot.unreadNotificationsCount === "number") {
+          setUnreadCount(boot.unreadNotificationsCount);
+        }
+      })
+      .catch(() => {
+        if (active) {
+          void fetchCampusNotices();
+          void fetchUnreadCount();
+        }
+      });
+
     // Relaxed 180s fallback poll (paused when hidden; SSE pushes notice updates immediately)
     const noticeInterval = setInterval(() => {
       if (typeof document !== "undefined" && !document.hidden) {
         fetchCampusNotices();
       }
     }, 180000);
-    return () => clearInterval(noticeInterval);
+    return () => {
+      active = false;
+      clearInterval(noticeInterval);
+    };
   }, [isAuthenticated, user?.id]);
 
-  // Poll for personal notifications when authenticated
+  // Poll for personal notifications when authenticated (skips initial duplicate because /bootstrap handles mount)
   useEffect(() => {
     if (isAuthenticated) {
-      fetchUnreadCount();
       const interval = setInterval(() => {
         if (typeof document !== "undefined" && !document.hidden) {
           fetchUnreadCount();

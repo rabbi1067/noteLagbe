@@ -55,6 +55,7 @@ public class SecurityConfig {
                     "/api/plans",
                     "/api/pricing/**",
                     "/api/ping",
+                    "/api/bootstrap",
                     "/api/sync/**",
                     "/api/stats/**",
                     "/api/notices/**",

@@ -1692,37 +1692,49 @@ export default function AdminDashboardPage() {
     }
 
     try {
-      // Lean Tier-1 Boot: Overview only fetches stats + recent materials + reviews + settings (4 lightweight calls instead of 18+)
-      const corePromise = Promise.all([
-        api.admin.getStats().catch(() => null).then((sData) => {
-          if (sData) setStats(sData);
-          return sData;
-        }),
-        loadTabGroup("resources", !isInitial),
-        loadTabGroup("reviews", !isInitial),
-        loadTabGroup("settings", !isInitial),
-      ]).finally(() => {
-        if (isInitial) {
-          setLoading(false);
-        }
-      });
-
-      await corePromise;
-
       if (isInitial) {
+        // Single BFF call hydrates Overview KPIs, SMTP dot, recent 5 materials, and pending reviews in 1 round-trip
+        const bundle = await api.admin.getOverviewBundle().catch(() => null);
+        if (bundle) {
+          if (bundle.stats) setStats(bundle.stats);
+          if (bundle.settings && typeof bundle.settings.emailNotificationsEnabled === "boolean") {
+            setEmailNotificationsEnabled(bundle.settings.emailNotificationsEnabled);
+            if (typeof bundle.settings.smtpConfigured === "boolean") {
+              setSmtpConfigured(bundle.settings.smtpConfigured);
+            }
+          }
+          if (Array.isArray(bundle.recentResources)) {
+            setResources(bundle.recentResources);
+          }
+          if (Array.isArray(bundle.pendingReviews)) {
+            setAdminReviews(bundle.pendingReviews);
+          }
+          loadedAdminTabsRef.current.add("settings");
+          setLoadedAdminTabs((prev) => ({ ...prev, settings: true }));
+        } else {
+          // Graceful fallback if single bundle wasn't reachable
+          const [sData] = await Promise.all([
+            api.admin.getStats().catch(() => null),
+            loadTabGroup("resources", false),
+            loadTabGroup("reviews", false),
+            loadTabGroup("settings", false),
+          ]);
+          if (sData) setStats(sData);
+        }
+        setLoading(false);
         if (activeTab !== "overview") {
           await ensureAdminTabLoaded(activeTab, false);
         }
       } else {
-        // On manual refresh or broad sync, refresh only tabs already opened + active tab
-        const tabsToRefresh = new Set<string>(loadedAdminTabsRef.current);
-        tabsToRefresh.delete("resources");
-        tabsToRefresh.delete("reviews");
-        tabsToRefresh.delete("settings");
-        await Promise.all([
+        // On manual refresh or broad sync, refresh stats + currently active/opened tabs
+        const [sData] = await Promise.all([
+          api.admin.getStats().catch(() => null),
           ensureAdminTabLoaded(activeTab, true),
-          ...Array.from(tabsToRefresh).map((group) => loadTabGroup(group, true)),
+          ...Array.from(loadedAdminTabsRef.current)
+            .filter((g) => g !== activeTab)
+            .map((group) => loadTabGroup(group, true)),
         ]);
+        if (sData) setStats(sData);
       }
     } catch (err: any) {
       toast.error(err.message || "Failed to load admin data");
@@ -4327,6 +4339,8 @@ export default function AdminDashboardPage() {
   const isStaffLoaded = Boolean(loadedAdminTabs.staff);
   const isCoursesLoaded = Boolean(loadedAdminTabs.courses);
   const isTeachersLoaded = Boolean(loadedAdminTabs.teachers);
+  const isResourcesLoaded = Boolean(loadedAdminTabs.resources);
+  const isReviewsLoaded = Boolean(loadedAdminTabs.reviews);
 
   const pendingPaymentsCount = useMemo(
     () => (isPaymentsLoaded ? payments.filter((p) => p.status === "PENDING").length : (stats?.pendingPayments ?? 0)),
@@ -4992,6 +5006,7 @@ export default function AdminDashboardPage() {
 
                   <Link
                     href="/"
+                    prefetch={false}
                     target="_blank"
                     onClick={() => setProfileDropdownOpen(false)}
                     className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800/60 transition-colors font-semibold"
@@ -5242,7 +5257,7 @@ export default function AdminDashboardPage() {
                     <span>Materials & Exams</span>
                   </div>
                   <span className="font-mono text-[11px] px-2 py-0.5 rounded-lg bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 border border-slate-200/80 dark:border-transparent">
-                    {resources.length}
+                    {isResourcesLoaded ? resources.length : (stats?.totalResources ?? resources.length)}
                   </span>
                 </button>
 
@@ -5722,7 +5737,7 @@ export default function AdminDashboardPage() {
                     </div>
                   </div>
                   <div>
-                    <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{resources.length}</div>
+                    <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white">{isResourcesLoaded ? resources.length : (stats?.totalResources ?? resources.length)}</div>
                     <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 flex items-center gap-1">
                       <span>Notes & question papers</span>
                       <ArrowUpRight className="w-3 h-3 text-blue-400 opacity-0 group-hover:opacity-100 transition-opacity" />
@@ -6102,7 +6117,7 @@ export default function AdminDashboardPage() {
                       Learning Archives
                     </p>
                     <div className="text-2xl sm:text-3xl font-black text-slate-900 dark:text-white mt-1">
-                      {resources.length}
+                      {isResourcesLoaded ? resources.length : (stats?.totalResources ?? resources.length)}
                     </div>
                     <p className="text-[11px] text-emerald-600 dark:text-emerald-400 mt-1 font-semibold flex items-center gap-1">
                       <span>Notes & Question Bank</span>

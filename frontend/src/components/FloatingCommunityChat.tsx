@@ -932,31 +932,44 @@ export default function FloatingCommunityChat() {
       return;
     }
 
-    // Defer background unseen-badge sync while closed so primary page requests finish first
-    const initialTimer = isOpen
-      ? null
-      : setTimeout(() => {
-          void fetchChatData(false);
-        }, 2500);
-
-    if (isOpen) {
+    // Check lightweight latestChatId from shared /api/bootstrap while closed (0 extra chat calls unless genuinely unread)
+    let cancelled = false;
+    if (!isOpen) {
+      api.bootstrap
+        .getShell()
+        .then((boot) => {
+          if (cancelled || !user?.id) return;
+          const latestId = Number(boot?.latestChatId || 0);
+          if (latestId <= 0) return;
+          let localRead = 0;
+          try {
+            localRead = Number(localStorage.getItem(`notelagbe_chat_read_${user.id}`) || 0) || 0;
+          } catch {}
+          const serverRead = typeof user.chatLastReadMessageId === "number" ? user.chatLastReadMessageId : 0;
+          const watermark = Math.max(localRead, serverRead);
+          if (watermark > 0 && latestId > watermark) {
+            void fetchChatData(false);
+          }
+        })
+        .catch(() => {});
+    } else {
       void fetchChatData(true);
     }
 
-    // Event-driven SSE listener: instant sync with ZERO polling waste
+    // Event-driven SSE listener: instant sync with ZERO polling waste when closed
     const unsubscribe = subscribeToSync((payload) => {
-      if (payload.entity === "chat" || payload.entity === "all") {
+      if (payload.entity === "chat" || (isOpen && payload.entity === "all")) {
         void fetchChatData(isOpen);
       }
     });
 
-    // Relaxed heartbeat (120s when closed for authenticated notifications, 15s when open)
-    const interval = setInterval(() => {
-      if (typeof document !== "undefined" && document.hidden) {
-        return;
-      }
-      void fetchChatData(isOpen);
-    }, isOpen ? 15000 : 120000);
+    // Polling runs ONLY while chat window is open (15s active fallback), paused when hidden or closed
+    const interval = isOpen
+      ? setInterval(() => {
+          if (typeof document !== "undefined" && document.hidden) return;
+          void fetchChatData(true);
+        }, 15000)
+      : null;
 
     // Refresh only when returning to tab while chat is open
     const handleVisibility = () => {
@@ -967,12 +980,12 @@ export default function FloatingCommunityChat() {
     document.addEventListener("visibilitychange", handleVisibility);
 
     return () => {
-      if (initialTimer) clearTimeout(initialTimer);
-      clearInterval(interval);
+      cancelled = true;
+      if (interval) clearInterval(interval);
       unsubscribe();
       document.removeEventListener("visibilitychange", handleVisibility);
     };
-  }, [mounted, fetchChatData, isOpen, isAuthenticated, pathname]);
+  }, [mounted, fetchChatData, isOpen, isAuthenticated, pathname, user?.id, user?.chatLastReadMessageId]);
 
   // Sync unseen count when user logs in/out, server read watermark changes, or messages update
   useEffect(() => {

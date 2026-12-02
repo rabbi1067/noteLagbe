@@ -41,8 +41,29 @@ export default function GlobalCampaignBanner({ onVisibilityChange }: GlobalCampa
   }, [pathname]);
 
   useEffect(() => {
-    fetchCampaign();
-  }, [fetchCampaign]);
+    if (pathname?.startsWith("/admin")) {
+      setCampaign(null);
+      return;
+    }
+    let active = true;
+    api.bootstrap
+      .getShell()
+      .then((boot) => {
+        if (!active) return;
+        const data = boot?.activeCampaign;
+        if (data?.campaignActive) {
+          setCampaign(data);
+        } else {
+          setCampaign(null);
+        }
+      })
+      .catch(() => {
+        if (active) void fetchCampaign();
+      });
+    return () => {
+      active = false;
+    };
+  }, [pathname, fetchCampaign]);
 
   // Live Sync listener strictly for pricing campaign mutations (avoids re-fetching on unrelated events or focus)
   useDataSync((payload) => {

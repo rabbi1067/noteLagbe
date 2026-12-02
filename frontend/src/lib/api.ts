@@ -109,7 +109,7 @@ export function warmupBackend(force = false): Promise<boolean> {
 
   const directBase = resolveDirectBackendApiUrl();
   const primaryBase = API_BASE_URL.replace(/\/+$/, "");
-  const pingUrl = `${directBase || primaryBase}/ping`;
+  const pingUrl = `${sawColdBackend && directBase ? directBase : primaryBase}/ping`;
 
   inFlightWarmup = (async () => {
     const controller = new AbortController();
@@ -479,19 +479,15 @@ async function executeFetch<T>(endpoint: string, options: RequestInit = {}): Pro
 
   const primaryBase = API_BASE_URL.replace(/\/+$/, "");
   const directBase = resolveDirectBackendApiUrl();
-  // Public unauthenticated catalog endpoints (/courses, /teachers) have edge-cached Next.js
-  // Route Handlers with a 2.5s bundled fallback, so avoid waiting 16s on a sleeping backend.
-  const hasFastNextFallbackRoute =
-    !token &&
-    method === "GET" &&
-    (endpointPath === "/courses" || endpointPath === "/teachers");
-  // On deployed origins, target the direct CORS backend origin first for auth, admin, and API calls
-  // so login/admin/authenticated requests bypass serverless proxy hops and reuse the warmed connection.
-  const useDirectFirst = Boolean(
-    directBase &&
-    (primaryBase === "/api" || primaryBase.includes("vercel.app") || isAuthEndpoint || isAdminEndpoint) &&
-    !hasFastNextFallbackRoute
-  );
+  // Route standard JSON API calls through same-origin `/api/*` first so browsers & Render do NOT pay 2x CORS OPTIONS preflights.
+  // Use direct origin first only for heavy file uploads/downloads, streaming AI endpoints, or while recovering from a cold start.
+  const isHeavyOrStreamingEndpoint =
+    isFormData ||
+    endpointPath.startsWith("/ai/") ||
+    endpointPath.endsWith("/file") ||
+    endpointPath.endsWith("/download-zip") ||
+    endpointPath.endsWith("/download-materials-zip");
+  const useDirectFirst = Boolean(directBase && (isHeavyOrStreamingEndpoint || sawColdBackend));
   const requestPrimaryBase = useDirectFirst ? directBase! : primaryBase;
   const requestFallbackBase = useDirectFirst
     ? primaryBase
@@ -567,6 +563,7 @@ async function executeFetch<T>(endpoint: string, options: RequestInit = {}): Pro
   if (response && response.status < 500) {
     const dataSource = response.headers.get("X-Data-Source");
     if (dataSource !== "catalog-bundled" && dataSource !== "directory-bundled") {
+      lastWarmupAt = Date.now();
       notifyBackendAwakeIfRecovered();
     }
   }
@@ -719,6 +716,8 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
   if (method === "GET") {
     const token = getToken();
     const isCacheable =
+      endpoint.startsWith("/bootstrap") ||
+      endpoint.startsWith("/auth/me") ||
       endpoint.startsWith("/courses") ||
       endpoint.startsWith("/teachers") ||
       endpoint.startsWith("/resources/course") ||
@@ -726,8 +725,9 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
       endpoint.startsWith("/reviews/course") ||
       endpoint.startsWith("/reviews/teacher") ||
       endpoint.startsWith("/notices") ||
-      endpoint.startsWith("/pricing/campaigns/active") ||
-      endpoint.startsWith("/stats/views") ||
+      endpoint.startsWith("/pricing/campaign") ||
+      endpoint.startsWith("/stats/public") ||
+      endpoint.startsWith("/chat/messages") ||
       endpoint.startsWith("/chat/pinned") ||
       endpoint.startsWith("/chat/active-count") ||
       endpoint.startsWith("/notifications/unread-count");
@@ -1080,9 +1080,28 @@ export const api = {
       }),
   },
 
+  // Unified Shell Bootstrap API (replaces /auth/me + /notices + /notifications/unread-count + /pricing/campaign + chat badge in 1 call)
+  bootstrap: {
+    getShell: () =>
+      request<{
+        user: any | null;
+        notices: any[];
+        unreadNotificationsCount: number;
+        activeCampaign: any | null;
+        latestChatId: number;
+      }>("/bootstrap"),
+  },
+
   // Admin API
   admin: {
     getStats: () => request<any>("/admin/stats"),
+    getOverviewBundle: () =>
+      request<{
+        stats: any;
+        settings: any;
+        recentResources: any[];
+        pendingReviews: any[];
+      }>("/admin/overview-bundle"),
     getAnalytics: () => request<any>("/admin/analytics"),
 
     // Resource Management

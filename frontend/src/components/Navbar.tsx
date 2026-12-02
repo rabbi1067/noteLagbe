@@ -153,23 +153,24 @@ export default function Navbar() {
 
           {/* Desktop & Tablet Landscape Nav Links */}
           <nav className="hidden lg:flex items-center gap-0.5 xl:gap-1 2xl:gap-1.5 shrink-0 ml-auto mr-1.5 xl:mr-3">
-            <Link href="/courses" className={getDesktopNavLinkClass("/courses")}>
+            <Link href="/courses" prefetch={false} className={getDesktopNavLinkClass("/courses")}>
               <span>{t("nav.courses", "Courses & Notes")}</span>
             </Link>
-            <Link href="/curriculum" className={getDesktopNavLinkClass("/curriculum")}>
+            <Link href="/curriculum" prefetch={false} className={getDesktopNavLinkClass("/curriculum")}>
               {t("nav.curriculum", "Curriculum")}
             </Link>
-            <Link href="/teachers" className={getDesktopNavLinkClass("/teachers")}>
+            <Link href="/teachers" prefetch={false} className={getDesktopNavLinkClass("/teachers")}>
               <span>{t("nav.faculty", "Faculty Directory")}</span>
             </Link>
-            <Link href="/tools" className={getDesktopNavLinkClass("/tools")}>
+            <Link href="/tools" prefetch={false} className={getDesktopNavLinkClass("/tools")}>
               <span>{t("nav.tools", "Student Tools")}</span>
             </Link>
-            <Link href="/pricing" className={getDesktopNavLinkClass("/pricing")}>
+            <Link href="/pricing" prefetch={false} className={getDesktopNavLinkClass("/pricing")}>
               <span>{t("nav.pricing", "Plans & Pricing")}</span>
             </Link>
             <Link 
               href="/contribute" 
+              prefetch={false}
               className={`relative px-2 xl:px-2.5 py-1.5 rounded-xl border transition-all font-bold text-[11px] xl:text-xs flex items-center gap-1 xl:gap-1.5 whitespace-nowrap shrink-0 ${
                 isActive("/contribute")
                   ? "bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border-emerald-400 shadow-sm"

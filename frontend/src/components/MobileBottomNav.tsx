@@ -147,6 +147,7 @@ export default function MobileBottomNav() {
           {/* 1. Courses & Notes */}
           <Link
             href="/courses"
+            prefetch={false}
             onClick={() => {
               if (isChatOpen) window.dispatchEvent(new CustomEvent("notelagbe-close-chat"));
             }}
@@ -170,6 +171,7 @@ export default function MobileBottomNav() {
           {/* 2. Faculty Directory */}
           <Link
             href="/teachers"
+            prefetch={false}
             onClick={() => {
               if (isChatOpen) window.dispatchEvent(new CustomEvent("notelagbe-close-chat"));
             }}
@@ -256,6 +258,7 @@ export default function MobileBottomNav() {
           {/* 5. Contribute (+2 Free) */}
           <Link
             href="/contribute"
+            prefetch={false}
             onClick={() => {
               if (isChatOpen) window.dispatchEvent(new CustomEvent("notelagbe-close-chat"));
             }}
@@ -329,6 +332,7 @@ export default function MobileBottomNav() {
             <div className="grid grid-cols-3 gap-2">
               <Link
                 href="/curriculum"
+                prefetch={false}
                 onClick={() => setDrawerOpen(false)}
                 className={`flex flex-col items-center justify-center p-2.5 rounded-2xl border text-center transition-all ${
                   isActive("/curriculum")
@@ -348,6 +352,7 @@ export default function MobileBottomNav() {
 
               <Link
                 href="/tools"
+                prefetch={false}
                 onClick={() => setDrawerOpen(false)}
                 className={`flex flex-col items-center justify-center p-2.5 rounded-2xl border text-center transition-all ${
                   isActive("/tools")
@@ -367,6 +372,7 @@ export default function MobileBottomNav() {
 
               <Link
                 href="/pricing"
+                prefetch={false}
                 onClick={() => setDrawerOpen(false)}
                 className={`flex flex-col items-center justify-center p-2.5 rounded-2xl border text-center transition-all ${
                   isActive("/pricing")
@@ -393,6 +399,7 @@ export default function MobileBottomNav() {
                 </span>
                 <Link
                   href="/tools"
+                  prefetch={false}
                   onClick={() => setDrawerOpen(false)}
                   className="text-[11px] font-bold text-blue-600 dark:text-blue-400 hover:underline flex items-center gap-0.5"
                 >
@@ -405,6 +412,7 @@ export default function MobileBottomNav() {
                 {/* 1. Cover Page */}
                 <Link
                   href="/tools?tab=cover"
+                  prefetch={false}
                   onClick={() => setDrawerOpen(false)}
                   className="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 hover:bg-white dark:hover:bg-slate-800/80 transition-all group"
                 >
@@ -419,6 +427,7 @@ export default function MobileBottomNav() {
                 {/* 2. Exam Routine */}
                 <Link
                   href="/tools?tab=routine"
+                  prefetch={false}
                   onClick={() => setDrawerOpen(false)}
                   className="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 hover:bg-white dark:hover:bg-slate-800/80 transition-all group"
                 >
@@ -433,6 +442,7 @@ export default function MobileBottomNav() {
                 {/* 3. CGPA Calculator */}
                 <Link
                   href="/tools?tab=cgpa"
+                  prefetch={false}
                   onClick={() => setDrawerOpen(false)}
                   className="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 hover:bg-white dark:hover:bg-slate-800/80 transition-all group"
                 >
@@ -447,6 +457,7 @@ export default function MobileBottomNav() {
                 {/* 4. Certificate Maker */}
                 <Link
                   href="/tools?tab=certificate"
+                  prefetch={false}
                   onClick={() => setDrawerOpen(false)}
                   className="flex items-center gap-2.5 p-2.5 rounded-xl border border-slate-200 dark:border-slate-800 bg-slate-50/60 dark:bg-slate-900/40 hover:bg-white dark:hover:bg-slate-800/80 transition-all group"
                 >
@@ -471,6 +482,7 @@ export default function MobileBottomNav() {
                   {/* Logged in User Bar */}
                   <Link
                     href="/dashboard"
+                    prefetch={false}
                     onClick={() => setDrawerOpen(false)}
                     className="flex items-center justify-between p-3 rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/60 hover:bg-white dark:hover:bg-slate-800/80 transition-all"
                   >
@@ -500,6 +512,7 @@ export default function MobileBottomNav() {
                   {isAdmin && (
                     <Link
                       href="/admin"
+                      prefetch={false}
                       onClick={() => setDrawerOpen(false)}
                       className="flex items-center justify-between p-2.5 px-3 rounded-xl border border-purple-200 dark:border-purple-900/60 bg-purple-50/50 dark:bg-purple-950/20 text-purple-700 dark:text-purple-300 font-bold text-xs hover:bg-purple-100/50 transition-all"
                     >

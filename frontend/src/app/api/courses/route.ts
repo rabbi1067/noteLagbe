@@ -17,9 +17,11 @@ export async function GET(request: NextRequest) {
   const filterType = searchParams.get("filterType")?.trim() || "";
 
   const semester = semesterStr ? parseInt(semesterStr, 10) : null;
-  const isDefaultQuery = !query && semester === null && !electiveGroup && (!department || department === "ALL") && (!batchFilter || batchFilter === "all") && !filterType;
+  const authHeader = request.headers.get("authorization") || "";
+  const isAuthenticatedReq = Boolean(authHeader.trim());
+  const isDefaultQuery = !isAuthenticatedReq && !query && semester === null && !electiveGroup && (!department || department === "ALL") && (!batchFilter || batchFilter === "all") && !filterType;
 
-  // 1. Ultra-fast Server-Memory Hit (<1ms)
+  // 1. Ultra-fast Server-Memory Hit (<1ms) strictly for public unauthenticated catalog requests
   if (isDefaultQuery && cachedCoursesResponse && (Date.now() - cachedCoursesResponse.timestamp < CACHE_TTL_MS)) {
     return NextResponse.json(cachedCoursesResponse.data, {
       headers: {
@@ -40,6 +42,7 @@ export async function GET(request: NextRequest) {
       signal: controller.signal,
       headers: {
         Accept: "application/json",
+        ...(authHeader ? { Authorization: authHeader } : {}),
         ...(clientIp ? { "X-Forwarded-For": clientIp } : {}),
       },
       cache: "no-store",
@@ -49,6 +52,14 @@ export async function GET(request: NextRequest) {
       const rawData = await res.json();
       if (Array.isArray(rawData)) {
         const mergedAll = mergeCoursesWithCatalog(rawData);
+        if (isAuthenticatedReq) {
+          return NextResponse.json(mergedAll, {
+            headers: {
+              "Cache-Control": "private, no-store",
+              "X-Data-Source": "backend-live-auth",
+            },
+          });
+        }
         if (isDefaultQuery) {
           cachedCoursesResponse = { data: mergedAll, timestamp: Date.now() };
           return NextResponse.json(mergedAll, {

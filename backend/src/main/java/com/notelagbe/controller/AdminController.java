@@ -289,6 +289,34 @@ public class AdminController {
         return ResponseEntity.ok(adminService.getDashboardStats());
     }
 
+    @GetMapping("/overview-bundle")
+    public ResponseEntity<Map<String, Object>> getOverviewBundle(
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        User actor = userDetails != null ? userDetails.getUser() : null;
+        boolean canViewSettings = actor != null &&
+                (actor.getRole() == Role.ROLE_ADMIN || actor.getRole() == Role.ROLE_SUPER_ADMIN);
+
+        AdminDashboardStats stats = adminService.getDashboardStats();
+        Map<String, Object> settings = canViewSettings ? emailService.getSettingsSummary() : Map.of();
+
+        List<Resource> allResources = resourceService.getAllResourcesForAdmin();
+        List<Resource> recentResources = allResources != null
+                ? allResources.stream().limit(5).toList()
+                : List.of();
+
+        List<ReviewResponseDto> pendingReviews = reviewModerationService.getAllReviewsForAdmin(ReviewStatus.PENDING);
+        List<ReviewResponseDto> recentPendingReviews = pendingReviews != null
+                ? pendingReviews.stream().limit(15).toList()
+                : List.of();
+
+        Map<String, Object> bundle = new java.util.LinkedHashMap<>();
+        bundle.put("stats", stats);
+        bundle.put("settings", settings);
+        bundle.put("recentResources", recentResources);
+        bundle.put("pendingReviews", recentPendingReviews);
+        return ResponseEntity.ok(bundle);
+    }
+
     // ==========================================
     // Course-Teacher Assignment & Creation Management
     // ==========================================
