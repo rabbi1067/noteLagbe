@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import Link from "next/link";
 import {
   X,
   Lock,
@@ -2028,49 +2029,45 @@ export default function PDFViewerModal({
 
                 {/* Unlock Action Flow */}
                 <div className="space-y-3">
-                  {/* Faculty-Scoped 10-Credit Unlock Button */}
+                  {/* Faculty-Scoped 10-Credit Unlock / Earn Credits Button */}
                   {resource?.teacher && (
-                    <div className="space-y-2">
+                    <div>
                       {(user?.creditBalance || 0) >= 10 ? (
                         <button
                           type="button"
                           onClick={handleCreditUnlockTeacher}
                           disabled={unlockingCredits}
-                          className="w-full py-3 px-4 rounded-2xl text-xs font-black text-slate-950 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-700 shadow-lg shadow-amber-500/25 transition-all flex flex-col items-center justify-center gap-0.5 cursor-pointer active:scale-98 disabled:opacity-50"
+                          className="w-full py-3 px-4 rounded-2xl text-xs font-black text-slate-950 bg-gradient-to-r from-amber-400 via-amber-500 to-amber-600 hover:from-amber-500 hover:to-amber-700 shadow-lg shadow-amber-500/25 transition-all flex items-center justify-between gap-2 cursor-pointer active:scale-[0.98] disabled:opacity-50"
                         >
-                          <div className="flex items-center gap-2">
-                            <Coins className="w-4 h-4 text-slate-950" />
+                          <span className="flex items-center gap-2">
+                            <Coins className="w-4 h-4 text-slate-950 shrink-0" />
                             <span>
                               {unlockingCredits
-                                ? "Unlocking with Credits..."
-                                : `Unlock ${resource.teacher.initial || resource.teacher.name}'s Archive (10 Credits)`}
+                                ? "Unlocking..."
+                                : `Unlock ${resource.teacher.initial || resource.teacher.name} (10 Credits)`}
                             </span>
-                          </div>
-                          <span className="text-[10px] font-medium opacity-90">
-                            Unlocks all CTs, mid, final & notes by this faculty for 6 Months (Balance: {user?.creditBalance || 0})
+                          </span>
+                          <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-slate-950/15 text-slate-950 shrink-0">
+                            Balance: {user?.creditBalance || 0}
                           </span>
                         </button>
                       ) : (
-                        <div className="p-3.5 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-left text-xs">
-                          <div className="flex items-center justify-between font-bold text-amber-600 dark:text-amber-400 mb-1">
-                            <span className="flex items-center gap-1.5">
-                              <Coins className="w-4 h-4" />
-                              10 Credits to Unlock {resource.teacher.initial || "Faculty"}
+                        <Link
+                          href="/contribute"
+                          prefetch={false}
+                          onClick={onClose}
+                          className="w-full py-3 px-4 rounded-2xl text-xs font-bold text-amber-700 dark:text-amber-300 bg-amber-500/12 hover:bg-amber-500/20 border border-amber-500/30 transition-all flex items-center justify-between gap-2 cursor-pointer active:scale-[0.98]"
+                        >
+                          <span className="flex items-center gap-2">
+                            <Coins className="w-4 h-4 text-amber-500 shrink-0" />
+                            <span>
+                              Earn Credits to Unlock {resource.teacher.initial || "Faculty"} (10 Cr)
                             </span>
-                            <span className="font-mono text-[11px] bg-amber-500/20 px-2 py-0.5 rounded-md">
-                              Balance: {user?.creditBalance || 0}
-                            </span>
-                          </div>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-snug mb-2">
-                            You need {10 - (user?.creditBalance || 0)} more credits to unlock all materials by {resource.teacher.name}.
-                          </p>
-                          <a
-                            href="/contribute"
-                            className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-600 dark:text-amber-400 hover:text-amber-500 underline"
-                          >
-                            Upload lecture notes to earn +10 credits per note →
-                          </a>
-                        </div>
+                          </span>
+                          <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-amber-500/20 text-amber-600 dark:text-amber-300 shrink-0">
+                            Balance: {user?.creditBalance || 0}
+                          </span>
+                        </Link>
                       )}
                     </div>
                   )}
