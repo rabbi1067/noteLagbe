@@ -168,8 +168,9 @@ public class FacebookPostService {
         long scheduledEpochSeconds = scheduled ? Instant.now().plusSeconds((long) scheduleOffsetMinutes * 60L).getEpochSecond() : 0L;
 
         try {
+            String effectivePageToken = resolveEffectivePageAccessToken(pageId, accessToken);
             String boundary = "----NoteLagbeBoundary" + UUID.randomUUID().toString().replace("-", "");
-            byte[] bodyBytes = buildMultipartPhotoPayload(boundary, accessToken, cleanCaption, imageBytes, scheduled, scheduledEpochSeconds);
+            byte[] bodyBytes = buildMultipartPhotoPayload(boundary, effectivePageToken, cleanCaption, imageBytes, scheduled, scheduledEpochSeconds);
 
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(GRAPH_API_BASE + "/" + URLEncoder.encode(pageId, StandardCharsets.UTF_8) + "/photos"))
@@ -182,6 +183,11 @@ public class FacebookPostService {
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
                 String fbErrorMsg = extractFacebookErrorMessage(response.body());
                 log.warn("[Facebook Auto-Post] Graph API HTTP {}: {}", response.statusCode(), fbErrorMsg);
+                if (fbErrorMsg.contains("200") || fbErrorMsg.toLowerCase(Locale.ROOT).contains("other users")) {
+                    fbErrorMsg = fbErrorMsg
+                            + " — Make sure FACEBOOK_PAGE_ACCESS_TOKEN is a Page Access Token for Page " + pageId
+                            + " (in Meta Graph API Explorer, select 'NoteLagbe' under 'User or Page' with 'pages_manage_posts' & 'pages_read_engagement' permissions).";
+                }
                 throw new ApiException("Facebook Graph API error: " + fbErrorMsg, HttpStatus.BAD_GATEWAY);
             }
 
@@ -457,6 +463,50 @@ public class FacebookPostService {
         } catch (IllegalArgumentException ex) {
             throw new ApiException("Invalid Base64 thumbnail image format.", HttpStatus.BAD_REQUEST);
         }
+    }
+
+    private String resolveEffectivePageAccessToken(String pageId, String rawToken) {
+        try {
+            String url = GRAPH_API_BASE + "/" + URLEncoder.encode(pageId, StandardCharsets.UTF_8)
+                    + "?fields=access_token&access_token=" + URLEncoder.encode(rawToken, StandardCharsets.UTF_8);
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(url))
+                    .timeout(Duration.ofSeconds(8))
+                    .GET()
+                    .build();
+            HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() >= 200 && res.statusCode() < 300) {
+                JsonNode json = objectMapper.readTree(res.body());
+                String pageTok = json.path("access_token").asText("");
+                if (!pageTok.isBlank()) {
+                    return pageTok.trim();
+                }
+            }
+        } catch (Exception ignored) {}
+
+        try {
+            String accountsUrl = GRAPH_API_BASE + "/me/accounts?fields=id,name,access_token&access_token="
+                    + URLEncoder.encode(rawToken, StandardCharsets.UTF_8);
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(accountsUrl))
+                    .timeout(Duration.ofSeconds(8))
+                    .GET()
+                    .build();
+            HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() >= 200 && res.statusCode() < 300) {
+                JsonNode data = objectMapper.readTree(res.body()).path("data");
+                if (data.isArray()) {
+                    for (JsonNode item : data) {
+                        if (pageId.equals(item.path("id").asText(""))) {
+                            String tok = item.path("access_token").asText("");
+                            if (!tok.isBlank()) return tok.trim();
+                        }
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+
+        return rawToken;
     }
 
     private String extractFacebookErrorMessage(String body) {
