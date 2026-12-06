@@ -1216,6 +1216,8 @@ export const api = {
       request<{
         caption: string;
         source: string;
+        geminiConfigured?: boolean;
+        aiError?: string | null;
         tone: string;
         courseCode: string;
         courseUrl: string;

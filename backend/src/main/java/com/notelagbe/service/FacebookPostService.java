@@ -116,19 +116,24 @@ public class FacebookPostService {
         String apiKey = resolveGeminiKey();
         String finalCaption = fallbackCaption;
         String source = "smart_template";
+        String[] aiErrorOut = new String[1];
 
         if (!apiKey.isBlank()) {
             String aiGenerated = callGeminiForCaption(
-                    apiKey, cleanTone, cleanLang, courseCode, courseTitle, resource.getTitle(), typeLabel, facultyLabel, semester, dept, contributorName, courseUrl);
+                    apiKey, cleanTone, cleanLang, courseCode, courseTitle, resource.getTitle(), typeLabel, facultyLabel, semester, dept, contributorName, courseUrl, aiErrorOut);
             if (aiGenerated != null && !aiGenerated.isBlank()) {
                 finalCaption = ensureMandatoryFooterLinks(aiGenerated, courseUrl);
                 source = "gemini_ai";
             }
+        } else {
+            aiErrorOut[0] = "GEMINI_API_KEY is not configured on backend.";
         }
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("caption", finalCaption);
         result.put("source", source);
+        result.put("geminiConfigured", !apiKey.isBlank());
+        result.put("aiError", "gemini_ai".equals(source) ? null : aiErrorOut[0]);
         result.put("tone", cleanTone);
         result.put("language", cleanLang);
         result.put("courseCode", courseCode);
@@ -226,7 +231,8 @@ public class FacebookPostService {
             String semester,
             String dept,
             String contributorName,
-            String courseUrl) {
+            String courseUrl,
+            String[] errorOut) {
         String toneInstruction = switch (tone) {
             case "exam" -> "Write an energetic, exam-focused alert for Southeast University (SEU) students preparing for midterms/finals.";
             case "banglish", "friendly" -> "Write in a warm, engaging, student-friendly university community tone.";
@@ -266,12 +272,18 @@ public class FacebookPostService {
             payload.put("contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", prompt)))));
             payload.put("generationConfig", Map.of(
                     "temperature", 0.72,
-                    "maxOutputTokens", 512,
+                    "maxOutputTokens", 1400,
                     "topP", 0.92
             ));
             String requestJson = objectMapper.writeValueAsString(payload);
 
-            String[] candidateModels = {"gemini-flash-lite-latest", "gemini-flash-latest", "gemini-2.5-flash"};
+            String[] candidateModels = {
+                "gemini-2.0-flash",
+                "gemini-2.5-flash",
+                "gemini-flash-latest",
+                "gemini-flash-lite-latest",
+                "gemini-1.5-flash"
+            };
             for (String model : candidateModels) {
                 try {
                     String endpoint = "https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent";
@@ -279,7 +291,7 @@ public class FacebookPostService {
                             .uri(URI.create(endpoint))
                             .header("Content-Type", "application/json")
                             .header("x-goog-api-key", apiKey.trim())
-                            .timeout(Duration.ofSeconds(8))
+                            .timeout(Duration.ofSeconds(10))
                             .POST(HttpRequest.BodyPublishers.ofString(requestJson))
                             .build();
 
@@ -287,19 +299,37 @@ public class FacebookPostService {
                     if (httpRes.statusCode() >= 200 && httpRes.statusCode() < 300) {
                         JsonNode root = objectMapper.readTree(httpRes.body());
                         JsonNode parts = root.path("candidates").path(0).path("content").path("parts");
-                        if (parts.isArray() && !parts.isEmpty()) {
-                            String text = parts.get(0).path("text").asText("");
-                            if (!text.isBlank()) {
-                                return text.trim();
+                        if (parts.isArray()) {
+                            for (JsonNode part : parts) {
+                                if (part.path("thought").asBoolean(false)) continue;
+                                String text = part.path("text").asText("");
+                                if (!text.isBlank()) {
+                                    return text.trim();
+                                }
                             }
+                        }
+                        if (errorOut != null && errorOut.length > 0) {
+                            errorOut[0] = model + " returned empty text";
+                        }
+                    } else {
+                        String errMsg = extractFacebookErrorMessage(httpRes.body());
+                        log.warn("[Facebook Caption Gemini] Model {} returned HTTP {}: {}", model, httpRes.statusCode(), errMsg);
+                        if (errorOut != null && errorOut.length > 0) {
+                            errorOut[0] = model + " HTTP " + httpRes.statusCode() + ": " + errMsg;
                         }
                     }
                 } catch (Exception ex) {
-                    log.debug("[Facebook Caption Gemini] Model {} failed: {}", model, ex.getMessage());
+                    log.warn("[Facebook Caption Gemini] Model {} failed: {}", model, ex.getMessage());
+                    if (errorOut != null && errorOut.length > 0) {
+                        errorOut[0] = model + ": " + ex.getMessage();
+                    }
                 }
             }
         } catch (Exception ex) {
             log.warn("[Facebook Caption Gemini] Fallback used: {}", ex.getMessage());
+            if (errorOut != null && errorOut.length > 0) {
+                errorOut[0] = ex.getMessage();
+            }
         }
         return null;
     }
@@ -462,24 +492,35 @@ public class FacebookPostService {
         return DEFAULT_SITE_URL;
     }
 
+    private String stripQuotesAndTrim(String val) {
+        if (val == null) return "";
+        String t = val.trim();
+        if ((t.startsWith("\"") && t.endsWith("\"")) || (t.startsWith("'") && t.endsWith("'"))) {
+            if (t.length() >= 2) {
+                t = t.substring(1, t.length() - 1).trim();
+            }
+        }
+        return t;
+    }
+
     private String resolvePageId() {
-        if (facebookPageId != null && !facebookPageId.isBlank()) return facebookPageId.trim();
-        String env = System.getenv("FACEBOOK_PAGE_ID");
-        return env != null ? env.trim() : "";
+        String prop = stripQuotesAndTrim(facebookPageId);
+        if (!prop.isBlank()) return prop;
+        return stripQuotesAndTrim(System.getenv("FACEBOOK_PAGE_ID"));
     }
 
     private String resolvePageToken() {
-        if (facebookPageAccessToken != null && !facebookPageAccessToken.isBlank()) return facebookPageAccessToken.trim();
-        String env = System.getenv("FACEBOOK_PAGE_ACCESS_TOKEN");
-        return env != null ? env.trim() : "";
+        String prop = stripQuotesAndTrim(facebookPageAccessToken);
+        if (!prop.isBlank()) return prop;
+        return stripQuotesAndTrim(System.getenv("FACEBOOK_PAGE_ACCESS_TOKEN"));
     }
 
     private String resolveGeminiKey() {
-        if (geminiApiKey != null && !geminiApiKey.isBlank()) return geminiApiKey.trim();
-        String env = System.getenv("GEMINI_API_KEY");
-        if (env != null && !env.isBlank()) return env.trim();
-        String googleEnv = System.getenv("GOOGLE_API_KEY");
-        return googleEnv != null ? googleEnv.trim() : "";
+        String prop = stripQuotesAndTrim(geminiApiKey);
+        if (!prop.isBlank()) return prop;
+        String env = stripQuotesAndTrim(System.getenv("GEMINI_API_KEY"));
+        if (!env.isBlank()) return env;
+        return stripQuotesAndTrim(System.getenv("GOOGLE_API_KEY"));
     }
 
     private String maskValue(String val) {

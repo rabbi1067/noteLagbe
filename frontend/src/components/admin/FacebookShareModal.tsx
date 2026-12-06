@@ -420,8 +420,14 @@ export default function FacebookShareModal({
                   ? "✨ Gemini AI দিয়ে বাংলা ক্যাপশন তৈরি হয়েছে!"
                   : "✨ Gemini AI caption generated!"
               );
+            } else if (res.geminiConfigured === false) {
+              toast.error("GEMINI_API_KEY is missing on backend — using smart template");
             } else {
-              toast.info("Smart caption updated (Gemini API key unavailable on backend)");
+              toast.error(
+                res.aiError
+                  ? `Gemini AI failed: ${res.aiError}`
+                  : "Gemini AI returned empty response — using smart template"
+              );
             }
           }
         }
