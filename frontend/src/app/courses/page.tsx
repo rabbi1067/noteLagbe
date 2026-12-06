@@ -10,7 +10,6 @@ import { useDataSync } from "@/lib/sync";
 import { Search, BookOpen, ArrowRight, Filter, Layers, Sparkles, ChevronRight, ChevronLeft, CheckCircle2, Flame, TrendingUp, ArrowUpDown } from "lucide-react";
 import { CourseGridSkeleton } from "@/components/skeletons/CardSkeletons";
 import { useSeuDepartments } from "@/lib/seuDepartments";
-import coursesCatalogData from "@/data/courses_catalog.json";
 import { sortCoursesNaturally } from "@/components/SearchableCourseSelect";
 import { mergeCoursesWithCatalog, isBatch72Course } from "@/lib/courseCatalogHelper";
 
@@ -18,9 +17,9 @@ export default function CoursesPage() {
   const { user } = useAuth();
   const { language, t } = useLanguage();
   const { departments: officialSeuDepts } = useSeuDepartments();
-  // Instant 0ms load: Pre-populated with verified Southeast University course catalog
-  const [courses, setCourses] = useState<any[]>(() => sortCoursesNaturally(coursesCatalogData as any[]));
-  const [allCourses, setAllCourses] = useState<any[]>(() => sortCoursesNaturally(coursesCatalogData as any[]));
+  // Live SQL DB-backed course catalog (no static JSON fallback)
+  const [courses, setCourses] = useState<any[]>([]);
+  const [allCourses, setAllCourses] = useState<any[]>([]);
   const [selectedSemester, setSelectedSemester] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedGroup, setSelectedGroup] = useState<string | null>(null);
@@ -28,7 +27,7 @@ export default function CoursesPage() {
   const [selectedBatchFilter, setSelectedBatchFilter] = useState<"all" | "batch_60_71" | "batch_72_plus">("all");
   const [filterType, setFilterType] = useState<"all" | "has_notes" | "has_questions">("all");
   const [sortBy, setSortBy] = useState<"default" | "popular" | "notes" | "questions">("default");
-  const [loading, setLoading] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(true);
   const [syncTick, setSyncTick] = useState(0);
   const coursesCountRef = React.useRef(courses.length);
   useEffect(() => {
@@ -79,6 +78,7 @@ export default function CoursesPage() {
           const enriched = mergeCoursesWithCatalog(sanitized);
           setCourses(enriched);
           setAllCourses(enriched);
+          setLoading(false);
         }
       }
     } catch {}
@@ -100,15 +100,15 @@ export default function CoursesPage() {
     return [
       { id: "ALL", label: language === "bn" ? "সকল ডিপার্টমেন্ট" : "All Departments", isLive: true, count: allCourses.length },
       ...officialSeuDepts.map((d) => {
-        const isCse = d.code === "CSE";
         const count = allCourses.filter((c) => (c.department || "CSE").toUpperCase() === d.code).length;
+        const isLive = Boolean(d.isLive || count > 0);
         return {
           id: d.code,
           label: d.code,
           name: d.name,
           nameBn: d.nameBn,
-          isLive: isCse,
-          count: isCse ? count : 0,
+          isLive,
+          count,
         };
       }),
     ];

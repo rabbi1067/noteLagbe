@@ -1,10 +1,3 @@
-import catalogCourses from "@/data/courses_catalog.json";
-
-/**
- * Determines whether a course belongs to the Batch 72+ (141 Cr New OBE) curriculum.
- * Batch 72+ courses use 4-digit codes (e.g. CSE1101, EEE2305) or level-4 major wildcard slots (e.g. CSE4XXX),
- * whereas Batch 60-71 (150 Cr Legacy) courses strictly use 3-digit codes (e.g. CSE141, CSE341).
- */
 export function isBatch72Course(codeOrCourse?: string | { code?: string | null } | null): boolean {
   const raw = typeof codeOrCourse === "string" ? codeOrCourse : codeOrCourse?.code;
   const normalized = (raw || "").trim().toUpperCase();
@@ -39,62 +32,40 @@ export function sortCoursesNaturally<T extends { code: string; title?: string }>
   });
 }
 
-const catalogMap = new Map((catalogCourses as any[]).map((c) => [c.code?.toUpperCase(), c]));
-
 /**
- * Merges courses received from the backend (which contain live database material counts,
- * questions counts, and student unlock statuses) with the complete 193-course official SEU curriculum catalog.
- * Guarantees that Batch 72+ (141 Cr OBE) courses are NEVER dropped or missing, even if the backend
- * database is cold, lagging, or running a prior sync state.
+ * Normalizes and sorts live courses received from the backend SQL database.
+ * Strictly preserves real database counts, teachers, and unlock flags without overriding from static JSON.
  */
 export function mergeCoursesWithCatalog(remoteCourses: any[]): any[] {
-  const processedCodes = new Set<string>();
-  const merged: any[] = [];
+  if (!Array.isArray(remoteCourses)) return [];
+  const seen = new Set<string>();
+  const normalized: any[] = [];
 
-  // 1. Process all remote courses returned by the backend
-  if (Array.isArray(remoteCourses)) {
-    for (const rc of remoteCourses) {
-      if (!rc || !rc.code) continue;
-      const code = rc.code.trim().toUpperCase();
-      processedCodes.add(code);
-      const cat = catalogMap.get(code);
+  for (const rc of remoteCourses) {
+    if (!rc || !rc.code) continue;
+    const code = rc.code.trim().toUpperCase();
+    if (seen.has(code)) continue;
+    seen.add(code);
 
-      merged.push({
-        ...cat,
-        ...rc,
-        code,
-        title: rc.title || cat?.title || code,
-        credits: typeof rc.credits === "number" ? rc.credits : (cat?.credits || 3),
-        semester: typeof rc.semester === "number" ? rc.semester : (cat?.semester || 1),
-        department: (rc.department || cat?.department || "CSE").trim().toUpperCase(),
-        isLab: Boolean(rc.isLab !== undefined ? rc.isLab : (rc.lab !== undefined ? rc.lab : cat?.lab)),
-        teachers: Array.isArray(rc.teachers) && rc.teachers.length > 0 ? rc.teachers : (cat?.teachers || []),
-        hasNotes: Boolean(rc.hasNotes || cat?.hasNotes),
-        hasQuestions: Boolean(rc.hasQuestions || cat?.hasQuestions),
-        statusBadge: rc.statusBadge && rc.statusBadge !== "NONE" ? rc.statusBadge : (cat?.statusBadge || "NONE"),
-        notesCount: typeof rc.notesCount === "number" && rc.notesCount > 0 ? rc.notesCount : (cat?.notesCount || 0),
-        questionsCount: typeof rc.questionsCount === "number" && rc.questionsCount > 0 ? rc.questionsCount : (cat?.questionsCount || 0),
-        unlockCount: typeof rc.unlockCount === "number" && rc.unlockCount > 0 ? rc.unlockCount : (cat?.unlockCount || 0),
-      });
-    }
+    normalized.push({
+      ...rc,
+      code,
+      title: rc.title || code,
+      credits: typeof rc.credits === "number" ? rc.credits : 3,
+      semester: typeof rc.semester === "number" ? rc.semester : 1,
+      department: (rc.department || "CSE").trim().toUpperCase(),
+      isLab: Boolean(rc.isLab !== undefined ? rc.isLab : rc.lab),
+      teachers: Array.isArray(rc.teachers) ? rc.teachers : [],
+      hasNotes: Boolean(rc.hasNotes),
+      hasQuestions: Boolean(rc.hasQuestions),
+      statusBadge: rc.statusBadge || "NONE",
+      notesCount: typeof rc.notesCount === "number" ? rc.notesCount : 0,
+      questionsCount: typeof rc.questionsCount === "number" ? rc.questionsCount : 0,
+      unlockCount: typeof rc.unlockCount === "number" ? rc.unlockCount : 0,
+    });
   }
 
-  // 2. Append all official catalog courses (especially Batch 72+ OBE courses) not yet registered in remote
-  for (const cat of catalogCourses as any[]) {
-    if (!cat || !cat.code) continue;
-    const code = cat.code.trim().toUpperCase();
-    if (!processedCodes.has(code)) {
-      processedCodes.add(code);
-      merged.push({
-        ...cat,
-        code,
-        department: (cat.department || "CSE").trim().toUpperCase(),
-        isLab: Boolean(cat.isLab !== undefined ? cat.isLab : cat.lab),
-      });
-    }
-  }
-
-  return sortCoursesNaturally(merged);
+  return sortCoursesNaturally(normalized);
 }
 
 /**

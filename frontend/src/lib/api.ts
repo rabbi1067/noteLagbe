@@ -1191,6 +1191,13 @@ export const api = {
     deleteResource: (id: number) => request<any>(`/admin/resources/${id}`, { method: "DELETE" }),
 
     // Course Management & Assignments
+    getDepartments: () => request<any[]>("/admin/departments"),
+    createDepartment: (data: { code: string; name?: string; nameBn?: string; faculty?: string; active?: boolean }) =>
+      request<any>("/admin/departments", { method: "POST", body: JSON.stringify(data) }),
+    updateDepartment: (code: string, data: { code?: string; name?: string; nameBn?: string; faculty?: string; active?: boolean }) =>
+      request<any>(`/admin/departments/${encodeURIComponent(code)}`, { method: "PUT", body: JSON.stringify(data) }),
+    deleteDepartment: (code: string) =>
+      request<any>(`/admin/departments/${encodeURIComponent(code)}`, { method: "DELETE" }),
     createCourse: (data: any) =>
       request<any>("/admin/courses", { method: "POST", body: JSON.stringify(data) }),
     updateCourse: (code: string, data: any) =>
@@ -1512,6 +1519,12 @@ export const api = {
     markAllAsRead: () => request<{ success: boolean }>("/notifications/read-all", { method: "POST" }),
     delete: (id: number) => request<{ success: boolean }>(`/notifications/${id}`, { method: "DELETE" }),
     clearAll: () => request<{ success: boolean }>("/notifications/clear-all", { method: "DELETE" }),
+  },
+
+  // Academic Departments API
+  departments: {
+    getAll: () => request<{ success: boolean; source: string; totalDepartments: number; departments: any[] }>("/departments"),
+    sync: () => request<{ success: boolean; source: string; message?: string; totalDepartments: number; departments: any[] }>("/departments/sync", { method: "POST" }),
   },
 
   // Platform Public Stats & Visitor Tracking

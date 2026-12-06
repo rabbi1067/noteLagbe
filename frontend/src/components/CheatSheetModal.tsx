@@ -66,133 +66,6 @@ export interface ExamPaperLink {
   questions?: ExamSubQuestion[];
 }
 
-export function getAuthenticPaperQuestions(
-  cleanCode: string,
-  resTitle: string,
-  category: string,
-  semester: string,
-  facultyName: string
-): ExamSubQuestion[] {
-  const isCSE141 = cleanCode.includes("141") || resTitle.toLowerCase().includes("fundamental");
-  const isCSE241 = cleanCode.includes("241") || resTitle.toLowerCase().includes("data struct");
-
-  if (isCSE141) {
-    if (category === "MID_QUESTION" || resTitle.toLowerCase().includes("mid")) {
-      return [
-        {
-          id: "cse141-mid-q1",
-          label: "প্রশ্ন ১: Number System Conversions [6M]",
-          marks: "6M",
-          prompt: `${cleanCode} Summer 2023 Midterm Question 1: Convert the following numbers into the given format:
-A. (152A.25)_16 = ( )_10 [2 Marks]
-B. (1100110101)_2 = ( )_16 [2 Marks]
-C. (111110101011.0011)_2 = ( )_8 [2 Marks]
-Provide complete step-by-step mathematical working with intermediate decimal, binary grouping, and base equations.`,
-        },
-        {
-          id: "cse141-mid-q2",
-          label: "প্রশ্ন ২: Python Grading Program [6M]",
-          marks: "6M",
-          prompt: `${cleanCode} Summer 2023 Midterm Question 2: Write a Python program that takes marks from the user and displays the corresponding grade based on the provided marks range:
-A+ -> 80 to 100
-A -> 70 to 79
-B -> 40 to 69
-F -> 0 to 39
-Sample input and output:
-Input: 85 -> Output: Your Grade is: A+
-Input: 32 -> Output: Your Grade is: F
-Input: 65 -> Output: Your Grade is: B
-Input: 73 -> Output: Your Grade is: A
-Input: 40 -> Output: Your Grade is: B`,
-        },
-        {
-          id: "cse141-mid-q3",
-          label: "প্রশ্ন ৩: Context Diagram Food Order System [6M]",
-          marks: "6M",
-          prompt: `${cleanCode} Summer 2023 Midterm Question 3: Draw the context diagram (DFD Level 0) based on the given scenario:
-A customer opens the Food Order System app or website and browses through a list of restaurants and their menus. They select items they want to order, specify customizations, and add them to their cart. The order details are instantly transmitted to the restaurant's kitchen for preparation. The customer makes payment through an online payment gateway. Once prepared, the order is handed to a delivery rider who updates status upon delivery.
-Identify external entities, draw the single process [0] Food Order System, and label all inbound & outbound data flows.`,
-        },
-      ];
-    }
-    if (category === "FINAL_QUESTION" || resTitle.toLowerCase().includes("final")) {
-      return [
-        {
-          id: "cse141-final-q1",
-          label: "প্রশ্ন ১: Binary Logic & Number Systems [10M]",
-          marks: "10M",
-          prompt: `${cleanCode} Final Examination Question 1: Explain binary logic gates, truth tables, and complete number system conversions with derivations.`,
-        },
-        {
-          id: "cse141-final-q2",
-          label: "প্রশ্ন ২: Python Functions, Lists & Loops [10M]",
-          marks: "10M",
-          prompt: `${cleanCode} Final Examination Question 2: Write a complete Python program using functions, list manipulations, and loops with dry-run explanation.`,
-        },
-        {
-          id: "cse141-final-q3",
-          label: "প্রশ্ন ৩: Data Flow & Software Lifecycle [10M]",
-          marks: "10M",
-          prompt: `${cleanCode} Final Examination Question 3: Explain SDLC phases and draw Level 0 & Level 1 Data Flow Diagrams with standard notation.`,
-        },
-      ];
-    }
-  }
-
-  if (isCSE241) {
-    if (category === "MID_QUESTION" || resTitle.toLowerCase().includes("mid")) {
-      return [
-        {
-          id: "cse241-mid-q1a",
-          label: "১.(ক) Time Complexity Analysis [3.5M]",
-          marks: "3.5M",
-          prompt: `${cleanCode} Question 1.(a): Find out the Time Complexity of the given nested loop program (for i=1..n; for j=1..n j=j*3; k=j while k>1 k=k/3) by ${facultyName}. Provide step-by-step mathematical derivation showing O(n log^2 n).`,
-        },
-        {
-          id: "cse241-mid-q1b",
-          label: "১.(খ) Selection Sort & Binary Search [6.5M]",
-          marks: "6.5M",
-          prompt: `${cleanCode} Question 1.(b): Trace Selection Sort to sort array [-9, -2, 10, 12, 30, -2, 28] in descending order, then show binary search steps to search for key 7 in the sorted array.`,
-        },
-        {
-          id: "cse241-mid-q2a",
-          label: "২.(ক) Doubly Linked List Node Manipulation [4M]",
-          marks: "4.0M",
-          prompt: `${cleanCode} Question 2.(a): Doubly Linked List node structure definition, pointer manipulation rules, and node insertion steps.`,
-        },
-        {
-          id: "cse241-mid-q2b",
-          label: "২.(খ) Stack Infix to Postfix Conversion [6M]",
-          marks: "6.0M",
-          prompt: `${cleanCode} Question 2.(b): Stack Application: Convert infix expression to postfix with operator precedence table and step-by-step stack status.`,
-        },
-      ];
-    }
-  }
-
-  // Generic fallback questions for other courses
-  return [
-    {
-      id: `${cleanCode}-g1`,
-      label: "প্রশ্ন ১: Core Theory & Principles [10M]",
-      marks: "10M",
-      prompt: `Please solve Question 1 from "${resTitle}" (${semester}) for ${cleanCode} under ${facultyName}: Core definitions, architectural principles, and key equations.`,
-    },
-    {
-      id: `${cleanCode}-g2`,
-      label: "প্রশ্ন ২: Mathematical Calculations & Derivation [10M]",
-      marks: "10M",
-      prompt: `Please provide complete step-by-step mathematical calculations and derivations for Question 2 from "${resTitle}" (${semester}) for ${cleanCode}.`,
-    },
-    {
-      id: `${cleanCode}-g3`,
-      label: "প্রশ্ন ৩: Implementation & Design Solution [10M]",
-      marks: "10M",
-      prompt: `Please provide comprehensive implementation, code/circuit design, and exam presentation guide for Question 3 from "${resTitle}" (${semester}) for ${cleanCode}.`,
-    },
-  ];
-}
-
 export function buildLinkedAcademicItems(
   code: string,
   title?: string,
@@ -204,7 +77,7 @@ export function buildLinkedAcademicItems(
 
   const items: ExamPaperLink[] = [];
 
-  // 1. Process real database resources if available
+  // Process ONLY real database resources
   if (rawResources && rawResources.length > 0) {
     rawResources.forEach((res) => {
       const teacher = res.teacher;
@@ -215,18 +88,16 @@ export function buildLinkedAcademicItems(
       const resTitle = res.title || `${cleanCode} Material`;
       const semester = res.semesterName || res.semester || "Academic Archive";
 
-      // Filter by activeTeacher if selected
       if (activeTeacher) {
         const matchesTeacher =
           (teacher?.id && teacher.id === activeTeacher.id) ||
           (teacherName && teacherName.toLowerCase().includes(activeTeacher.name.toLowerCase())) ||
           (activeTeacher.initial && teacherInitial && activeTeacher.initial.toUpperCase() === teacherInitial.toUpperCase());
         if (!matchesTeacher && teacher) {
-          return; // Skip materials from other teachers when a specific faculty is selected
+          return;
         }
       }
 
-      // Determine category type & human readable label
       let category = "NOTE";
       let typeLabel = "Handwritten Note";
       if (resType.includes("MID") || resTitle.toLowerCase().includes("midterm") || resTitle.toLowerCase().includes("mid question")) {
@@ -247,23 +118,10 @@ export function buildLinkedAcademicItems(
         ? `prepared under instructor ${teacherName} ${teacherLabel}`
         : (activeTeacher ? `under ${activeTeacher.name}` : "");
 
-      const questions = getAuthenticPaperQuestions(
-        cleanCode,
-        resTitle,
-        category,
-        semester,
-        teacherName || activeTeacher?.name || "Course Faculty"
-      );
-
-      let prompt = `Please provide a complete, step-by-step model solution and high-yield exam revision guide for the entire past exam paper: "${resTitle}" (${semester}) ${facultyNotice} for ${cleanCode} (${cleanTitle || "Southeast University"}).`;
-      if (questions.length > 0) {
-        prompt += `\n\nQuestions to solve sequentially:\n` +
-          questions.map((q, idx) => `${idx + 1}. ${q.label}: ${q.prompt.split("\n")[0]}`).join("\n") +
-          `\n\nSolve every question sequentially with detailed explanations, complete mathematical proofs and calculations using LaTeX ($$...$$ and $...$), code implementations, dry runs, edge cases, and faculty-focused exam marking guidelines.`;
-      }
+      const prompt = `Please analyze the archived study resource "${resTitle}" (${semester}) ${facultyNotice} for ${cleanCode} (${cleanTitle || "Southeast University"}) and provide complete step-by-step explanations and exam solutions.`;
 
       items.push({
-        id: `res-${res.id || Math.random()}`,
+        id: `res-${res.id}`,
         resourceId: res.id || null,
         title: resTitle,
         type: category,
@@ -274,88 +132,7 @@ export function buildLinkedAcademicItems(
         fileUrl: res.fileUrl || res.url,
         previewUrl: res.previewUrl,
         prompt,
-        questions,
-      });
-    });
-  }
-
-  // 2. If no items found from database, generate standard academic archive papers
-  if (items.length === 0) {
-    const teacherName = activeTeacher?.name || "";
-    const teacherLabel = activeTeacher?.initial ? `[${activeTeacher.initial}]` : "";
-    const facultyNotice = teacherName ? `under instructor ${teacherName} ${teacherLabel}` : "";
-
-    const standardPapers = [
-      {
-        id: `${cleanCode}-sp24-mid`,
-        title: `${cleanCode} Spring 2024 Midterm Examination Paper`,
-        type: "MID_QUESTION",
-        typeLabel: "Midterm Exam Paper",
-        semester: "Spring 2024",
-      },
-      {
-        id: `${cleanCode}-fa24-mid`,
-        title: `${cleanCode} Fall 2024 Midterm Examination Paper`,
-        type: "MID_QUESTION",
-        typeLabel: "Midterm Exam Paper",
-        semester: "Fall 2024",
-      },
-      {
-        id: `${cleanCode}-sp24-final`,
-        title: `${cleanCode} Spring 2024 Final Examination Paper`,
-        type: "FINAL_QUESTION",
-        typeLabel: "Final Exam Paper",
-        semester: "Spring 2024",
-      },
-      {
-        id: `${cleanCode}-fa23-final`,
-        title: `${cleanCode} Fall 2023 Final Examination Paper`,
-        type: "FINAL_QUESTION",
-        typeLabel: "Final Exam Paper",
-        semester: "Fall 2023",
-      },
-      {
-        id: `${cleanCode}-ct-archive`,
-        title: `${cleanCode} Class Test & Quiz Question Bank (CT 1 - CT 4)`,
-        type: "QUIZ_CT",
-        typeLabel: "Class Test & Quiz",
-        semester: "Fall 2024",
-      },
-      {
-        id: `${cleanCode}-highyield-notes`,
-        title: `${cleanCode} High-Yield Lecture Notes & Formula Revision Guide`,
-        type: "NOTE",
-        typeLabel: "Handwritten Note",
-        semester: "Academic Archive",
-      },
-    ];
-
-    standardPapers.forEach((paper) => {
-      const questions = getAuthenticPaperQuestions(
-        cleanCode,
-        paper.title,
-        paper.type,
-        paper.semester,
-        teacherName || "Course Faculty"
-      );
-
-      let prompt = `Please provide a comprehensive, step-by-step model answer for the complete ${paper.title} ${facultyNotice}.`;
-      if (questions.length > 0) {
-        prompt += `\n\nQuestions to solve sequentially:\n` +
-          questions.map((q, idx) => `${idx + 1}. ${q.label}: ${q.prompt.split("\n")[0]}`).join("\n") +
-          `\n\nSolve all questions with full mathematical equations in LaTeX ($$...$$ and $...$), code implementations, dry runs, and exam scoring guidelines.`;
-      }
-
-      items.push({
-        id: paper.id,
-        title: paper.title,
-        type: paper.type,
-        typeLabel: paper.typeLabel,
-        semester: paper.semester,
-        faculty: teacherName ? `${teacherName} ${teacherLabel}` : undefined,
-        facultyId: activeTeacher?.id,
-        prompt,
-        questions,
+        questions: [],
       });
     });
   }
@@ -1843,12 +1620,24 @@ export default function CheatSheetModal({
                       })}
                     </div>
                   ) : (
-                    <div className="p-6 text-center rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-800 space-y-1">
+                    <div className="p-6 text-center rounded-2xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200/60 dark:border-slate-800 space-y-2">
                       <p className="text-xs font-semibold text-slate-500 dark:text-slate-400">
-                        {language === "bn" ? "এই ক্যাটাগরিতে কোনো প্রশ্নপত্র পাওয়া যায়নি।" : "No exam papers found in this category."}
+                        {allLinkedItems.length === 0
+                          ? language === "bn"
+                            ? "এই কোর্সের জন্য ডাটাবেজে এখনো কোনো প্রশ্ন বা নোট আপলোড করা হয়নি।"
+                            : "No study materials or exam papers uploaded in the database for this course yet."
+                          : language === "bn"
+                          ? "এই ক্যাটাগরিতে কোনো প্রশ্নপত্র পাওয়া যায়নি।"
+                          : "No exam papers found in this category."}
                       </p>
                       <p className="text-[10px] text-slate-400">
-                        {language === "bn" ? "'সব মেটেরিয়াল' ট্যাবে ক্লিক করে অন্যান্য পেপার দেখতে পারেন।" : "Switch to 'All Materials' to browse available archives."}
+                        {allLinkedItems.length === 0
+                          ? language === "bn"
+                            ? "আপনি চাইলে Contribute পেজ থেকে প্রশ্ন বা নোট যুক্ত করতে পারেন অথবা সরাসরি AI-কে প্রশ্ন করতে পারেন।"
+                            : "Upload notes/papers via Contribute or ask the AI Tutor directly below."
+                          : language === "bn"
+                          ? "'সব মেটেরিয়াল' ট্যাবে ক্লিক করে অন্যান্য পেপার দেখতে পারেন।"
+                          : "Switch to 'All Materials' to browse available archives."}
                       </p>
                     </div>
                   )}

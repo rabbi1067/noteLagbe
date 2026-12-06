@@ -34,63 +34,35 @@ import FacultyAvatar from "@/components/FacultyAvatar";
 import HeroNoticeBoard from "@/components/HeroNoticeBoard";
 import { CourseGridSkeleton } from "@/components/skeletons/CardSkeletons";
 import { useSeuDepartments } from "@/lib/seuDepartments";
-import coursesCatalogData from "@/data/courses_catalog.json";
-import teachersDirectoryData from "@/data/teachers_directory.json";
-
-const INITIAL_CSE_COURSES = ((coursesCatalogData as any[]) || []).filter(
-  (c) => (c.department || "CSE").toUpperCase() === "CSE"
-);
-const INITIAL_TEACHERS = (teachersDirectoryData as any[]) || [];
-
-const catalogMap = new Map((coursesCatalogData as any[]).map((c) => [c.code?.toUpperCase(), c]));
-function enrichHomeCoursesWithCatalog(list: any[]): any[] {
-  if (!Array.isArray(list)) return [];
-  return list.map((c) => {
-    const cat = catalogMap.get(c.code?.toUpperCase());
-    if ((!c.teachers || c.teachers.length === 0) && cat?.teachers && cat.teachers.length > 0) {
-      return {
-        ...c,
-        teachers: cat.teachers,
-        hasNotes: c.hasNotes || cat.hasNotes,
-        hasQuestions: c.hasQuestions || cat.hasQuestions,
-        statusBadge: c.statusBadge && c.statusBadge !== "NONE" ? c.statusBadge : cat.statusBadge,
-        notesCount: typeof c.notesCount === "number" && c.notesCount > 0 ? c.notesCount : cat.notesCount,
-        questionsCount: typeof c.questionsCount === "number" && c.questionsCount > 0 ? c.questionsCount : cat.questionsCount,
-      };
-    }
-    return c;
-  });
-}
-
-const DEFAULT_PLATFORM_VIEWS = 1580;
 
 export default function HomePage() {
   const router = useRouter();
   const { setShowAuthModal, isAuthenticated } = useAuth();
   const { language, t } = useLanguage();
   const { departments: officialSeuDepts } = useSeuDepartments();
-  const [allCourses, setAllCourses] = useState<any[]>(INITIAL_CSE_COURSES);
-  const [teachers, setTeachers] = useState<any[]>(INITIAL_TEACHERS);
+  const [allCourses, setAllCourses] = useState<any[]>([]);
+  const [teachers, setTeachers] = useState<any[]>([]);
   const [activeDepartment, setActiveDepartment] = useState("ALL");
   const [searchQuery, setSearchQuery] = useState("");
   const [activeTab, setActiveTab] = useState<"all" | "notes" | "questions">("all");
-  const [isLoading, setIsLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(true);
   const [syncTick, setSyncTick] = useState(0);
-  const [activeVisitorCount, setActiveVisitorCount] = useState<number>(DEFAULT_PLATFORM_VIEWS);
+  const [activeVisitorCount, setActiveVisitorCount] = useState<number | null>(null);
 
   const courses = useMemo(() => {
-    if (activeDepartment !== "ALL" && activeDepartment !== "CSE") return [];
-    return allCourses;
+    if (activeDepartment === "ALL") return allCourses;
+    return allCourses.filter((c) => (c.department || "CSE").toUpperCase() === activeDepartment.toUpperCase());
   }, [allCourses, activeDepartment]);
 
-  // Instant cache load on client mount without causing SSR hydration mismatch
+  // Hydrate previously fetched live DB snapshot while revalidating from SQL backend
   useEffect(() => {
     try {
       const cachedCourses = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
       if (cachedCourses) {
         const parsed = JSON.parse(cachedCourses);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          setAllCourses(enrichHomeCoursesWithCatalog(parsed));
+          setAllCourses(parsed);
+          setIsLoading(false);
         }
       }
       const cachedTeachers = localStorage.getItem("notelagbe_cached_teachers_v5");
@@ -100,72 +72,40 @@ export default function HomePage() {
           setTeachers(parsed);
         }
       }
-      const cachedViews = localStorage.getItem("notelagbe_cached_views");
-      if (cachedViews) {
-        const count = parseInt(cachedViews, 10);
-        if (!isNaN(count) && count >= DEFAULT_PLATFORM_VIEWS) {
-          setActiveVisitorCount(count);
-        }
-      }
     } catch {}
   }, []);
 
-  // Real-Time Visitor & Active Learners Tracker (Persistent & increments per visit/refresh)
+  // Real-Time Visitor & Active Learners Tracker strictly from SQL Database
   useEffect(() => {
     let mounted = true;
-
-    // Immediately increment local count so the user sees real-time persistent increment upon every page view/refresh
-    let optimisticViews = DEFAULT_PLATFORM_VIEWS;
-    try {
-      const cached = localStorage.getItem("notelagbe_cached_views");
-      const current = cached ? parseInt(cached, 10) : DEFAULT_PLATFORM_VIEWS;
-      const base = !isNaN(current) && current >= DEFAULT_PLATFORM_VIEWS ? current : DEFAULT_PLATFORM_VIEWS;
-      optimisticViews = base + 1;
-      if (mounted) setActiveVisitorCount(optimisticViews);
-      localStorage.setItem("notelagbe_cached_views", String(optimisticViews));
-    } catch {}
-
-    // Record platform visit once per browser session instead of firing POST on every Home revisit
     let alreadyRecordedSession = false;
     try {
       alreadyRecordedSession = sessionStorage.getItem("notelagbe_visit_recorded") === "1";
     } catch {}
 
-    if (!alreadyRecordedSession) {
-      api.stats
-        .recordVisit()
-        .then((res) => {
+    const statsPromise = alreadyRecordedSession
+      ? api.stats.getPublic()
+      : api.stats.recordVisit().then((res) => {
           try {
             sessionStorage.setItem("notelagbe_visit_recorded", "1");
           } catch {}
-          if (mounted && res?.totalViews) {
-            try {
-              const finalCount = Math.max(res.totalViews, optimisticViews);
-              setActiveVisitorCount(finalCount);
-              localStorage.setItem("notelagbe_cached_views", String(finalCount));
-            } catch {
-              setActiveVisitorCount(res.totalViews);
-            }
-          }
-        })
-        .catch(() => {
-          // Fallback to local storage if offline or during server cold-start
-          try {
-            const cached = localStorage.getItem("notelagbe_cached_views");
-            const nextCount = cached ? parseInt(cached, 10) : optimisticViews;
-            if (mounted && Number.isFinite(nextCount) && nextCount >= DEFAULT_PLATFORM_VIEWS) {
-              setActiveVisitorCount(nextCount);
-            }
-          } catch {}
+          return res;
         });
-    }
+
+    statsPromise
+      .then((res) => {
+        if (mounted && typeof res?.totalViews === "number") {
+          setActiveVisitorCount(res.totalViews);
+        }
+      })
+      .catch(() => {});
 
     return () => {
       mounted = false;
     };
   }, []);
 
-  // Single unified loader (avoids duplicate CSE course fetches on mount and revisit)
+  // Single unified loader strictly backed by Spring Boot SQL Database
   const loadHomeData = useCallback(async (forceRefresh = false) => {
     try {
       if (!forceRefresh && typeof window !== "undefined") {
@@ -181,18 +121,17 @@ export default function HomePage() {
       }
 
       const [allC, teachersData] = await Promise.all([
-        api.courses.getAll({ department: "CSE" }).catch(() => []),
-        api.teachers.getAll().catch(() => []),
+        api.courses.getAll().catch(() => null),
+        api.teachers.getAll().catch(() => null),
       ]);
-      const validAll = Array.isArray(allC) && allC.length > 0 ? allC : null;
-      const validTeachers = Array.isArray(teachersData) && teachersData.length > 0 ? teachersData : null;
+      const validAll = Array.isArray(allC) ? allC : null;
+      const validTeachers = Array.isArray(teachersData) ? teachersData : null;
 
       if (validAll) {
-        const enriched = enrichHomeCoursesWithCatalog(validAll);
-        setAllCourses(enriched);
+        setAllCourses(validAll);
         if (typeof window !== "undefined") {
           try {
-            const publicSnapshot = enriched.map((c: any) => ({
+            const publicSnapshot = validAll.map((c: any) => ({
               ...c,
               unlocked: false,
               unlockedTeacherIds: [],
@@ -215,7 +154,7 @@ export default function HomePage() {
         } catch {}
       }
     } catch {
-      // Preserve pre-seeded catalog during cold starts
+      // Preserve loaded DB snapshot on transient error
     } finally {
       setIsLoading(false);
     }
@@ -241,20 +180,20 @@ export default function HomePage() {
     void loadHomeData(true);
   });
 
-  // Dynamic Departments strictly from official SEU programs (https://seu.edu.bd/programs)
+  // Dynamic Departments strictly from SQL database (/api/departments)
   const departments = useMemo(() => {
     return [
       { id: "ALL", label: language === "bn" ? "সকল ডিপার্টমেন্ট" : "All Departments", isLive: true, count: allCourses.length },
       ...officialSeuDepts.map((d) => {
-        const isCse = d.code === "CSE";
         const liveCount = allCourses.filter((c) => (c.department || "CSE").toUpperCase() === d.code).length;
+        const isLive = Boolean(d.isLive || liveCount > 0);
         return {
           id: d.code,
           label: d.code,
           name: d.name,
           nameBn: d.nameBn,
-          isLive: isCse,
-          count: isCse ? liveCount : 0,
+          isLive,
+          count: liveCount,
         };
       }),
     ];
@@ -558,7 +497,7 @@ export default function HomePage() {
               className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 hover:border-blue-500/50 hover:shadow-md transition-all group cursor-pointer block"
             prefetch={false}>
               <p suppressHydrationWarning className="text-2xl font-black text-blue-600 dark:text-blue-400 group-hover:scale-105 transition-transform">
-                {allCourses.length > 0 ? allCourses.length : 85}
+                {allCourses.length > 0 ? allCourses.length : "—"}
               </p>
               <p className="text-xs font-semibold text-slate-500 group-hover:text-blue-500 transition-colors mt-0.5">
                 {language === "bn" ? "কারিকুলাম কোর্স" : "Curriculum Courses"}
@@ -569,7 +508,7 @@ export default function HomePage() {
               className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 hover:border-indigo-500/50 hover:shadow-md transition-all group cursor-pointer block"
             prefetch={false}>
               <p suppressHydrationWarning className="text-2xl font-black text-indigo-600 dark:text-indigo-400 group-hover:scale-105 transition-transform">
-                {teachers.length > 0 ? `${teachers.length}` : "397"}
+                {teachers.length > 0 ? `${teachers.length}` : "—"}
               </p>
               <p className="text-xs font-semibold text-slate-500 group-hover:text-indigo-500 transition-colors mt-0.5">
                 {language === "bn" ? "সাউথইস্ট শিক্ষক তালিকা" : "SEU Faculty Directory"}
@@ -579,9 +518,11 @@ export default function HomePage() {
               href="/courses"
               className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 hover:border-emerald-500/50 hover:shadow-md transition-all group cursor-pointer block"
             prefetch={false}>
-              <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 group-hover:scale-105 transition-transform">100%</p>
+              <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 group-hover:scale-105 transition-transform">
+                {allCourses.reduce((acc, c) => acc + (c.notesCount || 0) + (c.questionsCount || 0), 0) || "—"}
+              </p>
               <p className="text-xs font-semibold text-slate-500 group-hover:text-emerald-500 transition-colors mt-0.5">
-                {language === "bn" ? "ভেরিফাইড মিড ও ফাইনাল প্রশ্ন" : "Verified Mid & Final Exams"}
+                {language === "bn" ? "ভেরিফাইড নোট ও প্রশ্ন" : "Verified Notes & Exams"}
               </p>
             </Link>
             <div className="p-4 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800 relative group overflow-hidden">
@@ -591,7 +532,7 @@ export default function HomePage() {
                   <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
                 </span>
                 <p suppressHydrationWarning className="text-2xl font-black text-purple-600 dark:text-purple-400 font-mono tracking-tight transition-all duration-300">
-                  {activeVisitorCount.toLocaleString()}
+                  {activeVisitorCount !== null ? activeVisitorCount.toLocaleString() : "—"}
                 </p>
               </div>
               <p className="text-xs font-semibold text-slate-500 mt-0.5">
@@ -861,7 +802,15 @@ export default function HomePage() {
             href="/courses"
             className="inline-flex items-center gap-2 px-6 py-3 rounded-2xl font-bold text-xs sm:text-sm text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500 shadow-sm transition-all"
           prefetch={false}>
-            <span>{language === "bn" ? "সকল ৮৫টি কারিকুলাম কোর্স ব্রাউজ করুন" : "Browse All 85 Curriculum Courses"}</span>
+            <span>
+              {allCourses.length > 0
+                ? language === "bn"
+                  ? `সকল ${allCourses.length}টি কারিকুলাম কোর্স ব্রাউজ করুন`
+                  : `Browse All ${allCourses.length} Curriculum Courses`
+                : language === "bn"
+                ? "সকল কারিকুলাম কোর্স ব্রাউজ করুন"
+                : "Browse All Curriculum Courses"}
+            </span>
             <ArrowRight className="w-4 h-4 text-blue-500" />
           </Link>
         </div>
@@ -888,7 +837,15 @@ export default function HomePage() {
             href="/teachers"
             className="inline-flex items-center gap-1.5 text-xs font-bold text-purple-600 dark:text-purple-400 hover:underline self-start sm:self-auto"
           prefetch={false}>
-            <span>{language === "bn" ? "সকল ৩১০+ শিক্ষক দেখুন" : "View All 310+ Faculty"}</span>
+            <span>
+              {teachers.length > 0
+                ? language === "bn"
+                  ? `সকল ${teachers.length} জন শিক্ষক দেখুন`
+                  : `View All ${teachers.length} Faculty`
+                : language === "bn"
+                ? "সকল শিক্ষক দেখুন"
+                : "View All Faculty"}
+            </span>
             <ChevronRight className="w-4 h-4" />
           </Link>
         </div>

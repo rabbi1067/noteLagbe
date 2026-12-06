@@ -39,8 +39,8 @@ import {
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
 import SearchableCourseSelect, { sortCoursesNaturally } from "@/components/SearchableCourseSelect";
-import coursesCatalogData from "@/data/courses_catalog.json";
 import { mergeCoursesWithCatalog } from "@/lib/courseCatalogHelper";
+import { useSeuDepartments } from "@/lib/seuDepartments";
 import SearchableTeacherSelect from "@/components/SearchableTeacherSelect";
 import SearchableSemesterSelect from "@/components/SearchableSemesterSelect";
 import SearchableResourceTypeSelect from "@/components/SearchableResourceTypeSelect";
@@ -53,19 +53,19 @@ import { useDuplicateResourceCheck, invalidateDuplicateSlotCache } from "@/hooks
 import { DuplicateWarningBanner } from "@/components/DuplicateWarningBanner";
 import { safeStorageRemove } from "@/lib/inAppBrowser";
 
-const DEPARTMENTS = [
-  { id: "CSE", code: "CSE", name: "Computer Science & Engineering", icon: "💻", badge: "Active" },
-  { id: "EEE", code: "EEE", name: "Electrical & Electronic Engineering", icon: "⚡", badge: "Coming Soon" },
-  { id: "ARCH", code: "ARCH", name: "Architecture", icon: "🏛️", badge: "Coming Soon" },
-  { id: "TEX", code: "TEX", name: "Textile Engineering", icon: "🧵", badge: "Coming Soon" },
-  { id: "PHR", code: "PHR", name: "Pharmacy", icon: "💊", badge: "Coming Soon" },
-  { id: "BBA", code: "BBA", name: "Southeast Business School", icon: "💼", badge: "Coming Soon" },
-  { id: "LAW", code: "LAW", name: "Law & Justice", icon: "⚖️", badge: "Coming Soon" },
-  { id: "ENG", code: "ENG", name: "English", icon: "📖", badge: "Coming Soon" },
-  { id: "BNG", code: "BNG", name: "Bangla", icon: "📜", badge: "Coming Soon" },
-  { id: "ECO", code: "ECO", name: "Economics", icon: "📈", badge: "Coming Soon" },
-  { id: "ICT", code: "ICT", name: "Information & Communication Technology", icon: "🌐", badge: "Coming Soon" },
-];
+const DEPT_EMOJI_MAP: Record<string, string> = {
+  CSE: "💻",
+  EEE: "⚡",
+  ARCH: "🏛️",
+  TEX: "🧵",
+  PHR: "💊",
+  BBA: "💼",
+  LAW: "⚖️",
+  ENG: "📖",
+  BNG: "📜",
+  ECO: "📈",
+  ICT: "🌐",
+};
 
 export const RESOURCE_TYPE_LABELS: Record<string, { en: string; bn: string }> = {
   MID_QUESTION: { en: "Midterm Question Paper", bn: "মিডটার্ম পরীক্ষার প্রশ্নপত্র" },
@@ -190,9 +190,10 @@ export const getLocalizedMismatchReason = (
 export default function ContributePage() {
   const { user, isAuthenticated, setShowAuthModal, refreshProfile } = useAuth();
   const { language } = useLanguage();
+  const { departments: dbDepartments } = useSeuDepartments();
 
   const [selectedDepartment, setSelectedDepartment] = useState("CSE");
-  const [courses, setCourses] = useState<any[]>(() => sortCoursesNaturally(coursesCatalogData as any[]));
+  const [courses, setCourses] = useState<any[]>([]);
   const [myContributions, setMyContributions] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [formStep, setFormStep] = useState<1 | 2>(1);
@@ -271,21 +272,46 @@ export default function ContributePage() {
   }, [courses, selectedDepartment]);
 
 
-  const currentDepartment = DEPARTMENTS.find((d) => d.id === selectedDepartment) || DEPARTMENTS[0];
+  const departmentOptions = React.useMemo(() => {
+    return dbDepartments.map((d) => {
+      const code = (d.code || "").toUpperCase();
+      const hasCourses = courses.some((c) => (c.department || "CSE").toUpperCase() === code);
+      const isActive = Boolean(d.isLive || hasCourses || code === "CSE");
+      return {
+        id: code,
+        code,
+        name: d.name,
+        icon: DEPT_EMOJI_MAP[code] || "🎓",
+        isLive: isActive,
+        badge: isActive ? "Active" : "Coming Soon",
+      };
+    });
+  }, [dbDepartments, courses]);
+
+  const currentDepartment =
+    departmentOptions.find((d) => d.id === selectedDepartment) ||
+    departmentOptions[0] || {
+      id: "CSE",
+      code: "CSE",
+      name: "Computer Science & Engineering",
+      icon: "💻",
+      isLive: true,
+      badge: "Active",
+    };
 
   const handleDepartmentChange = (deptId: string) => {
-    if (deptId !== "CSE") {
-      const dept = DEPARTMENTS.find((d) => d.id === deptId);
-      const deptName = dept?.name || deptId;
+    const dept = departmentOptions.find((d) => d.id === deptId);
+    if (dept && !dept.isLive) {
+      const deptName = dept.name || deptId;
       toast.info(
         language === "bn"
-          ? `${deptName} (${deptId}) ডিপার্টমেন্টের কোর্স ও শিক্ষক ডাটাবেজ শীঘ্রই চালু হবে! বর্তমানে শুধুমাত্র সিএসই (CSE) বিভাগের স্টাডি ম্যাটেরিয়াল সাবমিশন চালু রয়েছে।`
-          : `${deptName} (${deptId}) courses & faculty assignment coming soon! Currently, submissions are exclusively active for CSE department.`,
+          ? `${deptName} (${deptId}) ডিপার্টমেন্টের কোর্স ও শিক্ষক ডাটাবেজ শীঘ্রই চালু হবে!`
+          : `${deptName} (${deptId}) courses & faculty directory coming soon!`,
         { icon: "⏳", duration: 4000 }
       );
       return;
     }
-    setSelectedDepartment("CSE");
+    setSelectedDepartment(deptId.toUpperCase());
     setFormStep(1);
     setCourseCode("");
     setRequestedCourseCode1("");
@@ -552,7 +578,7 @@ export default function ContributePage() {
         setCourses(sorted);
       })
       .catch(() => {
-        setCourses(sortCoursesNaturally(coursesCatalogData as any[]));
+        setCourses([]);
       });
 
     if (isAuthenticated) {
@@ -1483,7 +1509,7 @@ export default function ContributePage() {
 
             {/* Department Buttons Grid */}
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 lg:grid-cols-11 gap-1.5 sm:gap-2 pt-1">
-              {DEPARTMENTS.map((dept) => {
+              {departmentOptions.map((dept) => {
                 const isSelected = dept.id === selectedDepartment;
                 return (
                   <button
@@ -1491,7 +1517,7 @@ export default function ContributePage() {
                     type="button"
                     onClick={() => handleDepartmentChange(dept.id)}
                     title={
-                      dept.id !== "CSE"
+                      !dept.isLive
                         ? language === "bn"
                           ? `${dept.name} (${dept.code}) - শীঘ্রই আসছে`
                           : `${dept.name} (${dept.code}) - Coming Soon`
@@ -1500,7 +1526,7 @@ export default function ContributePage() {
                     className={`px-2.5 py-2.5 rounded-xl text-xs font-bold transition-all text-center border flex flex-col items-center justify-center gap-1 ${
                       isSelected
                         ? "bg-emerald-600 text-white border-emerald-600 shadow-md scale-[1.02]"
-                        : dept.id !== "CSE"
+                        : !dept.isLive
                         ? "bg-white dark:bg-slate-900/60 border-slate-300 dark:border-slate-800 text-slate-700 dark:text-slate-400 hover:border-amber-400 hover:bg-amber-50/30 dark:hover:bg-amber-950/20"
                         : "bg-white dark:bg-slate-900 border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-200 hover:border-emerald-400 hover:bg-slate-50 dark:hover:bg-slate-800"
                     }`}
@@ -1511,7 +1537,7 @@ export default function ContributePage() {
                       className={`text-[9px] px-1.5 py-0.2 rounded-full font-semibold ${
                         isSelected
                           ? "bg-white/20 text-white"
-                          : dept.badge === "Active"
+                          : dept.isLive
                           ? "bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 font-bold"
                           : "bg-amber-100/80 dark:bg-slate-800 text-amber-800 dark:text-amber-400 font-bold"
                       }`}
@@ -1536,7 +1562,9 @@ export default function ContributePage() {
               <div className="flex items-center gap-2">
                 <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-bold flex items-center gap-1.5 bg-emerald-50 dark:bg-emerald-950/60 px-2.5 py-1 rounded-full border border-emerald-500/20">
                   <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                  {language === "bn" ? "সিএসই (CSE) সাবমিশন লাইভ" : "CSE Submissions Live"}
+                  {language === "bn"
+                    ? `${currentDepartment.code} সাবমিশন লাইভ`
+                    : `${currentDepartment.code} Submissions Live`}
                 </span>
                 <span className="text-[11px] text-amber-600 dark:text-amber-400 font-semibold bg-amber-50 dark:bg-amber-950/60 px-2.5 py-1 rounded-full border border-amber-500/20">
                   {language === "bn" ? "অন্যান্য ডিপার্টমেন্ট শীঘ্রই আসছে" : "Other Depts Coming Soon"}

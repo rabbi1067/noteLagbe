@@ -107,8 +107,8 @@ import {
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
 import SearchableCourseSelect, { sortCoursesNaturally } from "@/components/SearchableCourseSelect";
-import coursesCatalogData from "@/data/courses_catalog.json";
 import { mergeCoursesWithCatalog, isBatch72Course } from "@/lib/courseCatalogHelper";
+import { invalidateDepartmentsCache } from "@/lib/seuDepartments";
 import SearchableTeacherSelect from "@/components/SearchableTeacherSelect";
 import SearchableDepartmentSelect, { type DeptStatCount } from "@/components/SearchableDepartmentSelect";
 import SearchableResourceTypeSelect from "@/components/SearchableResourceTypeSelect";
@@ -414,7 +414,7 @@ export default function AdminDashboardPage() {
   const [staffList, setStaffList] = useState<any[]>([]);
   const [contributions, setContributions] = useState<any[]>([]);
   const [waivers, setWaivers] = useState<any[]>([]);
-  const [courses, setCourses] = useState<any[]>(() => sortCoursesNaturally(coursesCatalogData as any[]));
+  const [courses, setCourses] = useState<any[]>([]);
   const [adminBatchFilter, setAdminBatchFilter] = useState<"ALL" | "BATCH_60_71" | "BATCH_72_PLUS">("ALL");
   const [teachers, setTeachers] = useState<any[]>([]);
   const [adminReviews, setAdminReviews] = useState<any[]>([]);
@@ -609,118 +609,50 @@ export default function AdminDashboardPage() {
   const [deptFormName, setDeptFormName] = useState("");
   const [savingDept, setSavingDept] = useState(false);
 
-  // Custom Department full names mapping (e.g. { "ICT": "Information & Communication Technology" })
-  const [customDeptNames, setCustomDeptNames] = useState<Record<string, string>>({});
-  const hasHydratedDeptPrefsRef = useRef(false);
-
-  // Deleted Departments tracked cleanly so deleting a default or custom unit stays reflected everywhere
-  const [deletedDepartments, setDeletedDepartments] = useState<string[]>([]);
+  // Live SQL Database Academic Departments Registry
+  const [dbDepartments, setDbDepartments] = useState<any[]>([]);
+  const [togglingDeptCode, setTogglingDeptCode] = useState<string | null>(null);
 
   // Global Add Department State
   const [showAddDeptModal, setShowAddDeptModal] = useState(false);
   const [newDeptInput, setNewDeptInput] = useState("");
 
-  // Custom Departments registered by Admin (persisted in localStorage)
-  const [customDepartments, setCustomDepartments] = useState<string[]>([]);
-
-  useEffect(() => {
-    let active = true;
-    queueMicrotask(() => {
-      if (!active) return;
-      try {
-        const savedNames = localStorage.getItem("notelagbe_admin_custom_dept_names");
-        if (savedNames) {
-          const parsed: Record<string, string> = JSON.parse(savedNames);
-          const migrated: Record<string, string> = {};
-          Object.entries(parsed).forEach(([key, val]) => {
-            const normalized = normalizeDeptCode(key);
-            migrated[normalized] = val;
-          });
-          setCustomDeptNames(migrated);
-        }
-
-        const savedDepts = localStorage.getItem("notelagbe_admin_custom_departments");
-        if (savedDepts) {
-          const list: string[] = JSON.parse(savedDepts);
-          const migrated = Array.from(
-            new Set(
-              list
-                .map((d) => normalizeDeptCode(d))
-                .filter((d) => d && d !== "CE" && d !== "CIVIL")
-            )
-          );
-          setCustomDepartments(migrated);
-          localStorage.setItem("notelagbe_admin_custom_departments", JSON.stringify(migrated));
-        }
-
-        const savedDeleted = localStorage.getItem("notelagbe_admin_deleted_departments");
-        if (savedDeleted) {
-          const list: string[] = JSON.parse(savedDeleted);
-          const migratedDeleted = Array.from(
-            new Set(list.map((d) => normalizeDeptCode(d)).filter(Boolean))
-          );
-          setDeletedDepartments(migratedDeleted);
-        }
-      } catch {}
-      hasHydratedDeptPrefsRef.current = true;
-    });
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && hasHydratedDeptPrefsRef.current) {
-      try {
-        localStorage.setItem("notelagbe_admin_custom_dept_names", JSON.stringify(customDeptNames));
-      } catch {}
+  const dbDeptMap = useMemo(() => {
+    const map: Record<string, any> = {};
+    for (const d of dbDepartments) {
+      if (d?.code) {
+        map[String(d.code).trim().toUpperCase()] = d;
+      }
     }
-  }, [customDeptNames]);
+    return map;
+  }, [dbDepartments]);
 
-  useEffect(() => {
-    if (typeof window !== "undefined" && hasHydratedDeptPrefsRef.current) {
-      try {
-        localStorage.setItem("notelagbe_admin_custom_departments", JSON.stringify(customDepartments));
-      } catch {}
-    }
-  }, [customDepartments]);
-
-  useEffect(() => {
-    if (typeof window !== "undefined" && hasHydratedDeptPrefsRef.current) {
-      try {
-        localStorage.setItem("notelagbe_admin_deleted_departments", JSON.stringify(deletedDepartments));
-      } catch {}
-    }
-  }, [deletedDepartments]);
-
-  // Derived Dynamic Unique Departments directly synced with Departments & Academic Units (No Duplicates)
+  // Derived Dynamic Unique Departments directly synced with SQL Departments Registry (No Duplicates)
   const dynamicDepartments = useMemo(() => {
-    const deletedSet = new Set(deletedDepartments.map((d) => d.trim().toUpperCase()));
     const set = new Set<string>();
-    DEFAULT_DEPARTMENT_CODES.forEach((d) => {
-      const code = d.toUpperCase();
-      if (!deletedSet.has(code)) set.add(code);
-    });
+    if (dbDepartments.length > 0) {
+      dbDepartments.forEach((d) => {
+        if (d?.code && typeof d.code === "string" && d.code.trim()) {
+          set.add(normalizeDeptCode(d.code));
+        }
+      });
+    } else {
+      DEFAULT_DEPARTMENT_CODES.forEach((d) => set.add(d.toUpperCase()));
+    }
     courses.forEach((c: any) => {
       if (c.department && typeof c.department === "string" && c.department.trim()) {
         const norm = normalizeDeptCode(c.department);
-        if (norm !== "CE" && norm !== "CIVIL" && !deletedSet.has(norm)) set.add(norm);
+        if (norm !== "CE" && norm !== "CIVIL") set.add(norm);
       }
     });
     teachers.forEach((t: any) => {
       if (t.department && typeof t.department === "string" && t.department.trim()) {
         const norm = normalizeDeptCode(t.department);
-        if (norm !== "CE" && norm !== "CIVIL" && !deletedSet.has(norm)) set.add(norm);
-      }
-    });
-    customDepartments.forEach((d) => {
-      if (d && typeof d === "string" && d.trim()) {
-        const norm = normalizeDeptCode(d);
-        if (norm !== "CE" && norm !== "CIVIL" && !deletedSet.has(norm)) set.add(norm);
+        if (norm !== "CE" && norm !== "CIVIL") set.add(norm);
       }
     });
     return Array.from(set).sort();
-  }, [courses, teachers, customDepartments, deletedDepartments]);
+  }, [dbDepartments, courses, teachers]);
 
   const [assigning, setAssigning] = useState(false);
   const [refreshingMaterialsFast, setRefreshingMaterialsFast] = useState(false);
@@ -1577,14 +1509,26 @@ export default function AdminDashboardPage() {
         let loadedOk = true;
         try {
           if (groupKey === "courses") {
-            const cList = await api.courses.getAll().catch(() => null);
-            if (Array.isArray(cList) && cList.length > 0) {
+            const [cList, deptList] = await Promise.all([
+              api.courses.getAll().catch(() => null),
+              api.admin.getDepartments().catch(() => null),
+            ]);
+            if (Array.isArray(deptList)) {
+              setDbDepartments(deptList);
+            }
+            if (Array.isArray(cList)) {
               const sortedCourses = mergeCoursesWithCatalog(cList);
               setCourses(sortedCourses);
               setResCourseCode((prev) => prev || sortedCourses[0]?.code);
             } else {
               loadedOk = false;
-              setCourses((prev) => (prev.length > 0 ? prev : sortCoursesNaturally(coursesCatalogData as any[])));
+            }
+          } else if (groupKey === "departments") {
+            const deptList = await api.admin.getDepartments().catch(() => null);
+            if (Array.isArray(deptList)) {
+              setDbDepartments(deptList);
+            } else {
+              loadedOk = false;
             }
           } else if (groupKey === "teachers") {
             const tList = await api.teachers.getAll().catch(() => null);
@@ -1697,7 +1641,11 @@ export default function AdminDashboardPage() {
     async (tab: string, force = false) => {
       if (!isAdmin) return;
       const tasks: Promise<void>[] = [];
-      if (tab === "departments" || tab === "courses") {
+      if (tab === "departments") {
+        tasks.push(loadTabGroup("departments", force));
+        tasks.push(loadTabGroup("courses", force));
+        tasks.push(loadTabGroup("teachers", force));
+      } else if (tab === "courses") {
         tasks.push(loadTabGroup("courses", force));
         tasks.push(loadTabGroup("teachers", force));
       } else if (tab === "teachers") {
@@ -2482,9 +2430,6 @@ export default function AdminDashboardPage() {
       return;
     }
     const finalDept = (courseFormIsCustomDept ? courseFormCustomDept : courseFormDept).trim().toUpperCase() || "CSE";
-    if (!customDepartments.includes(finalDept)) {
-      setCustomDepartments((prev) => [...prev, finalDept]);
-    }
     setSavingCourse(true);
     try {
       if (editingCourse) {
@@ -2872,9 +2817,6 @@ export default function AdminDashboardPage() {
       return;
     }
     const finalDept = (teacherFormIsCustomDept ? teacherFormCustomDept : teacherFormDept).trim().toUpperCase() || "CSE";
-    if (!customDepartments.includes(finalDept)) {
-      setCustomDepartments((prev) => [...prev, finalDept]);
-    }
     setSavingTeacher(true);
     try {
       const payload: any = {
@@ -2920,11 +2862,38 @@ export default function AdminDashboardPage() {
   const openEditDepartmentModal = (deptCode: string) => {
     const upper = deptCode.toUpperCase();
     const meta = DEFAULT_DEPARTMENT_META[upper];
-    const currentName = customDeptNames[upper] || meta?.name || `${upper} Department`;
+    const currentName = dbDeptMap[upper]?.name || meta?.name || `${upper} Department`;
     setEditingDeptCode(upper);
     setDeptFormCode(upper);
     setDeptFormName(currentName);
     setShowDeptManageModal(true);
+  };
+
+  const handleToggleDepartmentLive = async (deptCode: string, nextLive: boolean) => {
+    const upper = deptCode.toUpperCase();
+    setTogglingDeptCode(upper);
+    try {
+      const meta = DEFAULT_DEPARTMENT_META[upper];
+      const existsInDb = Boolean(dbDeptMap[upper]);
+      if (existsInDb) {
+        await api.admin.updateDepartment(upper, { active: nextLive });
+      } else {
+        await api.admin.createDepartment({
+          code: upper,
+          name: meta?.name || `${upper} Department`,
+          faculty: meta?.school || "Southeast University",
+          active: nextLive,
+        });
+      }
+      invalidateDepartmentsCache();
+      await loadTabGroup("departments", true);
+      notifyDataChanged("department", "updated", upper);
+      toast.success(`Department ${upper} is now ${nextLive ? "Live" : "Coming Soon"}.`);
+    } catch (err: any) {
+      toast.error(err?.message || `Failed to update status for ${upper}`);
+    } finally {
+      setTogglingDeptCode(null);
+    }
   };
 
   const handleSaveDepartment = async (e: React.FormEvent) => {
@@ -2940,107 +2909,53 @@ export default function AdminDashboardPage() {
     try {
       if (editingDeptCode) {
         const oldCode = editingDeptCode.toUpperCase();
+        const existsInDb = Boolean(dbDeptMap[oldCode]);
+        if (existsInDb) {
+          await api.admin.updateDepartment(oldCode, {
+            code: cleanCode,
+            name: cleanName || DEFAULT_DEPARTMENT_META[cleanCode]?.name || `${cleanCode} Department`,
+          });
+        } else {
+          await api.admin.createDepartment({
+            code: cleanCode,
+            name: cleanName || DEFAULT_DEPARTMENT_META[cleanCode]?.name || `${cleanCode} Department`,
+            faculty: DEFAULT_DEPARTMENT_META[cleanCode]?.school || "Southeast University",
+            active: true,
+          });
+        }
 
-        // 1. Update custom department names
-        setCustomDeptNames((prev) => {
-          const next = { ...prev };
-          if (oldCode !== cleanCode) {
-            delete next[oldCode];
-          }
-          next[cleanCode] = cleanName || DEFAULT_DEPARTMENT_META[cleanCode]?.name || `${cleanCode} Department`;
-          return next;
-        });
-
-        // 2. Update custom & deleted departments arrays
-        setDeletedDepartments((prev) => {
-          const filtered = prev.filter((d) => d.toUpperCase() !== cleanCode);
-          return oldCode !== cleanCode && !filtered.includes(oldCode)
-            ? [...filtered, oldCode]
-            : filtered;
-        });
-        setCustomDepartments((prev) => {
-          const filtered = prev.filter((d) => d.toUpperCase() !== oldCode);
-          if (!filtered.some((d) => d.toUpperCase() === cleanCode)) {
-            filtered.push(cleanCode);
-          }
-          return filtered;
-        });
-
-        // 3. Cascade updates to courses, teachers, and active filters if department code changed
         if (oldCode !== cleanCode) {
           if (resDeptFilter.toUpperCase() === oldCode) setResDeptFilter(cleanCode);
           if (departmentFilter.toUpperCase() === oldCode) setDepartmentFilter(cleanCode);
           if (courseDeptFilter.toUpperCase() === oldCode) setCourseDeptFilter(cleanCode);
           if (teacherDeptFilter.toUpperCase() === oldCode) setTeacherDeptFilter(cleanCode);
           if (courseVideoDeptFilter.toUpperCase() === oldCode) setCourseVideoDeptFilter(cleanCode);
-          const affectedCourses = courses.filter((c) => c.department?.toUpperCase() === oldCode);
-          const affectedTeachers = teachers.filter((t) => t.department?.toUpperCase() === oldCode);
-
-          for (const course of affectedCourses) {
-            try {
-              await api.admin.updateCourse(course.code, {
-                title: course.title,
-                department: cleanCode,
-                credits: course.credits,
-                semester: course.semester,
-                isLab: course.lab || course.isLab,
-                prerequisite: course.prerequisite,
-                description: course.description,
-              });
-            } catch (err) {
-              console.error("Course cascade update error:", err);
-            }
-          }
-
-          for (const teacher of affectedTeachers) {
-            try {
-              await api.admin.updateTeacher(teacher.id, {
-                name: teacher.name,
-                initial: teacher.initial,
-                department: cleanCode,
-                designation: teacher.designation,
-                room: teacher.room,
-                email: teacher.email,
-                phone: teacher.phone,
-                image: teacher.image,
-                category: teacher.category,
-              });
-            } catch (err) {
-              console.error("Teacher cascade update error:", err);
-            }
-          }
-
-          toast.success(
-            `Department code updated to "${cleanCode}"! Cascaded to ${affectedCourses.length} courses and ${affectedTeachers.length} faculty members.`
-          );
+          toast.success(`Department code updated to "${cleanCode}" and cascaded across SQL records.`);
         } else {
-          toast.success(`Department "${cleanCode}" details updated successfully!`);
+          toast.success(`Department "${cleanCode}" updated in SQL database.`);
         }
       } else {
-        // Adding new department (also clears any prior deletion tombstone)
         if (dynamicDepartments.includes(cleanCode)) {
           toast.error(`Department "${cleanCode}" already exists in the system!`);
           setSavingDept(false);
           return;
         }
-
-        setDeletedDepartments((prev) => prev.filter((d) => d.toUpperCase() !== cleanCode));
-        setCustomDepartments((prev) =>
-          prev.some((d) => d.toUpperCase() === cleanCode) ? prev : [...prev, cleanCode]
-        );
-        setCustomDeptNames((prev) => ({
-          ...prev,
-          [cleanCode]: cleanName || DEFAULT_DEPARTMENT_META[cleanCode]?.name || `${cleanCode} Department`,
-        }));
-
+        await api.admin.createDepartment({
+          code: cleanCode,
+          name: cleanName || DEFAULT_DEPARTMENT_META[cleanCode]?.name || `${cleanCode} Department`,
+          faculty: DEFAULT_DEPARTMENT_META[cleanCode]?.school || "Southeast University",
+          active: true,
+        });
         confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
-        toast.success(`Department "${cleanCode}" registered successfully!`);
+        toast.success(`Department "${cleanCode}" saved to database!`);
       }
 
+      invalidateDepartmentsCache();
       setShowDeptManageModal(false);
       setShowAddDeptModal(false);
       setNewDeptInput("");
       notifyDataChanged("department", "updated", cleanCode);
+      await loadTabGroup("departments", true);
       loadAllAdminData();
     } catch (err: any) {
       toast.error(err.message || "Failed to save department");
@@ -3051,7 +2966,7 @@ export default function AdminDashboardPage() {
 
   const handleDeleteDepartment = (deptCode: string) => {
     const upper = deptCode.toUpperCase();
-    const deptFullName = customDeptNames[upper] || DEFAULT_DEPARTMENT_META[upper]?.name || `${upper} Department`;
+    const deptFullName = dbDeptMap[upper]?.name || DEFAULT_DEPARTMENT_META[upper]?.name || `${upper} Department`;
     const coursesInDept = courses.filter((c) => c.department?.toUpperCase() === upper);
     const teachersInDept = teachers.filter((t) => t.department?.toUpperCase() === upper);
     const countWarning =
@@ -3063,20 +2978,13 @@ export default function AdminDashboardPage() {
       title: "Delete Academic Department",
       itemType: "Department",
       itemName: `${upper} — ${deptFullName}`,
-      warningText: `Are you sure you want to delete the department definition for "${upper}"?${countWarning} It will be removed from all active filters and academic modules.`,
+      warningText: `Are you sure you want to delete "${upper}" from the SQL database?${countWarning}`,
       confirmButtonText: "Delete Department",
-      onConfirm: () => {
-        setDeletedDepartments((prev) =>
-          prev.some((d) => d.toUpperCase() === upper) ? prev : [...prev, upper]
-        );
-        setCustomDepartments((prev) => prev.filter((d) => d.toUpperCase() !== upper));
-        setCustomDeptNames((prev) => {
-          const next = { ...prev };
-          delete next[upper];
-          return next;
-        });
+      onConfirm: async () => {
+        await api.admin.deleteDepartment(upper);
+        invalidateDepartmentsCache();
+        await loadTabGroup("departments", true);
 
-        // Reset any active filters/modals still pointing at the deleted department
         if (resDeptFilter.toUpperCase() === upper) setResDeptFilter("ALL");
         if (departmentFilter.toUpperCase() === upper) setDepartmentFilter("ALL");
         if (courseDeptFilter.toUpperCase() === upper) setCourseDeptFilter("ALL");
@@ -3084,18 +2992,18 @@ export default function AdminDashboardPage() {
         if (courseVideoDeptFilter.toUpperCase() === upper) setCourseVideoDeptFilter("ALL");
 
         notifyDataChanged("department", "deleted", upper);
-        toast.success(`Department "${upper}" removed successfully.`);
+        toast.success(`Department "${upper}" removed from SQL database.`);
         showDeleteSuccess(
           "Department Deleted Successfully!",
-          `Department "${upper}" has been removed from the university registry.`,
+          `Department "${upper}" has been permanently removed from the SQL registry.`,
           upper
         );
       },
     });
   };
 
-  // ---------------- Quick Register Department Legacy Bridge ----------------
-  const handleAddNewDepartment = (e: React.FormEvent) => {
+  // ---------------- Quick Register Department Bridge ----------------
+  const handleAddNewDepartment = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanDept = newDeptInput.trim().toUpperCase();
     if (!cleanDept) {
@@ -3106,15 +3014,23 @@ export default function AdminDashboardPage() {
       toast.error(`Department "${cleanDept}" already exists in the system!`);
       return;
     }
-    setDeletedDepartments((prev) => prev.filter((d) => d.toUpperCase() !== cleanDept));
-    setCustomDepartments((prev) =>
-      prev.some((d) => d.toUpperCase() === cleanDept) ? prev : [...prev, cleanDept]
-    );
-    setNewDeptInput("");
-    setShowAddDeptModal(false);
-    confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
-    notifyDataChanged("department", "created", cleanDept);
-    toast.success(`Department "${cleanDept}" added successfully across all filters and modules!`);
+    try {
+      await api.admin.createDepartment({
+        code: cleanDept,
+        name: DEFAULT_DEPARTMENT_META[cleanDept]?.name || `${cleanDept} Department`,
+        faculty: DEFAULT_DEPARTMENT_META[cleanDept]?.school || "Southeast University",
+        active: true,
+      });
+      invalidateDepartmentsCache();
+      await loadTabGroup("departments", true);
+      setNewDeptInput("");
+      setShowAddDeptModal(false);
+      confetti({ particleCount: 50, spread: 60, origin: { y: 0.6 } });
+      notifyDataChanged("department", "created", cleanDept);
+      toast.success(`Department "${cleanDept}" saved to SQL database across all modules!`);
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to add department");
+    }
   };
 
   const handleDeleteTeacher = (id: number, name: string) => {
@@ -4581,11 +4497,12 @@ export default function AdminDashboardPage() {
     const q = departmentSearch.trim().toLowerCase();
     if (!q) return dynamicDepartments;
     return dynamicDepartments.filter((deptCode) => {
+      const dbDept = dbDeptMap[deptCode];
       const meta = DEFAULT_DEPARTMENT_META[deptCode];
-      const name = customDeptNames[deptCode] || meta?.name || "";
+      const name = dbDept?.name || meta?.name || "";
       return deptCode.toLowerCase().includes(q) || name.toLowerCase().includes(q);
     });
-  }, [dynamicDepartments, departmentSearch, customDeptNames]);
+  }, [dynamicDepartments, departmentSearch, dbDeptMap]);
 
   // Courses KPI metrics (Memoized single pass)
   const { theoryCoursesCount, labCoursesCount, totalCreditWeight } = useMemo(() => {
@@ -6545,14 +6462,16 @@ export default function AdminDashboardPage() {
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
                 {filteredDepartments.map((deptCode) => {
                   const normalized = normalizeDeptCode(deptCode);
+                  const dbDept = dbDeptMap[deptCode] || dbDeptMap[normalized];
                   const meta = DEFAULT_DEPARTMENT_META[normalized] || DEFAULT_DEPARTMENT_META[deptCode] || {
                     code: normalized.length > 4 ? normalized.slice(0, 4) : normalized,
-                    name: customDeptNames[deptCode] || customDeptNames[normalized] || `${normalized} Department`,
-                    school: "Southeast University Academic Unit",
+                    name: dbDept?.name || `${normalized} Department`,
+                    school: dbDept?.faculty || "Southeast University Academic Unit",
                     gradient: "from-blue-600 to-indigo-600",
                   };
                   const displayBadge = meta.code || (normalized.length > 4 ? normalized.slice(0, 4) : normalized);
-                  const deptName = customDeptNames[deptCode] || customDeptNames[normalized] || meta.name;
+                  const deptName = dbDept?.name || meta.name;
+                  const isDeptLive = dbDept ? Boolean(dbDept.isLive ?? dbDept.active ?? (normalized === "CSE")) : normalized === "CSE";
                   const deptCourses = courses.filter((c) => isDeptMatch(c.department, deptCode));
                   const deptTeachers = teachers.filter((t) => isDeptMatch(t.department, deptCode));
                   const deptMaterials = resources.filter((r) => isDeptMatch(r.course?.department, deptCode));
@@ -6586,6 +6505,19 @@ export default function AdminDashboardPage() {
                                 <span className="font-mono text-[10px] font-black uppercase px-2 py-0.5 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 shrink-0">
                                   {displayBadge} Unit
                                 </span>
+                                <button
+                                  type="button"
+                                  disabled={togglingDeptCode === deptCode}
+                                  onClick={() => handleToggleDepartmentLive(deptCode, !isDeptLive)}
+                                  className={`font-mono text-[9px] font-black uppercase px-2 py-0.5 rounded-lg border transition-colors shrink-0 ${
+                                    isDeptLive
+                                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/25"
+                                      : "bg-amber-500/15 text-amber-600 dark:text-amber-400 border-amber-500/30 hover:bg-amber-500/25"
+                                  }`}
+                                  title="Click to toggle Active / Coming Soon in SQL database"
+                                >
+                                  {togglingDeptCode === deptCode ? "Updating..." : isDeptLive ? "Live Active" : "Coming Soon"}
+                                </button>
                                 {deptCode !== displayBadge && (
                                   <span className="font-mono text-[9px] text-slate-400 dark:text-slate-500 shrink-0">
                                     ({deptCode})
@@ -6600,9 +6532,9 @@ export default function AdminDashboardPage() {
                               </h3>
                               <p
                                 className="text-[11px] text-slate-400 dark:text-slate-500 font-medium truncate"
-                                title={meta.school}
+                                title={dbDept?.faculty || meta.school}
                               >
-                                {meta.school}
+                                {dbDept?.faculty || meta.school}
                               </p>
                             </div>
                           </div>

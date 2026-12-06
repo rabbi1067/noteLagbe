@@ -27,9 +27,8 @@ public class PublicController {
 
     private static final Logger log = LoggerFactory.getLogger(PublicController.class);
     private static final String SETTING_VIEWS_KEY = "PLATFORM_TOTAL_VIEWS";
-    private static final long BASELINE_VIEWS = 1580L;
     private static final long ACTIVE_WINDOW_MS = 5 * 60 * 1000L;
-    private static final AtomicLong totalViews = new AtomicLong(BASELINE_VIEWS);
+    private static final AtomicLong totalViews = new AtomicLong(0L);
     private static final ConcurrentHashMap<String, Long> activeVisitorSessions = new ConcurrentHashMap<>();
 
     private final SystemSettingRepository systemSettingRepository;
@@ -46,28 +45,23 @@ public class PublicController {
         try {
             Optional<SystemSetting> setting = systemSettingRepository.findBySettingKey(SETTING_VIEWS_KEY);
             if (setting.isPresent()) {
-                long val = Long.parseLong(setting.get().getSettingValue().trim());
-                if (val >= BASELINE_VIEWS) {
-                    totalViews.set(val);
-                } else {
-                    totalViews.set(BASELINE_VIEWS);
-                    systemSettingRepository.save(new SystemSetting(SETTING_VIEWS_KEY, String.valueOf(BASELINE_VIEWS)));
-                }
+                long val = Math.max(0L, Long.parseLong(setting.get().getSettingValue().trim()));
+                totalViews.set(val);
             } else {
-                totalViews.set(BASELINE_VIEWS);
-                systemSettingRepository.save(new SystemSetting(SETTING_VIEWS_KEY, String.valueOf(BASELINE_VIEWS)));
+                totalViews.set(0L);
+                systemSettingRepository.save(new SystemSetting(SETTING_VIEWS_KEY, "0"));
             }
-            log.info("[PublicController] Persistent platform views initialized at {}", totalViews.get());
+            log.info("[PublicController] Persistent platform views loaded from database: {}", totalViews.get());
         } catch (Exception ex) {
             log.warn("[PublicController] Failed initializing views from database: {}", ex.getMessage());
-            totalViews.set(BASELINE_VIEWS);
+            totalViews.set(0L);
         }
     }
 
     private int pruneAndCountActive() {
         long cutoff = System.currentTimeMillis() - ACTIVE_WINDOW_MS;
         activeVisitorSessions.entrySet().removeIf(entry -> entry.getValue() < cutoff);
-        return Math.max(activeVisitorSessions.size(), 4);
+        return activeVisitorSessions.size();
     }
 
     @GetMapping("/ping")

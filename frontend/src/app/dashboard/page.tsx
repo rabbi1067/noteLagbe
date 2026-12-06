@@ -7,7 +7,6 @@ import LiveRemainingCountdown from "@/components/LiveRemainingCountdown";
 import { api } from "@/lib/api";
 import { useDataSync } from "@/lib/sync";
 import { formatDhaka12HourDateTime } from "@/lib/dateTime";
-import coursesCatalogData from "@/data/courses_catalog.json";
 import { useLanguage } from "@/context/LanguageContext";
 import confetti from "canvas-confetti";
 import {
@@ -85,9 +84,10 @@ export default function StudentDashboardPage() {
   const { user, isAuthenticated, isLoading, isAdmin, refreshProfile, setShowAuthModal } = useAuth();
   const { language } = useLanguage();
 
-  // Hydration-safe initial state: compute deterministically on SSR and hydrate localStorage caches after mount
+  // Live DB catalog state (populated from SQL backend /api/courses & cached snapshot)
+  const [liveCatalog, setLiveCatalog] = useState<any[]>([]);
   const [unlockedCourseDetails, setUnlockedCourseDetails] = useState<any[]>(() =>
-    computeMyCourses(user, (coursesCatalogData as any[]) || [])
+    computeMyCourses(user, [])
   );
   const [payments, setPayments] = useState<any[]>([]);
   const [contributions, setContributions] = useState<any[]>([]);
@@ -100,11 +100,14 @@ export default function StudentDashboardPage() {
         const saved = localStorage.getItem("notelagbe_user");
         if (saved) localUser = JSON.parse(saved);
       }
-      let catalog = (coursesCatalogData as any[]) || [];
+      let catalog: any[] = [];
       const cachedCourses = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
       if (cachedCourses) {
         const parsed = JSON.parse(cachedCourses);
-        if (Array.isArray(parsed) && parsed.length > 0) catalog = parsed;
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          catalog = parsed;
+          setLiveCatalog(parsed);
+        }
       }
       const computed = computeMyCourses(localUser, catalog);
       if (computed.length > 0) setUnlockedCourseDetails(computed);
@@ -221,8 +224,7 @@ export default function StudentDashboardPage() {
       );
       return;
     }
-    const catalog = (coursesCatalogData as any[]) || [];
-    const found = catalog.find((c: any) => c.code?.toUpperCase() === cleanCode);
+    const found = liveCatalog.find((c: any) => c.code?.toUpperCase() === cleanCode);
     setCourseToUnlockData({
       code: cleanCode,
       title: found?.title || cleanCode,
@@ -257,9 +259,8 @@ export default function StudentDashboardPage() {
     const unlockedCodes = new Set(
       (unlockedCourseDetails || []).map((c: any) => c.code?.toLowerCase())
     );
-    const catalog = (coursesCatalogData as any[]) || [];
-    return catalog.filter((c: any) => !unlockedCodes.has(c.code?.toLowerCase()));
-  }, [unlockedCourseDetails]);
+    return liveCatalog.filter((c: any) => !unlockedCodes.has(c.code?.toLowerCase()));
+  }, [unlockedCourseDetails, liveCatalog]);
 
   const filteredLockableCourses = useMemo(() => {
     if (!walletCourseSearch.trim()) return lockableCourses;
@@ -510,31 +511,26 @@ export default function StudentDashboardPage() {
     }
   };
 
-  // In-memory 0ms sync: Instantly update unlocked courses whenever user profile changes
+  // Sync unlocked courses against live SQL DB catalog whenever user or liveCatalog changes
   useEffect(() => {
     if (user) {
-      let catalog = (coursesCatalogData as any[]) || [];
-      if (typeof window !== "undefined") {
-        try {
-          const cached = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
-          if (cached) {
-            const parsed = JSON.parse(cached);
-            if (Array.isArray(parsed) && parsed.length > 0) catalog = parsed;
-          }
-        } catch {}
-      }
-      setUnlockedCourseDetails(computeMyCourses(user, catalog));
+      setUnlockedCourseDetails(computeMyCourses(user, liveCatalog));
     }
-  }, [user]);
+  }, [user, liveCatalog]);
 
-  // Background silent revalidation: refreshes payments & contributions without blocking UI
+  // Background silent revalidation: refreshes payments, contributions & live catalog without blocking UI
   const loadDashboard = useCallback(async () => {
     if (!user?.id) return;
     try {
-      const [pData, cData] = await Promise.all([
+      const [pData, cData, catalogData] = await Promise.all([
         api.payments.getMy().catch(() => null),
         api.contributions.getMy().catch(() => null),
+        api.courses.getAll().catch(() => null),
       ]);
+
+      if (Array.isArray(catalogData) && catalogData.length > 0) {
+        setLiveCatalog(catalogData);
+      }
 
       if (Array.isArray(pData)) {
         setPayments(pData);

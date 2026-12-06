@@ -62,6 +62,12 @@ public class AcademicCatalogInitializer implements CommandLineRunner {
     @Value("${app.admin.initial-password:}")
     private String initialAdminPassword;
 
+    @Value("${app.admin.initial-name:Platform Super Admin}")
+    private String initialAdminName;
+
+    @Value("${app.admin.initial-student-id:SUPER_ADMIN}")
+    private String initialAdminStudentId;
+
     @Value("${app.admin.owner-email:}")
     private String ownerAdminEmail;
 
@@ -152,11 +158,11 @@ public class AcademicCatalogInitializer implements CommandLineRunner {
             log.info(">>> Super Admin account synchronized for: {}", adminEmail);
         } else {
             User superAdmin = new User();
-            superAdmin.setName("Fazle Rabbi");
+            superAdmin.setName(initialAdminName != null && !initialAdminName.isBlank() ? initialAdminName.trim() : "Platform Super Admin");
             superAdmin.setEmail(adminEmail);
             superAdmin.setPassword(passwordEncoder.encode(adminPass));
             superAdmin.setRole(Role.ROLE_SUPER_ADMIN);
-            superAdmin.setStudentId("2022100010045");
+            superAdmin.setStudentId(initialAdminStudentId != null && !initialAdminStudentId.isBlank() ? initialAdminStudentId.trim() : "SUPER_ADMIN");
             superAdmin.setAuthProvider(AuthProvider.LOCAL);
             superAdmin.setEnabled(true);
             userRepository.save(superAdmin);
@@ -426,25 +432,39 @@ public class AcademicCatalogInitializer implements CommandLineRunner {
         }
     }
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.notelagbe.repository.DepartmentRepository departmentRepository;
+
     private void purgeNonCseDummyCourses() {
-        // Enforce authentic CSE curriculum: Purge any non-CSE dummy courses (e.g. mock BBA, EEE, LAW, PHAR, ENG courses).
-        // CSE non-major courses (such as ENG101, EEE181, ACT141, etc.) have department = "CSE" and are strictly kept.
-        List<Course> nonCseCourses = courseRepository.findAll().stream()
-                .filter(c -> c.getDepartment() != null && !c.getDepartment().trim().equalsIgnoreCase("CSE"))
+        // Only purge unreferenced courses whose department does not exist or is inactive in the SQL departments table.
+        // Never delete courses belonging to active departments created/activated by administrators.
+        Set<String> activeDeptCodes = new HashSet<>();
+        activeDeptCodes.add("CSE");
+        if (departmentRepository != null) {
+            for (com.notelagbe.entity.Department d : departmentRepository.findAll()) {
+                if (d.isActive() && d.getCode() != null && !d.getCode().isBlank()) {
+                    activeDeptCodes.add(d.getCode().trim().toUpperCase(Locale.ROOT));
+                }
+            }
+        }
+        List<Course> nonActiveDeptCourses = courseRepository.findAll().stream()
+                .filter(c -> c.getDepartment() != null && !activeDeptCodes.contains(c.getDepartment().trim().toUpperCase(Locale.ROOT)))
                 .toList();
-        if (!nonCseCourses.isEmpty()) {
-            for (Course nc : nonCseCourses) {
+        if (!nonActiveDeptCourses.isEmpty()) {
+            for (Course nc : nonActiveDeptCourses) {
                 try {
+                    if (!resourceRepository.findByCourseId(nc.getId()).isEmpty()) {
+                        continue;
+                    }
                     var mappings = teacherCourseRepository.findByCourseId(nc.getId());
                     if (mappings != null && !mappings.isEmpty()) {
                         teacherCourseRepository.deleteAll(mappings);
                     }
                     courseRepository.delete(nc);
                 } catch (Exception ex) {
-                    log.warn("Skipping cleanup of non-CSE course {} because related academic records exist: {}", nc.getCode(), ex.getMessage());
+                    log.warn("Skipping cleanup of course {} because related academic records exist: {}", nc.getCode(), ex.getMessage());
                 }
             }
-            log.info("Purged {} mock non-CSE courses from database. Only authentic CSE courses are retained.", nonCseCourses.size());
         }
     }
 

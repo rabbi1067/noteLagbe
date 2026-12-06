@@ -1147,7 +1147,7 @@ public class AdminService {
         dto.setTotalWaivers(waiverRequestRepository.count());
         long approvedWaivers = waiverRequestRepository.countByStatus(PaymentStatus.APPROVED);
         dto.setApprovedWaiversCount(approvedWaivers);
-        dto.setTotalWaivedAmount(Math.round(approvedWaivers * 99.0));
+        dto.setTotalWaivedAmount(Math.round(approvedWaivers * PlanType.SEMESTER_1.getPrice()));
 
         // 6. Payment Methods & Plan Breakdown
         Map<String, Long> methodCount = new LinkedHashMap<>();

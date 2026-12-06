@@ -7,7 +7,6 @@ import { api } from "@/lib/api";
 import { useLanguage } from "@/context/LanguageContext";
 import { useDataSync } from "@/lib/sync";
 import { TeacherDetailSkeleton } from "@/components/skeletons/CardSkeletons";
-import teachersDirectoryData from "@/data/teachers_directory.json";
 import { 
   User, 
   Mail, 
@@ -121,18 +120,14 @@ export default function TeacherDetailPage() {
     (user.role === "ROLE_ADMIN" || user.role === "ROLE_SUPER_ADMIN" || user.role === "ROLE_MANAGER")
   );
 
-  // Instant SSR-safe pre-population from verified SEU faculty directory, then hydrate from localStorage on mount
-  const [teacher, setTeacher] = useState<any>(() => {
-    if (!id) return null;
-    return (teachersDirectoryData as any[]).find((t: any) => String(t.id) === String(id)) || null;
-  });
+  // Loaded strictly from backend SQL database & cached API snapshot (no static JSON fallback)
+  const [teacher, setTeacher] = useState<any>(null);
 
   const [courses, setCourses] = useState<any[]>([]);
   const [resources, setResources] = useState<any[]>([]);
   const [reviews, setReviews] = useState<any[]>([]);
 
-  // Zero-latency: If teacher details exist in directory, start without full-page blocking
-  const [loading, setLoading] = useState<boolean>(() => !teacher);
+  const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
     if (!id || typeof window === "undefined") return;
@@ -141,7 +136,10 @@ export default function TeacherDetailPage() {
       if (cached) {
         const list = JSON.parse(cached);
         const found = Array.isArray(list) ? list.find((t: any) => String(t.id) === String(id)) : null;
-        if (found) setTeacher(found);
+        if (found) {
+          setTeacher(found);
+          setLoading(false);
+        }
       }
       const cCached = localStorage.getItem(`notelagbe_tch_courses_${id}`);
       if (cCached) setCourses(JSON.parse(cCached));
@@ -194,9 +192,6 @@ export default function TeacherDetailPage() {
       .then(([tData, cData, rData, revData]) => {
         if (tData) {
           setTeacher(tData);
-        } else {
-          const fromDir = (teachersDirectoryData as any[]).find((t: any) => String(t.id) === String(id));
-          if (fromDir) setTeacher((prev: any) => prev || fromDir);
         }
 
         // Faculty courses: Keep all officially assigned courses from the catalog/UMS, plus any courses with uploaded materials

@@ -64,30 +64,32 @@ public class AiRevisionService {
         ));
 
         List<String> focusTopics = new ArrayList<>();
-        focusTopics.add("Core definitions, terminology, and foundational theory in " + course.getTitle());
         if (course.getDescription() != null && !course.getDescription().isBlank()) {
-            focusTopics.add("Curriculum outline: " + course.getDescription().trim());
+            focusTopics.add(course.getDescription().trim());
         }
-        if (midtermCount + finalCount > 0) {
-            focusTopics.add("Solve the " + (midtermCount + finalCount) + " archived Midterm & Final question paper(s) available for " + course.getCode());
-        }
-        if (course.isLab() || labCount > 0) {
-            focusTopics.add("Trace lab implementations, viva questions, and practical code outputs");
-        }
-        if (notesCount > 0) {
-            focusTopics.add("Review the " + notesCount + " peer/faculty hand note(s) and worked examples in the archive");
+        for (Resource r : approvedResources.stream().limit(6).toList()) {
+            String sem = r.getSemesterName() != null && !r.getSemesterName().isBlank() ? " (" + r.getSemesterName().trim() + ")" : "";
+            focusTopics.add(r.getTitle() + sem);
         }
         cheatSheet.put("highYieldTopics", focusTopics);
 
         cheatSheet.put("lastNightSummary", String.format(
-                "Quick Study Plan for %s (%s): %d approved resource(s) archived (%d notes, %d midterms, %d finals). Prioritize previous exam papers first, then consolidate formulas and weak topics.",
-                course.getCode(), course.getTitle(), approvedResources.size(), notesCount, midtermCount, finalCount));
+                "%s (%s) has %d approved database resource(s): %d notes, %d midterms, %d finals, %d quizzes, %d lab assets.",
+                course.getCode(), course.getTitle(), approvedResources.size(), notesCount, midtermCount, finalCount, quizCount, labCount));
 
         List<String> tips = new ArrayList<>();
-        tips.add("Start with past Midterm/Final papers (" + (midtermCount + finalCount) + " available) to benchmark question format.");
-        tips.add("Include clean diagrams, state tables, or complexity bounds where questions ask for design/analysis.");
-        if (quizCount > 0) {
-            tips.add("Skim the " + quizCount + " archived Quiz/CT set(s) for short conceptual questions.");
+        if (approvedResources.isEmpty()) {
+            tips.add("No approved study materials have been uploaded to the database for " + course.getCode() + " yet.");
+        } else {
+            if (midtermCount + finalCount > 0) {
+                tips.add((midtermCount + finalCount) + " past Midterm/Final paper(s) archived in database.");
+            }
+            if (notesCount > 0) {
+                tips.add(notesCount + " lecture note(s) available in database.");
+            }
+            if (quizCount > 0) {
+                tips.add(quizCount + " Quiz/CT archive(s) available in database.");
+            }
         }
         cheatSheet.put("examTips", tips);
 

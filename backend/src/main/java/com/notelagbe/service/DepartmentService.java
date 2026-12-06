@@ -1,18 +1,31 @@
 package com.notelagbe.service;
 
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.notelagbe.dto.DepartmentResponseDto;
+import com.notelagbe.entity.Course;
+import com.notelagbe.entity.Department;
+import com.notelagbe.entity.Teacher;
+import com.notelagbe.exception.ApiException;
+import com.notelagbe.exception.ResourceNotFoundException;
+import com.notelagbe.repository.CourseRepository;
+import com.notelagbe.repository.DepartmentRepository;
+import com.notelagbe.repository.TeacherRepository;
 import jakarta.annotation.PostConstruct;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -24,17 +37,27 @@ public class DepartmentService {
 
     private static final Logger log = LoggerFactory.getLogger(DepartmentService.class);
     private static final String SEU_PROGRAMS_URL = "https://seu.edu.bd/programs";
-    private static final long CACHE_DURATION_MS = 10 * 60 * 1000; // 10 minutes
 
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
 
-    private volatile List<DepartmentResponseDto> cachedDepartments;
-    private volatile long lastFetchTimestamp = 0;
-    private volatile String lastSource = "verified_official_fallback";
-    private final AtomicBoolean refreshing = new AtomicBoolean(false);
+    @Autowired(required = false)
+    private DepartmentRepository departmentRepository;
 
-    // Static metadata definition for the 11 official departments of Southeast University
+    @Autowired(required = false)
+    private CourseRepository courseRepository;
+
+    @Autowired(required = false)
+    private TeacherRepository teacherRepository;
+
+    @Autowired(required = false)
+    private LiveSyncService liveSyncService;
+
+    private volatile List<DepartmentResponseDto> cachedDepartments;
+    private volatile String lastSource = "database";
+    private final AtomicBoolean seededDb = new AtomicBoolean(false);
+
+    // Canonical metadata seed for the 11 official departments of Southeast University (seeded into DB once if empty)
     private static final Map<String, DeptMeta> OFFICIAL_DEPT_META = new LinkedHashMap<>();
 
     private static class DeptMeta {
@@ -43,28 +66,30 @@ public class DepartmentService {
         String nameBn;
         String faculty;
         String facultyBn;
+        List<String> programs;
 
-        DeptMeta(String code, String name, String nameBn, String faculty, String facultyBn) {
+        DeptMeta(String code, String name, String nameBn, String faculty, String facultyBn, List<String> programs) {
             this.code = code;
             this.name = name;
             this.nameBn = nameBn;
             this.faculty = faculty;
             this.facultyBn = facultyBn;
+            this.programs = programs;
         }
     }
 
     static {
-        OFFICIAL_DEPT_META.put("CSE", new DeptMeta("CSE", "Department of Computer Science & Engineering", "কম্পিউটার সায়েন্স অ্যান্ড ইঞ্জিনিয়ারিং বিভাগ", "School of Engineering (SE)", "স্কুল অফ ইঞ্জিনিয়ারিং"));
-        OFFICIAL_DEPT_META.put("EEE", new DeptMeta("EEE", "Department of Electrical & Electronic Engineering", "ইলেকট্রিক্যাল অ্যান্ড ইলেকট্রনিক ইঞ্জিনিয়ারিং বিভাগ", "School of Engineering (SE)", "স্কুল অফ ইঞ্জিনিয়ারিং"));
-        OFFICIAL_DEPT_META.put("ARCH", new DeptMeta("ARCH", "Department of Architecture", "স্থাপত্য বিভাগ (আর্কিটেকচার)", "School of Engineering (SE)", "স্কুল অফ ইঞ্জিনিয়ারিং"));
-        OFFICIAL_DEPT_META.put("TEX", new DeptMeta("TEX", "Department of Textile Engineering", "টেক্সটাইল ইঞ্জিনিয়ারিং বিভাগ", "School of Engineering (SE)", "স্কুল অফ ইঞ্জিনিয়ারিং"));
-        OFFICIAL_DEPT_META.put("PHR", new DeptMeta("PHR", "Department of Pharmacy", "ফার্মেসি বিভাগ", "School of Science (SS)", "স্কুল অফ সায়েন্স"));
-        OFFICIAL_DEPT_META.put("BBA", new DeptMeta("BBA", "Southeast Business School", "সাউথইস্ট বিজনেস স্কুল", "School of Business Studies (SBS)", "স্কুল অফ বিজনেস স্টাডিজ"));
-        OFFICIAL_DEPT_META.put("LAW", new DeptMeta("LAW", "Department of Law & Justice", "আইন ও বিচার বিভাগ", "School of Law (SL)", "স্কুল অফ ল"));
-        OFFICIAL_DEPT_META.put("ENG", new DeptMeta("ENG", "Department of English", "ইংরেজি বিভাগ", "School of Arts & Social Sciences (SASS)", "স্কুল অফ আর্টস অ্যান্ড সোশ্যাল সায়েন্সেস"));
-        OFFICIAL_DEPT_META.put("BNG", new DeptMeta("BNG", "Department of Bangla", "বাংলা বিভাগ", "School of Arts & Social Sciences (SASS)", "স্কুল অফ আর্টস অ্যান্ড সোশ্যাল সায়েন্সেস"));
-        OFFICIAL_DEPT_META.put("ECO", new DeptMeta("ECO", "Department of Economics", "অর্থনীতি বিভাগ", "School of Arts & Social Sciences (SASS)", "স্কুল অফ আর্টস অ্যান্ড সোশ্যাল সায়েন্সেস"));
-        OFFICIAL_DEPT_META.put("ICT", new DeptMeta("ICT", "Department of Information & Communication Technology", "ইনফরমেশন অ্যান্ড কমিউনিকেশন টেকনোলজি বিভাগ", "School of Information Technology (SIT)", "স্কুল অফ ইনফরমেশন টেকনোলজি"));
+        OFFICIAL_DEPT_META.put("CSE", new DeptMeta("CSE", "Department of Computer Science & Engineering", "কম্পিউটার সায়েন্স অ্যান্ড ইঞ্জিনিয়ারিং বিভাগ", "School of Engineering (SE)", "স্কুল অফ ইঞ্জিনিয়ারিং", List.of("BSc in CSE", "MSc in Computer Science & Engineering (MCSE)")));
+        OFFICIAL_DEPT_META.put("EEE", new DeptMeta("EEE", "Department of Electrical & Electronic Engineering", "ইলেকট্রিক্যাল অ্যান্ড ইলেকট্রনিক ইঞ্জিনিয়ারিং বিভাগ", "School of Engineering (SE)", "স্কুল অফ ইঞ্জিনিয়ারিং", List.of("BSc in EEE")));
+        OFFICIAL_DEPT_META.put("ARCH", new DeptMeta("ARCH", "Department of Architecture", "স্থাপত্য বিভাগ (আর্কিটেকচার)", "School of Engineering (SE)", "স্কুল অফ ইঞ্জিনিয়ারিং", List.of("Bachelor of Architecture")));
+        OFFICIAL_DEPT_META.put("TEX", new DeptMeta("TEX", "Department of Textile Engineering", "টেক্সটাইল ইঞ্জিনিয়ারিং বিভাগ", "School of Engineering (SE)", "স্কুল অফ ইঞ্জিনিয়ারিং", List.of("BSc in Textile Engineering")));
+        OFFICIAL_DEPT_META.put("PHR", new DeptMeta("PHR", "Department of Pharmacy", "ফার্মেসি বিভাগ", "School of Science (SS)", "স্কুল অফ সায়েন্স", List.of("B. Pharm (Hons)")));
+        OFFICIAL_DEPT_META.put("BBA", new DeptMeta("BBA", "Southeast Business School", "সাউথইস্ট বিজনেস স্কুল", "School of Business Studies (SBS)", "স্কুল অফ বিজনেস স্টাডিজ", List.of("Bachelor of Business Administration", "Master of Business Administration (1 Year)", "Master of Business Administration (Executive)", "Master of Business Administration (Friday)", "Master of Business Administration (Regular)")));
+        OFFICIAL_DEPT_META.put("LAW", new DeptMeta("LAW", "Department of Law & Justice", "আইন ও বিচার বিভাগ", "School of Law (SL)", "স্কুল অফ ল", List.of("LLB Hons", "LLM (Final)")));
+        OFFICIAL_DEPT_META.put("ENG", new DeptMeta("ENG", "Department of English", "ইংরেজি বিভাগ", "School of Arts & Social Sciences (SASS)", "স্কুল অফ আর্টস অ্যান্ড সোশ্যাল সায়েন্সেস", List.of("BA (Hons) in English", "MA in English")));
+        OFFICIAL_DEPT_META.put("BNG", new DeptMeta("BNG", "Department of Bangla", "বাংলা বিভাগ", "School of Arts & Social Sciences (SASS)", "স্কুল অফ আর্টস অ্যান্ড সোশ্যাল সায়েন্সেস", List.of("BA (Hons) in Bangla", "Master of Arts in Bangla")));
+        OFFICIAL_DEPT_META.put("ECO", new DeptMeta("ECO", "Department of Economics", "অর্থনীতি বিভাগ", "School of Arts & Social Sciences (SASS)", "স্কুল অফ আর্টস অ্যান্ড সোশ্যাল সায়েন্সেস", List.of("BSS (Hons) in Economics", "Master in Development Studies (MDS)")));
+        OFFICIAL_DEPT_META.put("ICT", new DeptMeta("ICT", "Department of Information & Communication Technology", "ইনফরমেশন অ্যান্ড কমিউনিকেশন টেকনোলজি বিভাগ", "School of Information Technology (SIT)", "স্কুল অফ ইনফরমেশন টেকনোলজি", List.of("Department of Information & Communication Technology")));
     }
 
     public DepartmentService(ObjectMapper objectMapper) {
@@ -77,55 +102,299 @@ public class DepartmentService {
     }
 
     @PostConstruct
-    public void warmUpCatalogOnStartup() {
-        refreshDepartmentsAsync();
+    public void initDepartmentsTable() {
+        if (departmentRepository == null) {
+            return;
+        }
+        try {
+            ensureDepartmentsSeededInDb();
+            this.lastSource = "database";
+        } catch (Exception e) {
+            log.warn("Initial department DB seed check skipped: {}", e.getMessage());
+        }
+    }
+
+    private void ensureDepartmentsSeededInDb() {
+        if (departmentRepository == null) return;
+        if (seededDb.get() && departmentRepository.count() > 0) return;
+
+        synchronized (this) {
+            if (departmentRepository.count() == 0) {
+                int order = 1;
+                List<Department> initial = new ArrayList<>();
+                for (DeptMeta meta : OFFICIAL_DEPT_META.values()) {
+                    Department d = new Department();
+                    d.setCode(meta.code);
+                    d.setName(meta.name);
+                    d.setNameBn(meta.nameBn);
+                    d.setFaculty(meta.faculty);
+                    d.setFacultyBn(meta.facultyBn);
+                    boolean isCse = "CSE".equalsIgnoreCase(meta.code);
+                    d.setActive(isCse);
+                    d.setNotesActive(isCse);
+                    d.setTeachersActive(isCse);
+                    d.setDisplayOrder(order++);
+                    d.setProgramsJson(writeProgramsJson(meta.programs));
+                    initial.add(d);
+                }
+                departmentRepository.saveAll(initial);
+                log.info(">>> Seeded {} official SEU departments into SQL database.", initial.size());
+            }
+
+            // Ensure any department referenced by existing DB courses or teachers exists in departments table
+            if (courseRepository != null) {
+                Set<String> knownCodes = new HashSet<>();
+                for (Department d : departmentRepository.findAll()) {
+                    if (d.getCode() != null) knownCodes.add(d.getCode().toUpperCase(Locale.ROOT));
+                }
+                for (Course c : courseRepository.findAll()) {
+                    String deptCode = c.getDepartment() != null ? c.getDepartment().trim().toUpperCase(Locale.ROOT) : "";
+                    if (!deptCode.isEmpty() && knownCodes.add(deptCode)) {
+                        Department extra = new Department();
+                        extra.setCode(deptCode);
+                        extra.setName(deptCode + " Department");
+                        extra.setActive(true);
+                        extra.setNotesActive(true);
+                        extra.setTeachersActive(true);
+                        extra.setDisplayOrder(50);
+                        extra.setProgramsJson("[]");
+                        departmentRepository.save(extra);
+                    }
+                }
+            }
+            seededDb.set(true);
+        }
     }
 
     public List<DepartmentResponseDto> getDepartments(boolean forceRefresh) {
-        if (forceRefresh) {
-            refreshDepartmentsSync();
+        if (departmentRepository == null) {
+            // Standalone unit test mode without repository bean
             return new ArrayList<>(cachedDepartments);
         }
 
-        long now = System.currentTimeMillis();
-        if (lastFetchTimestamp == 0 || (now - lastFetchTimestamp >= CACHE_DURATION_MS)) {
-            refreshDepartmentsAsync();
+        ensureDepartmentsSeededInDb();
+
+        if (forceRefresh) {
+            syncSeuWebsiteProgramsIntoDb();
         }
-        return new ArrayList<>(cachedDepartments);
+
+        List<Department> dbRows = departmentRepository.findAllByOrderByDisplayOrderAscIdAsc();
+        if (!forceRefresh && !"live_sync_seu_website".equals(lastSource)) {
+            this.lastSource = "database";
+        }
+        return dbRows.stream().map(this::toDto).toList();
     }
 
-    private void refreshDepartmentsAsync() {
-        if (!refreshing.compareAndSet(false, true)) {
-            return;
+    @Transactional
+    public DepartmentResponseDto createDepartment(Map<String, Object> body) {
+        if (departmentRepository == null) {
+            throw new ApiException("Department database repository unavailable.", HttpStatus.SERVICE_UNAVAILABLE);
         }
-        CompletableFuture.runAsync(() -> {
-            try {
-                refreshDepartmentsSync();
-            } finally {
-                refreshing.set(false);
+        ensureDepartmentsSeededInDb();
+        String rawCode = body != null && body.get("code") != null ? body.get("code").toString().trim().toUpperCase(Locale.ROOT) : "";
+        if (!rawCode.matches("^[A-Z0-9_-]{2,20}$")) {
+            throw new ApiException("Department code must be 2-20 alphanumeric characters (e.g. EEE, BBA, ARCH).", HttpStatus.BAD_REQUEST);
+        }
+        if (departmentRepository.existsByCodeIgnoreCase(rawCode)) {
+            throw new ApiException("Department \"" + rawCode + "\" already exists in the database.", HttpStatus.CONFLICT);
+        }
+
+        DeptMeta knownMeta = OFFICIAL_DEPT_META.get(rawCode);
+        String name = body != null && body.get("name") != null && !body.get("name").toString().isBlank()
+                ? body.get("name").toString().trim()
+                : (knownMeta != null ? knownMeta.name : rawCode + " Department");
+        String nameBn = body != null && body.get("nameBn") != null && !body.get("nameBn").toString().isBlank()
+                ? body.get("nameBn").toString().trim()
+                : (knownMeta != null ? knownMeta.nameBn : name);
+        String faculty = body != null && body.get("faculty") != null && !body.get("faculty").toString().isBlank()
+                ? body.get("faculty").toString().trim()
+                : (knownMeta != null ? knownMeta.faculty : "Southeast University");
+        String facultyBn = body != null && body.get("facultyBn") != null && !body.get("facultyBn").toString().isBlank()
+                ? body.get("facultyBn").toString().trim()
+                : (knownMeta != null ? knownMeta.facultyBn : "সাউথইস্ট ইউনিভার্সিটি");
+
+        boolean active = body == null || !body.containsKey("active") || Boolean.parseBoolean(String.valueOf(body.get("active")));
+
+        Department dept = new Department();
+        dept.setCode(rawCode);
+        dept.setName(name);
+        dept.setNameBn(nameBn);
+        dept.setFaculty(faculty);
+        dept.setFacultyBn(facultyBn);
+        dept.setActive(active);
+        dept.setNotesActive(active);
+        dept.setTeachersActive(active);
+        dept.setDisplayOrder((int) departmentRepository.count() + 1);
+        dept.setProgramsJson(writeProgramsJson(knownMeta != null ? knownMeta.programs : Collections.emptyList()));
+        dept.setCreatedAt(LocalDateTime.now());
+        dept.setUpdatedAt(LocalDateTime.now());
+
+        Department saved = departmentRepository.save(dept);
+        broadcastDepartmentChange("created", saved.getCode());
+        return toDto(saved);
+    }
+
+    @Transactional
+    public DepartmentResponseDto updateDepartment(String existingCode, Map<String, Object> body) {
+        if (departmentRepository == null) {
+            throw new ApiException("Department database repository unavailable.", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        ensureDepartmentsSeededInDb();
+        String oldCode = existingCode != null ? existingCode.trim().toUpperCase(Locale.ROOT) : "";
+        Department dept = departmentRepository.findByCodeIgnoreCase(oldCode)
+                .orElseThrow(() -> new ResourceNotFoundException("Department not found: " + oldCode));
+
+        String newCode = body != null && body.get("code") != null && !body.get("code").toString().isBlank()
+                ? body.get("code").toString().trim().toUpperCase(Locale.ROOT)
+                : oldCode;
+        if (!newCode.matches("^[A-Z0-9_-]{2,20}$")) {
+            throw new ApiException("Department code must be 2-20 alphanumeric characters.", HttpStatus.BAD_REQUEST);
+        }
+        if (!newCode.equalsIgnoreCase(oldCode) && departmentRepository.existsByCodeIgnoreCase(newCode)) {
+            throw new ApiException("Department \"" + newCode + "\" already exists.", HttpStatus.CONFLICT);
+        }
+
+        if (body != null) {
+            if (body.get("name") != null && !body.get("name").toString().isBlank()) {
+                dept.setName(body.get("name").toString().trim());
             }
-        });
+            if (body.get("nameBn") != null) {
+                dept.setNameBn(body.get("nameBn").toString().trim());
+            }
+            if (body.get("faculty") != null) {
+                dept.setFaculty(body.get("faculty").toString().trim());
+            }
+            if (body.get("facultyBn") != null) {
+                dept.setFacultyBn(body.get("facultyBn").toString().trim());
+            }
+            if (body.containsKey("active") || body.containsKey("isLive")) {
+                boolean active = Boolean.parseBoolean(String.valueOf(body.containsKey("active") ? body.get("active") : body.get("isLive")));
+                dept.setActive(active);
+                dept.setNotesActive(active);
+                dept.setTeachersActive(active);
+            }
+        }
+
+        if (!newCode.equalsIgnoreCase(oldCode)) {
+            if ("CSE".equalsIgnoreCase(oldCode)) {
+                throw new ApiException("Core CSE department code cannot be renamed.", HttpStatus.BAD_REQUEST);
+            }
+            dept.setCode(newCode);
+            if (courseRepository != null) {
+                List<Course> affectedCourses = courseRepository.findByDepartmentIgnoreCase(oldCode);
+                for (Course c : affectedCourses) {
+                    c.setDepartment(newCode);
+                }
+                if (!affectedCourses.isEmpty()) {
+                    courseRepository.saveAll(affectedCourses);
+                }
+            }
+            if (teacherRepository != null) {
+                List<Teacher> affectedTeachers = teacherRepository.findByDepartmentIgnoreCase(oldCode);
+                for (Teacher t : affectedTeachers) {
+                    t.setDepartment(newCode);
+                }
+                if (!affectedTeachers.isEmpty()) {
+                    teacherRepository.saveAll(affectedTeachers);
+                }
+            }
+        }
+
+        dept.setUpdatedAt(LocalDateTime.now());
+        Department saved = departmentRepository.save(dept);
+        broadcastDepartmentChange("updated", saved.getCode());
+        return toDto(saved);
     }
 
-    private void refreshDepartmentsSync() {
-        long now = System.currentTimeMillis();
+    @Transactional
+    public void deleteDepartment(String code) {
+        if (departmentRepository == null) {
+            throw new ApiException("Department database repository unavailable.", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        ensureDepartmentsSeededInDb();
+        String cleanCode = code != null ? code.trim().toUpperCase(Locale.ROOT) : "";
+        if ("CSE".equalsIgnoreCase(cleanCode)) {
+            throw new ApiException("Core CSE department cannot be deleted.", HttpStatus.BAD_REQUEST);
+        }
+        Department dept = departmentRepository.findByCodeIgnoreCase(cleanCode)
+                .orElseThrow(() -> new ResourceNotFoundException("Department not found: " + cleanCode));
+        departmentRepository.delete(dept);
+        broadcastDepartmentChange("deleted", cleanCode);
+    }
+
+    private void syncSeuWebsiteProgramsIntoDb() {
         try {
             List<DepartmentResponseDto> liveList = fetchAndParseFromSeu();
-            if (liveList != null && !liveList.isEmpty()) {
-                this.cachedDepartments = Collections.unmodifiableList(new ArrayList<>(liveList));
-                this.lastFetchTimestamp = now;
+            if (liveList != null && !liveList.isEmpty() && departmentRepository != null) {
+                for (DepartmentResponseDto item : liveList) {
+                    Department dept = departmentRepository.findByCodeIgnoreCase(item.getCode()).orElseGet(Department::new);
+                    if (dept.getId() == null) {
+                        dept.setCode(item.getCode());
+                        boolean isCse = "CSE".equalsIgnoreCase(item.getCode());
+                        dept.setActive(isCse);
+                        dept.setNotesActive(isCse);
+                        dept.setTeachersActive(isCse);
+                        dept.setDisplayOrder((int) departmentRepository.count() + 1);
+                    }
+                    if (dept.getName() == null || dept.getName().isBlank()) dept.setName(item.getName());
+                    if (dept.getNameBn() == null || dept.getNameBn().isBlank()) dept.setNameBn(item.getNameBn());
+                    if (dept.getFaculty() == null || dept.getFaculty().isBlank()) dept.setFaculty(item.getFaculty());
+                    if (dept.getFacultyBn() == null || dept.getFacultyBn().isBlank()) dept.setFacultyBn(item.getFacultyBn());
+                    if (item.getPrograms() != null && !item.getPrograms().isEmpty()) {
+                        dept.setProgramsJson(writeProgramsJson(item.getPrograms()));
+                    }
+                    dept.setUpdatedAt(LocalDateTime.now());
+                    departmentRepository.save(dept);
+                }
                 this.lastSource = "live_sync_seu_website";
-                log.info("Successfully synced {} official departments directly from seu.edu.bd/programs", liveList.size());
-                return;
+                log.info("Synced {} official departments from seu.edu.bd/programs into SQL database.", liveList.size());
             }
         } catch (Exception e) {
-            log.warn("Could not fetch live departments from {}: {}. Using verified official fallback.", SEU_PROGRAMS_URL, e.getMessage());
+            log.warn("Could not fetch live departments from {}: {}. Serving persisted database records.", SEU_PROGRAMS_URL, e.getMessage());
+            this.lastSource = "database";
         }
+    }
 
-        this.lastFetchTimestamp = now;
-        if (cachedDepartments == null || cachedDepartments.isEmpty()) {
-            this.cachedDepartments = Collections.unmodifiableList(getVerifiedFallbackDepartments());
-            this.lastSource = "verified_official_fallback";
+    private void broadcastDepartmentChange(String action, String code) {
+        if (liveSyncService != null) {
+            try {
+                liveSyncService.broadcast("department", action, code);
+            } catch (Exception ignored) {}
+        }
+    }
+
+    private DepartmentResponseDto toDto(Department d) {
+        boolean active = d.isActive();
+        List<String> programs = parseProgramsJson(d.getProgramsJson());
+        return new DepartmentResponseDto(
+                d.getCode() != null ? d.getCode().toLowerCase(Locale.ROOT) : "",
+                d.getCode(),
+                d.getName(),
+                d.getNameBn(),
+                d.getFaculty(),
+                d.getFacultyBn(),
+                active,
+                active ? "active" : "coming_soon",
+                d.isNotesActive() ? "active" : "coming_soon",
+                d.isTeachersActive() ? "active" : "coming_soon",
+                programs
+        );
+    }
+
+    private String writeProgramsJson(List<String> programs) {
+        try {
+            return objectMapper.writeValueAsString(programs != null ? programs : Collections.emptyList());
+        } catch (Exception e) {
+            return "[]";
+        }
+    }
+
+    private List<String> parseProgramsJson(String json) {
+        if (json == null || json.isBlank()) return Collections.emptyList();
+        try {
+            return objectMapper.readValue(json, new TypeReference<List<String>>() {});
+        } catch (Exception e) {
+            return Collections.emptyList();
         }
     }
 
@@ -213,8 +482,6 @@ public class DepartmentService {
 
     private String matchDeptCode(String title, String school) {
         String t = (title != null ? title.toLowerCase() : "");
-        String s = (school != null ? school.toLowerCase() : "");
-
         if (t.contains("cse") || t.contains("computer science")) return "CSE";
         if (t.contains("eee") || t.contains("electrical")) return "EEE";
         if (t.contains("architecture") || t.contains("barch")) return "ARCH";
@@ -226,26 +493,11 @@ public class DepartmentService {
         if (t.contains("bangla")) return "BNG";
         if (t.contains("economics") || t.contains("development studies") || t.contains("mds")) return "ECO";
         if (t.contains("information & communication") || t.contains("ict")) return "ICT";
-
         return null;
     }
 
     private List<DepartmentResponseDto> getVerifiedFallbackDepartments() {
         List<DepartmentResponseDto> list = new ArrayList<>();
-
-        Map<String, List<String>> verifiedPrograms = new HashMap<>();
-        verifiedPrograms.put("ARCH", List.of("Bachelor of Architecture"));
-        verifiedPrograms.put("CSE", List.of("BSc in CSE"));
-        verifiedPrograms.put("EEE", List.of("BSc in EEE"));
-        verifiedPrograms.put("PHR", List.of("B. Pharm (Hons)"));
-        verifiedPrograms.put("TEX", List.of("BSc in Textile Engineering"));
-        verifiedPrograms.put("BBA", List.of("Bachelor of Business Administration", "Master of Business Administration (1 Year)", "Master of Business Administration (Executive)", "Master of Business Administration (Friday)", "Master of Business Administration (Regular)"));
-        verifiedPrograms.put("ECO", List.of("BSS (Hons) in Economics", "Master in Development Studies (MDS)"));
-        verifiedPrograms.put("ENG", List.of("BA (Hons) in English", "MA in English"));
-        verifiedPrograms.put("LAW", List.of("LLB Hons", "LLM (Final)"));
-        verifiedPrograms.put("BNG", List.of("BA (Hons) in Bangla", "Master of Arts in Bangla"));
-        verifiedPrograms.put("ICT", List.of("Department of Information & Communication Technology"));
-
         for (Map.Entry<String, DeptMeta> entry : OFFICIAL_DEPT_META.entrySet()) {
             String code = entry.getKey();
             DeptMeta meta = entry.getValue();
@@ -261,10 +513,9 @@ public class DepartmentService {
                     isCse ? "active" : "coming_soon",
                     isCse ? "active" : "coming_soon",
                     isCse ? "active" : "coming_soon",
-                    verifiedPrograms.getOrDefault(code, Collections.emptyList())
+                    meta.programs
             ));
         }
-
         return list;
     }
 }

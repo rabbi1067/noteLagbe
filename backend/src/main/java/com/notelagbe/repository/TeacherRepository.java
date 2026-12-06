@@ -14,5 +14,6 @@ public interface TeacherRepository extends JpaRepository<Teacher, Long> {
     Optional<Teacher> findByEmail(String email);
     List<Teacher> findByName(String name);
     List<Teacher> findByNameIgnoreCase(String name);
+    List<Teacher> findByDepartmentIgnoreCase(String department);
 }
 

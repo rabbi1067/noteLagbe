@@ -157,7 +157,7 @@ export default function TeachersPage() {
               ...officialSeuDepts.map((d) => ({
                 id: d.code,
                 label: d.code,
-                isLive: d.code === "CSE",
+                isLive: Boolean(d.isLive || d.code === "CSE"),
               })),
             ].map((dept) => (
               <button
@@ -169,7 +169,7 @@ export default function TeachersPage() {
                     : "bg-slate-50 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:border-purple-300"
                 }`}
               >
-                {dept.id === "CSE" && (
+                {dept.isLive && dept.id !== "ALL" && (
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
                 )}
                 <span>{dept.label}</span>

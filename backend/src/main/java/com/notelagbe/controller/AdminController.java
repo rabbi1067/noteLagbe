@@ -65,6 +65,9 @@ public class AdminController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.notelagbe.security.UserDetailsServiceImpl userDetailsServiceImpl;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private DepartmentService departmentService;
+
     public AdminController(AdminService adminService,
                            PaymentService paymentService,
                            ContributionService contributionService,
@@ -1520,5 +1523,63 @@ public class AdminController {
                 formatActorPrefix(actor) + " executed manual live chat FIFO purge (>" + daysUsed
                         + " days): permanently deleted " + purgedCount + " expired message(s)");
         return ResponseEntity.ok(result);
+    }
+
+    // ==========================================
+    // Academic Departments Registry (SQL Database-Backed)
+    // ==========================================
+    @GetMapping("/departments")
+    public ResponseEntity<List<com.notelagbe.dto.DepartmentResponseDto>> getAdminDepartments() {
+        return ResponseEntity.ok(departmentService != null ? departmentService.getDepartments(false) : List.of());
+    }
+
+    @PostMapping("/departments")
+    public ResponseEntity<com.notelagbe.dto.DepartmentResponseDto> createDepartment(
+            @RequestBody Map<String, Object> body,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        if (departmentService == null) {
+            throw new ApiException("Department service unavailable.", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        User actor = resolveActor(userDetails);
+        com.notelagbe.dto.DepartmentResponseDto created = departmentService.createDepartment(body);
+        logAdminAction(actor, "DEPARTMENT_CREATE", "ACADEMIC",
+                formatActorPrefix(actor) + " created academic department " + created.getCode() + " (" + created.getName() + ")");
+        evictAnalyticsCache();
+        return ResponseEntity.status(HttpStatus.CREATED).body(created);
+    }
+
+    @PutMapping("/departments/{code}")
+    public ResponseEntity<com.notelagbe.dto.DepartmentResponseDto> updateDepartment(
+            @PathVariable String code,
+            @RequestBody Map<String, Object> body,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        if (departmentService == null) {
+            throw new ApiException("Department service unavailable.", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        User actor = resolveActor(userDetails);
+        com.notelagbe.dto.DepartmentResponseDto updated = departmentService.updateDepartment(code, body);
+        logAdminAction(actor, "DEPARTMENT_UPDATE", "ACADEMIC",
+                formatActorPrefix(actor) + " updated department " + code + " -> " + updated.getCode()
+                        + " (" + updated.getName() + ", active=" + updated.isLive() + ")");
+        evictAnalyticsCache();
+        return ResponseEntity.ok(updated);
+    }
+
+    @DeleteMapping("/departments/{code}")
+    public ResponseEntity<Map<String, Object>> deleteDepartment(
+            @PathVariable String code,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        if (departmentService == null) {
+            throw new ApiException("Department service unavailable.", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        User actor = resolveActor(userDetails);
+        departmentService.deleteDepartment(code);
+        logAdminAction(actor, "DEPARTMENT_DELETE", "ACADEMIC",
+                formatActorPrefix(actor) + " deleted department " + code);
+        evictAnalyticsCache();
+        return ResponseEntity.ok(Map.of(
+                "message", "Department deleted from database successfully",
+                "code", code.trim().toUpperCase()
+        ));
     }
 }

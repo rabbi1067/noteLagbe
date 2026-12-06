@@ -930,9 +930,9 @@ export default function PricingPage() {
               </div>
               <p className="text-[11px] text-purple-950/90 dark:text-purple-300 mt-1 leading-relaxed font-medium">
                 {language === "bn" ? (
-                  <>সাউথইস্ট ইউনিভার্সিটির ৮৫+ সকল কোর্সে ১ বছর (৩৬৫ দিন) সরাসরি অ্যাক্সেস। <strong>১ বছর পর স্বয়ংক্রিয়ভাবে পুনরায় লক হয়ে যাবে</strong> (রিনিউ না করা পর্যন্ত)।</>
+                  <>সাউথইস্ট ইউনিভার্সিটির সকল কারিকুলাম কোর্সে ১ বছর (৩৬৫ দিন) সরাসরি অ্যাক্সেস। <strong>১ বছর পর স্বয়ংক্রিয়ভাবে পুনরায় লক হয়ে যাবে</strong> (রিনিউ না করা পর্যন্ত)।</>
                 ) : (
-                  <>Instant access to all 85+ Southeast University courses for 1 Year (365 days). <strong>After 1 year, access automatically locks</strong> until renewed.</>
+                  <>Instant access to all Southeast University curriculum courses for 1 Year (365 days). <strong>After 1 year, access automatically locks</strong> until renewed.</>
                 )}
               </p>
             </div>
@@ -941,7 +941,7 @@ export default function PricingPage() {
               <li className="flex items-center gap-2.5">
                 <CheckCircle2 className="w-4 h-4 text-purple-600 shrink-0" />
                 <span className="font-black text-purple-950 dark:text-white">
-                  {language === "bn" ? "আনলিমিটেড কোর্স আনলক (সকল ৮৫+ কোর্স)" : "Unlimited Course Unlocks (All 85+)"}
+                  {language === "bn" ? "আনলিমিটেড সকল কোর্স আনলক অ্যাক্সেস" : "Unlimited All-Course Unlocks"}
                 </span>
               </li>
               <li className="flex items-center gap-2.5">
@@ -1290,8 +1290,8 @@ export default function PricingPage() {
                 <p className="text-[11px] leading-relaxed opacity-90">
                   {currentPlan.unlimited ? (
                     language === "bn"
-                      ? "অ্যাডমিন অনুমোদন দিলে সাউথইস্টের সকল ৮৫+ কোর্স ১ বছর (১২ মাস) আপনার প্রোফাইলে আনলক থাকবে। ১ বছর পর স্বয়ংক্রিয়ভাবে পুনরায় লক হয়ে যাবে।"
-                      : "Upon admin approval, all 85+ Southeast University courses are instantly unlocked on your profile for 1 Full Year (12 Months). After 1 year, access automatically locks unless renewed."
+                      ? "অ্যাডমিন অনুমোদন দিলে সাউথইস্টের সকল কারিকুলাম কোর্স ১ বছর (১২ মাস) আপনার প্রোফাইলে আনলক থাকবে। ১ বছর পর স্বয়ংক্রিয়ভাবে পুনরায় লক হয়ে যাবে।"
+                      : "Upon admin approval, all Southeast University curriculum courses are instantly unlocked on your profile for 1 Full Year (12 Months). After 1 year, access automatically locks unless renewed."
                   ) : (
                     language === "bn"
                       ? `অ্যাডমিন অনুমোদন দিলে আপনি ${currentPlan.quotaNum}টি কোর্স আনলকের কোটা পাবেন যার মেয়াদ ${currentPlan.period}। মেয়াদ শেষ হলে কোর্সগুলো স্বয়ংক্রিয়ভাবে লক হয়ে যাবে।`

@@ -6,10 +6,9 @@ import { useAuth } from "@/context/AuthContext";
 import { useLanguage } from "@/context/LanguageContext";
 import AdvisingDataModal from "@/components/AdvisingDataModal";
 import {
-  REAL_SEU_OFFERED_SECTIONS,
   OfferedSectionItem,
   TimeSlot,
-} from "@/data/seuAdvisingCatalog";
+} from "@/types/advising";
 import { getSeuCourseTitle } from "@/data/seuCourseTitles";
 import {
   Calendar,

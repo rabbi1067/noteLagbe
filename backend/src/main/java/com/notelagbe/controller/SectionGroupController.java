@@ -1,19 +1,26 @@
 package com.notelagbe.controller;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.notelagbe.entity.Role;
 import com.notelagbe.entity.SectionGroup;
+import com.notelagbe.entity.SystemSetting;
 import com.notelagbe.repository.SectionGroupRepository;
+import com.notelagbe.repository.SystemSettingRepository;
 import com.notelagbe.security.CustomUserDetails;
 import com.notelagbe.service.LiveSyncService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.*;
 
 @RestController
@@ -21,21 +28,134 @@ import java.util.*;
 public class SectionGroupController {
 
     private static final Logger log = LoggerFactory.getLogger(SectionGroupController.class);
+    private static final String RETENTION_SETTING_KEY = "SECTION_GROUPS_RETENTION_CONFIG";
 
     private final SectionGroupRepository sectionGroupRepository;
     private final LiveSyncService liveSyncService;
+    private final ObjectMapper objectMapper = new ObjectMapper();
+
+    @Autowired(required = false)
+    private SystemSettingRepository systemSettingRepository;
 
     public SectionGroupController(SectionGroupRepository sectionGroupRepository, LiveSyncService liveSyncService) {
         this.sectionGroupRepository = sectionGroupRepository;
         this.liveSyncService = liveSyncService;
     }
 
-    // 1. GET: Fetch Section Groups with Live Filters
+    private Map<String, Object> loadRetentionConfig() {
+        Map<String, Object> fallback = new LinkedHashMap<>();
+        fallback.put("policy", "1_YEAR");
+        if (systemSettingRepository == null) return fallback;
+        try {
+            Optional<SystemSetting> setting = systemSettingRepository.findBySettingKey(RETENTION_SETTING_KEY);
+            if (setting.isPresent() && setting.get().getSettingValue() != null && !setting.get().getSettingValue().isBlank()) {
+                @SuppressWarnings("unchecked")
+                Map<String, Object> parsed = objectMapper.readValue(setting.get().getSettingValue(), Map.class);
+                if (parsed != null && parsed.get("policy") != null) {
+                    return parsed;
+                }
+            }
+        } catch (Exception ignored) {}
+        return fallback;
+    }
+
+    private void saveRetentionConfig(Map<String, Object> config) {
+        if (systemSettingRepository == null) return;
+        try {
+            String json = objectMapper.writeValueAsString(config);
+            SystemSetting setting = systemSettingRepository.findBySettingKey(RETENTION_SETTING_KEY)
+                    .orElseGet(() -> new SystemSetting(RETENTION_SETTING_KEY, json));
+            setting.setSettingValue(json);
+            systemSettingRepository.save(setting);
+        } catch (Exception e) {
+            log.warn("[SectionGroupController] Failed to persist retention config: {}", e.getMessage());
+        }
+    }
+
+    private boolean isGroupExpired(SectionGroup g, Map<String, Object> config) {
+        String policy = config != null && config.get("policy") != null ? config.get("policy").toString().toUpperCase(Locale.ROOT) : "1_YEAR";
+        if ("NEVER".equals(policy)) return false;
+
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime created = g.getCreatedAt() != null ? g.getCreatedAt() : now;
+        long ageDays = ChronoUnit.DAYS.between(created, now);
+
+        if ("1_SEMESTER".equals(policy)) {
+            return ageDays > 125;
+        }
+        if ("6_MONTHS".equals(policy)) {
+            return ageDays > 180;
+        }
+        if ("1_YEAR".equals(policy)) {
+            return ageDays > 365;
+        }
+        if ("MANUAL".equals(policy)) {
+            Object manualDate = config.get("manualExpiryDate");
+            if (manualDate != null && !manualDate.toString().isBlank()) {
+                try {
+                    Instant exp = Instant.parse(manualDate.toString().trim());
+                    return Instant.now().isAfter(exp);
+                } catch (Exception ignored) {}
+            }
+            Object manualMonths = config.get("manualMonths");
+            if (manualMonths != null) {
+                try {
+                    int m = Integer.parseInt(manualMonths.toString());
+                    if (m > 0) return ageDays > (m * 30L);
+                } catch (Exception ignored) {}
+            }
+        }
+
+        if (g.getExpiresAt() != null && !g.getExpiresAt().isBlank()) {
+            try {
+                Instant exp = Instant.parse(g.getExpiresAt().trim());
+                return Instant.now().isAfter(exp);
+            } catch (Exception ignored) {}
+        }
+        return false;
+    }
+
+    private String calculateExpiresAt(Map<String, Object> config) {
+        String policy = config != null && config.get("policy") != null ? config.get("policy").toString().toUpperCase(Locale.ROOT) : "1_YEAR";
+        if ("NEVER".equals(policy)) return null;
+        LocalDateTime now = LocalDateTime.now();
+        if ("1_SEMESTER".equals(policy)) return now.plusMonths(4).toInstant(ZoneOffset.UTC).toString();
+        if ("6_MONTHS".equals(policy)) return now.plusMonths(6).toInstant(ZoneOffset.UTC).toString();
+        if ("1_YEAR".equals(policy)) return now.plusYears(1).toInstant(ZoneOffset.UTC).toString();
+        if ("MANUAL".equals(policy)) {
+            Object manualDate = config.get("manualExpiryDate");
+            if (manualDate != null && !manualDate.toString().isBlank()) {
+                return manualDate.toString().trim();
+            }
+            Object manualMonths = config.get("manualMonths");
+            if (manualMonths != null) {
+                try {
+                    int m = Integer.parseInt(manualMonths.toString());
+                    if (m > 0) return now.plusMonths(m).toInstant(ZoneOffset.UTC).toString();
+                } catch (Exception ignored) {}
+            }
+        }
+        return null;
+    }
+
+    private int purgeExpiredFromDb(Map<String, Object> config) {
+        List<SectionGroup> all = sectionGroupRepository.findAll();
+        List<SectionGroup> expired = all.stream().filter(g -> isGroupExpired(g, config)).toList();
+        if (!expired.isEmpty()) {
+            sectionGroupRepository.deleteAll(expired);
+        }
+        return expired.size();
+    }
+
+    // 1. GET: Fetch Section Groups with Live Filters from SQL Database
     @GetMapping
     public ResponseEntity<?> getSectionGroups(
             @RequestParam(required = false) String department,
             @RequestParam(required = false) String semester,
             @RequestParam(required = false) String query) {
+
+        Map<String, Object> retentionConfig = loadRetentionConfig();
+        purgeExpiredFromDb(retentionConfig);
 
         List<SectionGroup> list = sectionGroupRepository.findAllByOrderByCreatedAtDesc();
 
@@ -67,7 +187,8 @@ public class SectionGroupController {
         response.put("success", true);
         response.put("count", list.size());
         response.put("groups", list);
-        response.put("retentionPolicy", "1_YEAR");
+        response.put("retentionPolicy", retentionConfig.getOrDefault("policy", "1_YEAR"));
+        response.put("retentionConfig", retentionConfig);
         return ResponseEntity.ok(response);
     }
 
@@ -169,7 +290,9 @@ public class SectionGroupController {
 
             String fullSectionCode = Optional.ofNullable(body.get("fullSectionCode")).map(Object::toString).filter(s -> !s.isBlank())
                     .orElse(courseCode + "." + sectionNumber);
-            String expiresAt = Optional.ofNullable(body.get("expiresAt")).map(Object::toString).orElse(null);
+            String expiresAt = Optional.ofNullable(body.get("expiresAt")).map(Object::toString)
+                    .filter(s -> !s.isBlank())
+                    .orElseGet(() -> calculateExpiresAt(loadRetentionConfig()));
 
             SectionGroup group = new SectionGroup(
                     id, department, courseCode, sectionNumber,
@@ -244,6 +367,36 @@ public class SectionGroupController {
                     .body(Map.of("success", false, "error", "FORBIDDEN", "message", "Administrator access required to modify section groups."));
         }
 
+        // Update Retention Policy Configuration in SQL DB (Admin/Staff only)
+        if ("retention".equalsIgnoreCase(action) && body != null) {
+            String policy = Optional.ofNullable(body.get("policy")).map(Object::toString).map(String::trim).orElse("1_YEAR").toUpperCase(Locale.ROOT);
+            if (!List.of("1_SEMESTER", "6_MONTHS", "1_YEAR", "MANUAL", "NEVER").contains(policy)) {
+                return ResponseEntity.badRequest().body(Map.of("success", false, "error", "INVALID_POLICY"));
+            }
+            Map<String, Object> nextConfig = new LinkedHashMap<>();
+            nextConfig.put("policy", policy);
+            if ("MANUAL".equals(policy)) {
+                if (body.get("manualMonths") != null) {
+                    nextConfig.put("manualMonths", Integer.parseInt(body.get("manualMonths").toString()));
+                }
+                if (body.get("manualExpiryDate") != null) {
+                    nextConfig.put("manualExpiryDate", body.get("manualExpiryDate").toString().trim());
+                }
+            }
+            saveRetentionConfig(nextConfig);
+            int purged = purgeExpiredFromDb(nextConfig);
+            long remainingCount = sectionGroupRepository.count();
+            try {
+                liveSyncService.broadcast("section_groups", "retention_updated", Map.of("policy", policy));
+            } catch (Exception ignored) {}
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "retentionConfig", nextConfig,
+                    "purged", purged,
+                    "remainingCount", remainingCount
+            ));
+        }
+
         // Edit Group Details
         if (targetId != null && body != null) {
             Optional<SectionGroup> opt = sectionGroupRepository.findById(targetId);
@@ -251,9 +404,25 @@ public class SectionGroupController {
                 return ResponseEntity.status(HttpStatus.NOT_FOUND).body(Map.of("success", false, "error", "GROUP_NOT_FOUND"));
             }
             SectionGroup current = opt.get();
+            if (body.get("department") != null && !body.get("department").toString().isBlank()) {
+                current.setDepartment(body.get("department").toString().trim().toUpperCase());
+            }
+            if (body.get("courseCode") != null && !body.get("courseCode").toString().isBlank()) {
+                current.setCourseCode(body.get("courseCode").toString().trim().toUpperCase());
+            }
+            if (body.get("sectionNumber") != null && !body.get("sectionNumber").toString().isBlank()) {
+                current.setSectionNumber(body.get("sectionNumber").toString().trim().replaceAll("^\\.+", ""));
+            }
+            if (current.getCourseCode() != null && current.getSectionNumber() != null) {
+                current.setFullSectionCode(current.getCourseCode() + "." + current.getSectionNumber());
+            }
+            if (body.get("semester") != null && !body.get("semester").toString().isBlank()) {
+                current.setSemester(body.get("semester").toString().trim());
+            }
             if (body.get("courseTitle") != null) current.setCourseTitle(body.get("courseTitle").toString().trim());
             if (body.get("facultyName") != null) current.setFacultyName(body.get("facultyName").toString().trim());
             if (body.get("facultyInitial") != null) current.setFacultyInitial(body.get("facultyInitial").toString().trim().toUpperCase());
+            if (body.get("facultyEmail") != null) current.setFacultyEmail(body.get("facultyEmail").toString().trim());
             if (body.get("groupLink") != null) {
                 String cleanLink = body.get("groupLink").toString().trim();
                 if (!cleanLink.toLowerCase(Locale.ROOT).startsWith("http://") && !cleanLink.toLowerCase(Locale.ROOT).startsWith("https://")) {
@@ -262,6 +431,9 @@ public class SectionGroupController {
                 current.setGroupLink(cleanLink);
             }
             if (body.get("description") != null) current.setDescription(body.get("description").toString().trim());
+            if (body.containsKey("expiresAt")) {
+                current.setExpiresAt(body.get("expiresAt") != null ? body.get("expiresAt").toString() : null);
+            }
             current.setUpdatedAt(LocalDateTime.now());
 
             SectionGroup updated = sectionGroupRepository.save(current);
@@ -274,10 +446,24 @@ public class SectionGroupController {
         return ResponseEntity.ok(Map.of("success", true));
     }
 
-    // 4. DELETE: Delete Group (Admin/Manager only)
+    // 4. DELETE: Delete Group or Clean Expired Groups (Admin/Manager only)
     @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN', 'MANAGER')")
     @DeleteMapping
-    public ResponseEntity<?> deleteSectionGroup(@RequestParam(required = false) String id) {
+    public ResponseEntity<?> deleteSectionGroup(
+            @RequestParam(required = false) String id,
+            @RequestParam(required = false) String action) {
+        if ("clean_expired".equalsIgnoreCase(action)) {
+            int deletedCount = purgeExpiredFromDb(loadRetentionConfig());
+            long remainingCount = sectionGroupRepository.count();
+            try {
+                liveSyncService.broadcast("section_groups", "cleaned", Map.of("deletedCount", deletedCount));
+            } catch (Exception ignored) {}
+            return ResponseEntity.ok(Map.of(
+                    "success", true,
+                    "deletedCount", deletedCount,
+                    "remainingCount", remainingCount
+            ));
+        }
         if (id == null || id.isBlank()) {
             return ResponseEntity.badRequest().body(Map.of("success", false, "error", "ID_REQUIRED"));
         }

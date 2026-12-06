@@ -662,4 +662,165 @@ class ProductionAuditHardeningTest {
         assertNotNull(waiverAuth);
         assertEquals("hasRole('SUPER_ADMIN')", waiverAuth.value());
     }
+
+    @Test
+    void departmentServicePersistsAndCascadesDepartmentCrudInSqlDatabase() {
+        DepartmentRepository deptRepo = mock(DepartmentRepository.class);
+        when(deptRepo.count()).thenReturn(0L);
+        when(deptRepo.saveAll(anyList())).thenAnswer(inv -> inv.getArgument(0));
+        when(deptRepo.existsByCodeIgnoreCase("ARCX")).thenReturn(false);
+        when(deptRepo.save(any(Department.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        Department existing = new Department();
+        existing.setId(1L);
+        existing.setCode("ARCX");
+        existing.setName("Architecture Experimental");
+        existing.setActive(true);
+        existing.setNotesActive(true);
+        existing.setTeachersActive(true);
+
+        Department cse = new Department();
+        cse.setId(2L);
+        cse.setCode("CSE");
+        cse.setName("Computer Science & Engineering");
+
+        when(deptRepo.findByCodeIgnoreCase("ARCX")).thenReturn(Optional.of(existing));
+        when(deptRepo.findByCodeIgnoreCase("CSE")).thenReturn(Optional.of(cse));
+        when(deptRepo.existsByCodeIgnoreCase("DS")).thenReturn(false);
+
+        Course affectedCourse = new Course();
+        affectedCourse.setCode("ARCX101");
+        affectedCourse.setDepartment("ARCX");
+        when(courseRepository.findByDepartmentIgnoreCase("ARCX")).thenReturn(List.of(affectedCourse));
+
+        Teacher affectedTeacher = new Teacher();
+        affectedTeacher.setId(91L);
+        affectedTeacher.setDepartment("ARCX");
+        when(teacherRepository.findByDepartmentIgnoreCase("ARCX")).thenReturn(List.of(affectedTeacher));
+
+        DepartmentService service = new DepartmentService(new ObjectMapper());
+        ReflectionTestUtils.setField(service, "departmentRepository", deptRepo);
+        ReflectionTestUtils.setField(service, "courseRepository", courseRepository);
+        ReflectionTestUtils.setField(service, "teacherRepository", teacherRepository);
+        ReflectionTestUtils.setField(service, "liveSyncService", liveSyncService);
+
+        var created = service.createDepartment(Map.of(
+                "code", "arcx",
+                "name", "Architecture Experimental",
+                "active", true
+        ));
+        assertEquals("ARCX", created.getCode());
+        assertTrue(created.isLive());
+
+        when(deptRepo.count()).thenReturn(2L);
+        var updated = service.updateDepartment("ARCX", Map.of("code", "DS", "name", "Data Science", "active", true));
+        assertEquals("DS", updated.getCode());
+        assertEquals("DS", affectedCourse.getDepartment());
+        assertEquals("DS", affectedTeacher.getDepartment());
+        verify(courseRepository).saveAll(List.of(affectedCourse));
+        verify(teacherRepository).saveAll(List.of(affectedTeacher));
+
+        ApiException cseDeleteErr = assertThrows(ApiException.class, () -> service.deleteDepartment("CSE"));
+        assertEquals(org.springframework.http.HttpStatus.BAD_REQUEST, cseDeleteErr.getStatus());
+
+        service.deleteDepartment("ARCX");
+        verify(deptRepo).delete(existing);
+    }
+
+    @Test
+    void publicControllerReportsAuthenticDatabaseViewsAndRealActiveSessionCountWithoutFakeFloors() {
+        SystemSettingRepository settingRepo = mock(SystemSettingRepository.class);
+        when(settingRepo.findBySettingKey("PLATFORM_TOTAL_VIEWS")).thenReturn(Optional.empty());
+        when(settingRepo.save(any(SystemSetting.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        com.notelagbe.controller.PublicController controller =
+                new com.notelagbe.controller.PublicController(settingRepo, pricingCampaignService);
+        controller.initPersistentViews();
+
+        var statsResp = controller.getPublicPlatformStats();
+        assertNotNull(statsResp.getBody());
+        assertEquals(0L, statsResp.getBody().get("totalViews"), "Fresh DB must start at 0 real views without 1580 floor");
+        assertEquals(0, statsResp.getBody().get("activeNow"), "Fresh server must report real active session count 0 without floor");
+    }
+
+    @Test
+    void sectionGroupControllerPersistsRetentionPolicyAndCleansExpiredGroups() {
+        SectionGroupRepository groupRepo = mock(SectionGroupRepository.class);
+        SystemSettingRepository settingRepo = mock(SystemSettingRepository.class);
+        when(settingRepo.findBySettingKey("SECTION_GROUPS_RETENTION_CONFIG")).thenReturn(Optional.empty());
+        when(settingRepo.save(any(SystemSetting.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        SectionGroup expiredGroup = new SectionGroup();
+        expiredGroup.setId("grp_expired_1");
+        expiredGroup.setCreatedAt(LocalDateTime.now().minusDays(200));
+
+        SectionGroup freshGroup = new SectionGroup();
+        freshGroup.setId("grp_fresh_2");
+        freshGroup.setCreatedAt(LocalDateTime.now().minusDays(5));
+
+        when(groupRepo.findAll()).thenReturn(List.of(expiredGroup, freshGroup));
+        when(groupRepo.count()).thenReturn(1L);
+
+        com.notelagbe.controller.SectionGroupController controller =
+                new com.notelagbe.controller.SectionGroupController(groupRepo, liveSyncService);
+        ReflectionTestUtils.setField(controller, "systemSettingRepository", settingRepo);
+
+        User admin = new User();
+        admin.setId(1L);
+        admin.setRole(Role.ROLE_SUPER_ADMIN);
+        com.notelagbe.security.CustomUserDetails principal = new com.notelagbe.security.CustomUserDetails(admin);
+
+        var resp = controller.patchSectionGroup("retention", null, Map.of("policy", "6_MONTHS"), principal);
+        assertEquals(200, resp.getStatusCode().value());
+        @SuppressWarnings("unchecked")
+        Map<String, Object> body = (Map<String, Object>) resp.getBody();
+        assertNotNull(body);
+        assertEquals(1, body.get("purged"));
+        verify(settingRepo).save(any(SystemSetting.class));
+        verify(groupRepo).deleteAll(List.of(expiredGroup));
+    }
+
+    @Test
+    void aiExamChatServiceRejectsWithServiceUnavailableWhenGeminiKeyMissingInsteadOfFakeAnswers() {
+        AiExamChatMessageRepository chatRepo = mock(AiExamChatMessageRepository.class);
+        AiExamChatService chatService = new AiExamChatService(
+                chatRepo,
+                courseRepository,
+                teacherRepository,
+                teacherCourseRepository,
+                resourceRepository,
+                subscriptionService,
+                new ObjectMapper()
+        );
+        ReflectionTestUtils.setField(chatService, "geminiApiKey", "");
+
+        User admin = new User();
+        admin.setId(1L);
+        admin.setRole(Role.ROLE_SUPER_ADMIN);
+
+        Course course = new Course();
+        course.setId(5L);
+        course.setCode("CSE241");
+        course.setTitle("Data Structures");
+
+        when(courseRepository.findByCodeIgnoreCase("CSE241")).thenReturn(Optional.of(course));
+        when(chatRepo.save(any(AiExamChatMessage.class))).thenAnswer(inv -> {
+            AiExamChatMessage m = inv.getArgument(0);
+            if (m.getId() == null) m.setId(100L);
+            return m;
+        });
+        when(chatRepo.findByUserIdAndCourseCodeIgnoreCaseAndCreatedAtAfterOrderByCreatedAtAsc(
+                eq(1L), eq("CSE241"), any(LocalDateTime.class)))
+                .thenReturn(Collections.emptyList());
+        when(resourceRepository.findByCourseIdAndStatus(5L, ResourceStatus.APPROVED))
+                .thenReturn(Collections.emptyList());
+        when(teacherCourseRepository.findByCourseId(5L)).thenReturn(Collections.emptyList());
+
+        com.notelagbe.dto.AiExamChatSendRequest req = new com.notelagbe.dto.AiExamChatSendRequest();
+        req.setCourseCode("CSE241");
+        req.setMessage("Explain AVL tree rotation");
+
+        ApiException err = assertThrows(ApiException.class, () -> chatService.sendMessage(admin, req));
+        assertEquals(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, err.getStatus());
+    }
 }

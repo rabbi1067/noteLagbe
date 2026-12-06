@@ -64,7 +64,6 @@ import {
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
 import { CourseDetailSkeleton } from "@/components/skeletons/CardSkeletons";
-import coursesCatalogData from "@/data/courses_catalog.json";
 
 export default function CourseDetailPage() {
   const params = useParams();
@@ -77,24 +76,18 @@ export default function CourseDetailPage() {
     (user.role === "ROLE_ADMIN" || user.role === "ROLE_SUPER_ADMIN" || user.role === "ROLE_MANAGER")
   );
 
-  // Instant SSR-safe pre-population from verified SEU curriculum catalog, then hydrate from localStorage on mount
-  const [course, setCourse] = useState<any>(() => {
-    if (!code) return null;
-    const cleanCode = code.toUpperCase();
-    return (coursesCatalogData as any[]).find((c) => c.code?.toUpperCase() === cleanCode) || null;
-  });
+  // Strictly hydrated from SQL backend API & cached DB snapshot (no static JSON fallback)
+  const [course, setCourse] = useState<any>(null);
 
   const [companionCourse, setCompanionCourse] = useState<any>(null);
   const [resources, setResources] = useState<any[]>([]);
   const [reviews, setReviews] = useState<any[]>([]);
 
-  // Zero-latency: If course details exist in catalog, do not show full-page skeleton
-  const [loading, setLoading] = useState<boolean>(() => !course);
+  const [loading, setLoading] = useState<boolean>(true);
 
   useEffect(() => {
     if (!code || typeof window === "undefined") return;
     const cleanCode = code.toUpperCase();
-    const fromCatalog = (coursesCatalogData as any[]).find((c) => c.code?.toUpperCase() === cleanCode);
     try {
       const scopedRaw = user?.id ? localStorage.getItem(`notelagbe_cached_courses_u${user.id}_v9`) : null;
       const sharedRaw = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
@@ -104,11 +97,8 @@ export default function CourseDetailPage() {
         const found = Array.isArray(list) ? list.find((c: any) => c.code?.toUpperCase() === cleanCode) : null;
         if (found) {
           const baseCourse = scopedRaw ? found : { ...found, unlocked: false, unlockedTeacherIds: [] };
-          if ((!baseCourse.teachers || baseCourse.teachers.length === 0) && fromCatalog?.teachers?.length) {
-            setCourse({ ...baseCourse, teachers: fromCatalog.teachers });
-          } else {
-            setCourse(baseCourse);
-          }
+          setCourse(baseCourse);
+          setLoading(false);
         }
       }
       const userKey = user?.id ? String(user.id) : "anon";
@@ -283,7 +273,7 @@ export default function CourseDetailPage() {
       if (num === 161) candidates.push("CSE141");
     }
 
-    let allList: any[] = coursesCatalogData as any[];
+    let allList: any[] = [];
     if (typeof window !== "undefined") {
       try {
         const cached = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
@@ -294,6 +284,12 @@ export default function CourseDetailPage() {
     const comp = allList.find((c: any) => candidates.includes(c.code?.toUpperCase()));
     if (comp && comp.code) {
       setCompanionCourse({ ...comp, unlocked: false, unlockedTeacherIds: [] });
+    } else if (candidates.length > 0) {
+      api.courses.getByCode(candidates[0]).then((found) => {
+        if (found?.code) {
+          setCompanionCourse({ ...found, unlocked: false, unlockedTeacherIds: [] });
+        }
+      }).catch(() => {});
     }
   };
 

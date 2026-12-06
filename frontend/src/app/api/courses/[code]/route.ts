@@ -1,6 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
 import { resolveBackendBaseUrl } from "@/lib/backendUrl";
-import catalogCourses from "@/data/courses_catalog.json";
 
 export const dynamic = "force-dynamic";
 
@@ -14,11 +13,8 @@ export async function GET(
   }
 
   const code = rawCode.trim().toUpperCase();
-  const cat = (catalogCourses as any[]).find((c) => c.code?.toUpperCase() === code);
-
-  // 1. Try backend
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 6000);
+  const timeoutId = setTimeout(() => controller.abort(), 8000);
   try {
     const backendUrl = resolveBackendBaseUrl();
     const clientIp = request.headers.get("x-forwarded-for") || request.headers.get("x-real-ip") || "";
@@ -36,27 +32,25 @@ export async function GET(
 
     if (res.ok) {
       const data = await res.json();
-      if (data && data.code) {
-        return NextResponse.json({
-          ...cat,
-          ...data,
-          code,
-          teachers: (data.teachers && data.teachers.length > 0) ? data.teachers : (cat?.teachers || []),
-        });
-      }
+      return NextResponse.json(data, {
+        headers: {
+          "Cache-Control": "private, no-store",
+          "X-Data-Source": "backend-database",
+        },
+      });
     }
+
+    const errData = await res.json().catch(() => null);
+    return NextResponse.json(
+      errData || { message: `Course ${code} not found in database` },
+      { status: res.status }
+    );
   } catch {
-    // Backend timeout or offline
+    return NextResponse.json(
+      { message: "Course database is temporarily unavailable." },
+      { status: 503 }
+    );
   } finally {
     clearTimeout(timeoutId);
   }
-
-  // 2. Return catalog course if available
-  if (cat) {
-    return NextResponse.json(cat, {
-      headers: { "X-Data-Source": "catalog-fallback" },
-    });
-  }
-
-  return NextResponse.json({ message: `Course ${code} not found in catalog` }, { status: 404 });
 }

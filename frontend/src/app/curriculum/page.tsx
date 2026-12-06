@@ -1,7 +1,9 @@
 "use client";
 
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useEffect } from "react";
 import Link from "next/link";
+import { api } from "@/lib/api";
+import { useSeuDepartments } from "@/lib/seuDepartments";
 import { 
   GraduationCap, 
   BookOpen, 
@@ -40,6 +42,14 @@ import { useLanguage } from "@/context/LanguageContext";
 
 export default function CurriculumPage() {
   const { t } = useLanguage();
+  const { departments: dbDepartments } = useSeuDepartments();
+  const [liveDbCourses, setLiveDbCourses] = useState<any[]>([]);
+
+  useEffect(() => {
+    api.courses.getAll().then((list) => {
+      if (Array.isArray(list)) setLiveDbCourses(list);
+    }).catch(() => {});
+  }, []);
 
   // Active department selection (e.g. "cse", "eee", "bba", "eng", "phar", "law", "ce", "te")
   const [selectedDepartment, setSelectedDepartment] = useState<string>("cse");
@@ -87,12 +97,31 @@ export default function CurriculumPage() {
     setOpenSemesters(updated);
   };
 
+  const departmentTabs = useMemo(() => {
+    return SEU_DEPARTMENTS.map((d) => {
+      const dbMatch = dbDepartments.find((db) => db.code.toUpperCase() === d.code.toUpperCase());
+      const hasCourses = liveDbCourses.some((c) => (c.department || "CSE").toUpperCase() === d.code.toUpperCase());
+      const isLive = Boolean(dbMatch?.isLive || hasCourses || d.status === "active");
+      return {
+        ...d,
+        name: dbMatch?.name || d.name,
+        faculty: dbMatch?.faculty || d.faculty,
+        degreeName: dbMatch?.degreeName || d.degreeName,
+        status: isLive ? ("active" as const) : ("coming_soon" as const),
+      };
+    });
+  }, [dbDepartments, liveDbCourses]);
+
   // Current department info
   const currentDept: DepartmentInfo = useMemo(() => {
-    return SEU_DEPARTMENTS.find((d) => d.id === selectedDepartment) || SEU_DEPARTMENTS[0];
-  }, [selectedDepartment]);
+    return departmentTabs.find((d) => d.id === selectedDepartment) || departmentTabs[0];
+  }, [departmentTabs, selectedDepartment]);
 
   const isCseActive = selectedDepartment === "cse";
+  const selectedDeptDbCourses = useMemo(() => {
+    const upper = currentDept.code.toUpperCase();
+    return liveDbCourses.filter((c) => (c.department || "CSE").toUpperCase() === upper);
+  }, [liveDbCourses, currentDept.code]);
 
   // Active curriculum data (for CSE)
   const currentCurriculum: CurriculumData = useMemo(() => {
@@ -194,7 +223,7 @@ export default function CurriculumPage() {
               <span className="text-xs font-bold text-slate-300 uppercase tracking-wider mr-1 flex items-center gap-1.5 shrink-0">
                 <Building2 className="w-3.5 h-3.5 text-blue-400" /> Department:
               </span>
-              {SEU_DEPARTMENTS.map((dept) => {
+              {departmentTabs.map((dept) => {
                 const isSelected = dept.id === selectedDepartment;
                 return (
                   <button
@@ -819,8 +848,24 @@ export default function CurriculumPage() {
                   {currentDept.name} ({currentDept.code})
                 </h3>
                 <p className="text-sm text-slate-500 dark:text-slate-400 max-w-xl mx-auto leading-relaxed">
-                  The official course curriculum for <strong className="text-slate-700 dark:text-slate-200">{currentDept.degreeName}</strong> is currently being digitized and scheduled for release. You will be able to view trimester-wise course outlines and prerequisites right here once published.
+                  {selectedDeptDbCourses.length > 0
+                    ? `${selectedDeptDbCourses.length} database-backed courses are already available for ${currentDept.code}. Full semester-by-semester roadmap outline will appear as more courses are registered.`
+                    : <>The official course curriculum for <strong className="text-slate-700 dark:text-slate-200">{currentDept.degreeName}</strong> is currently being digitized and scheduled for release. You will be able to view trimester-wise course outlines and prerequisites right here once published.</>}
                 </p>
+
+                {selectedDeptDbCourses.length > 0 && (
+                  <div className="pt-2 flex flex-wrap justify-center gap-2 max-w-xl mx-auto">
+                    {selectedDeptDbCourses.slice(0, 12).map((c: any) => (
+                      <Link
+                        key={c.code}
+                        href={`/courses/${c.code}`}
+                        className="px-3 py-1.5 rounded-xl bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800/60 text-xs font-bold text-blue-700 dark:text-blue-300 hover:bg-blue-100 transition-colors"
+                      >
+                        {c.code} • {c.title}
+                      </Link>
+                    ))}
+                  </div>
+                )}
               </div>
 
               {/* Department Contact Details */}

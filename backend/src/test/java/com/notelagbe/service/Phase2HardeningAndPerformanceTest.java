@@ -203,17 +203,14 @@ class Phase2HardeningAndPerformanceTest {
     }
 
     @Test
-    void curriculumAndCatalogJsonFilesKeepAllCseCoursesUnderCseDepartment() throws Exception {
+    void curriculumJsonFileKeepsAllCseCoursesUnderCseDepartment() throws Exception {
         ObjectMapper mapper = new ObjectMapper();
         Path backendJson = Path.of("src/main/resources/data/courses_curriculum.json");
-        Path frontendJson = Path.of("../frontend/src/data/courses_catalog.json");
 
         assertTrue(Files.exists(backendJson), "courses_curriculum.json must exist");
-        assertTrue(Files.exists(frontendJson), "courses_catalog.json must exist");
 
         Set<String> migratedCodes = Set.of("EEE1101", "EEE1102", "EEE2305", "EEE2306");
         List<Map<String, Object>> curriculum = mapper.readValue(backendJson.toFile(), new TypeReference<>() {});
-        List<Map<String, Object>> catalog = mapper.readValue(frontendJson.toFile(), new TypeReference<>() {});
 
         Set<String> seenInCurriculum = new HashSet<>();
         for (Map<String, Object> item : curriculum) {
@@ -222,14 +219,6 @@ class Phase2HardeningAndPerformanceTest {
             if (migratedCodes.contains(code)) seenInCurriculum.add(code);
         }
         assertEquals(migratedCodes, seenInCurriculum);
-
-        Set<String> seenInCatalog = new HashSet<>();
-        for (Map<String, Object> item : catalog) {
-            String code = String.valueOf(item.get("code"));
-            assertEquals("CSE", item.get("department"), "Frontend catalog course " + code + " must belong to CSE");
-            if (migratedCodes.contains(code)) seenInCatalog.add(code);
-        }
-        assertEquals(migratedCodes, seenInCatalog);
         assertTrue(CourseService.compareCoursesNaturally("CSE141", "CSE4XXX") < 0,
                 "CSE141 must sort before Batch 72+ placeholder CSE4XXX");
         assertTrue(CourseService.compareCoursesNaturally("CSE4499", "CSE4XXX") < 0,

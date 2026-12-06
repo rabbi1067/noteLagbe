@@ -58,8 +58,6 @@ import {
 import { toast } from "sonner";
 import JSZip from "jszip";
 import confetti from "canvas-confetti";
-import coursesCatalogData from "@/data/courses_catalog.json";
-import teachersDirectoryData from "@/data/teachers_directory.json";
 
 // ==========================================
 // SEU OFFICIAL GRADING SCALE
@@ -830,7 +828,7 @@ export default function StudentToolsPage() {
     return () => window.removeEventListener("popstate", handleUrlTab);
   }, []);
 
-  // Courses & Teachers for auto-suggest (instant 0ms hydration from bundled/cached directories; zero mount API storm)
+  // Courses & Teachers for auto-suggest strictly loaded from SQL backend API & cached DB snapshot
   const [coursesList, setCoursesList] = useState<any[]>(() => {
     if (typeof window !== "undefined") {
       try {
@@ -841,7 +839,7 @@ export default function StudentToolsPage() {
         }
       } catch {}
     }
-    return (coursesCatalogData as any[]) || [];
+    return [];
   });
   const [teachersList, setTeachersList] = useState<any[]>(() => {
     if (typeof window !== "undefined") {
@@ -853,7 +851,7 @@ export default function StudentToolsPage() {
         }
       } catch {}
     }
-    return (teachersDirectoryData as any[]) || [];
+    return [];
   });
 
   useEffect(() => {

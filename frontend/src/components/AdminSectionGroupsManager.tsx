@@ -103,9 +103,6 @@ export default function AdminSectionGroupsManager({ onCountChange }: AdminSectio
         if (json.groups && Array.isArray(json.groups)) {
           setGroups(json.groups);
           onCountChange?.(json.groups.length);
-          try {
-            localStorage.setItem("notelagbe_section_groups_custom", JSON.stringify(json.groups));
-          } catch {}
         }
         if (json.retentionConfig) {
           setRetentionConfig(json.retentionConfig);
@@ -349,16 +346,6 @@ export default function AdminSectionGroupsManager({ onCountChange }: AdminSectio
             ? `${deletingGroup.fullSectionCode} সেকশন গ্রুপ সফলভাবে ডিলিট হয়েছে!`
             : `Section group ${deletingGroup.fullSectionCode} deleted successfully!`
         );
-        try {
-          const cached = localStorage.getItem("notelagbe_section_groups_custom");
-          if (cached) {
-            const parsed = JSON.parse(cached);
-            if (Array.isArray(parsed)) {
-              const updated = parsed.filter((g: any) => g.id !== deletingGroup.id);
-              localStorage.setItem("notelagbe_section_groups_custom", JSON.stringify(updated));
-            }
-          }
-        } catch {}
         setDeletingGroup(null);
         fetchGroups();
       } else {

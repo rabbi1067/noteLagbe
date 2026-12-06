@@ -123,6 +123,10 @@ const DEPT_CACHE_TTL_MS = 60_000;
 let cachedDeptState: { list: DepartmentItem[]; source: string; timestamp: number } | null = null;
 let inFlightDeptPromise: Promise<{ list: DepartmentItem[]; source: string } | null> | null = null;
 
+export function invalidateDepartmentsCache() {
+  cachedDeptState = null;
+}
+
 async function fetchDepartmentsShared(): Promise<{ list: DepartmentItem[]; source: string } | null> {
   if (cachedDeptState && Date.now() - cachedDeptState.timestamp < DEPT_CACHE_TTL_MS) {
     return { list: cachedDeptState.list, source: cachedDeptState.source };
@@ -132,23 +136,30 @@ async function fetchDepartmentsShared(): Promise<{ list: DepartmentItem[]; sourc
   }
   inFlightDeptPromise = (async () => {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 4000);
+    const timer = setTimeout(() => controller.abort(), 6000);
     try {
-      const res = await fetch("/api/departments", { signal: controller.signal });
+      const res = await fetch("/api/departments", { signal: controller.signal, cache: "no-store" });
       if (!res.ok) return null;
       const json = await res.json();
       if (json.departments && Array.isArray(json.departments)) {
-        const liveList: DepartmentItem[] = json.departments.map((d: any) => ({
-          id: d.code,
-          code: d.code,
-          name: d.name,
-          nameBn: d.nameBn || d.name,
-          degreeName: d.degreeName,
-          faculty: d.faculty,
-          status: d.code === "CSE" ? ("active" as const) : ("coming_soon" as const),
-          isLive: d.code === "CSE",
-        }));
-        const src = json.source || "api";
+        const liveList: DepartmentItem[] = json.departments.map((d: any) => {
+          const isActive = d.isLive !== undefined
+            ? Boolean(d.isLive)
+            : d.live !== undefined
+            ? Boolean(d.live)
+            : d.status === "active";
+          return {
+            id: d.code,
+            code: d.code,
+            name: d.name,
+            nameBn: d.nameBn || d.name,
+            degreeName: d.degreeName,
+            faculty: d.faculty,
+            status: isActive ? ("active" as const) : ("coming_soon" as const),
+            isLive: isActive,
+          };
+        });
+        const src = json.source || "database";
         cachedDeptState = { list: liveList, source: src, timestamp: Date.now() };
         return { list: liveList, source: src };
       }

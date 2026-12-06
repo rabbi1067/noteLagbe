@@ -38,9 +38,9 @@ public class DepartmentController {
         Map<String, Object> resp = new java.util.LinkedHashMap<>();
         resp.put("success", true);
         resp.put("source", source);
-        resp.put("message", "live_seu".equalsIgnoreCase(source)
-                ? "Successfully synced departments directly from Southeast University (seu.edu.bd/programs)"
-                : "Refreshed departments from verified official Southeast University metadata fallback");
+        resp.put("message", "live_sync_seu_website".equalsIgnoreCase(source)
+                ? "Successfully synced departments from Southeast University (seu.edu.bd/programs) into database"
+                : "Loaded departments directly from SQL database");
         resp.put("totalDepartments", depts != null ? depts.size() : 0);
         resp.put("departments", depts != null ? depts : java.util.Collections.emptyList());
         return ResponseEntity.ok(resp);

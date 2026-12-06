@@ -8,12 +8,10 @@ import {
 } from "@/lib/academicSemester";
 import { SEU_OFFICIAL_COURSE_TITLES } from "@/data/seuCourseTitles";
 import { isBatch72Course } from "@/lib/courseCatalogHelper";
-import teachersDirectoryData from "@/data/teachers_directory.json";
-import defaultGroups from "@/data/defaultSectionGroups.json";
 import { SectionGroupItem, detectPlatform } from "@/types/sectionGroup";
 import FacultyAvatar from "@/components/FacultyAvatar";
 import { toast } from "sonner";
-import { getToken } from "@/lib/api";
+import { api, getToken } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import {
   Search,
@@ -45,14 +43,13 @@ interface FindSectionGroupToolProps {
   language: "en" | "bn";
 }
 
-const LOCAL_STORAGE_KEY = "notelagbe_section_groups_custom";
-
 export default function FindSectionGroupTool({ language }: FindSectionGroupToolProps) {
   const { isAuthenticated, setShowAuthModal } = useAuth();
   const { departments: liveDepartments, loading: deptsLoading } = useSeuDepartments();
-  // Starts completely clean (zero demo data)
+  // Strictly loaded from SQL database via /api/section-groups (zero demo/localStorage fallback)
   const [groups, setGroups] = useState<SectionGroupItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [teachersList, setTeachersList] = useState<any[]>([]);
+  const [loading, setLoading] = useState(true);
 
   // Filters & Universal Live Search
   const [searchQuery, setSearchQuery] = useState("");
@@ -91,33 +88,23 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
     return getRollingAcademicSemesters(new Date(), 2);
   }, []);
 
-  // Immediate hydration from local storage on mount (0ms latency, persists across refresh/logout)
+  // Sync strictly from SQL database API on mount (no localStorage or JSON demo seeding)
   useEffect(() => {
-    try {
-      const cached = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (cached) {
-        const parsed = JSON.parse(cached);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setGroups(parsed);
-        }
-      }
-    } catch {}
-  }, []);
-
-  // Sync with API on mount & persist to local storage
-  useEffect(() => {
-    async function loadSectionGroups() {
+    async function loadSectionGroupsAndFaculty() {
       setLoading(true);
       try {
-        const res = await fetch("/api/section-groups");
+        const [res, teachersRes] = await Promise.all([
+          fetch("/api/section-groups", { cache: "no-store" }),
+          api.teachers.getAll().catch(() => []),
+        ]);
         if (res.ok) {
           const json = await res.json();
           if (json.groups && Array.isArray(json.groups)) {
             setGroups(json.groups);
-            try {
-              localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(json.groups));
-            } catch {}
           }
+        }
+        if (Array.isArray(teachersRes)) {
+          setTeachersList(teachersRes);
         }
       } catch (err) {
         console.error("Failed to fetch section groups:", err);
@@ -125,7 +112,7 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
         setLoading(false);
       }
     }
-    loadSectionGroups();
+    loadSectionGroupsAndFaculty();
   }, []);
 
   // Set default semester for form
@@ -151,11 +138,6 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
       .filter((c) => c.code.toLowerCase().includes(q) || c.title.toLowerCase().includes(q))
       .slice(0, 20);
   }, [formCourseSearch, officialCourses]);
-
-  // Teachers directory list
-  const teachersList = useMemo(() => {
-    return (teachersDirectoryData as any[]) || [];
-  }, []);
 
   // Filtered teachers in modal dropdown (Matches user screenshot: circle avatar, [INITIAL] Name, Email)
   const filteredTeachers = useMemo(() => {
@@ -466,14 +448,8 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
 
       const created = json.group as SectionGroupItem;
 
-      // Update state directly from API response and persist in local storage
-      setGroups((prev) => {
-        const next = [created, ...prev.filter((g) => g.id !== created.id)];
-        try {
-          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(next));
-        } catch {}
-        return next;
-      });
+      // Update state directly from SQL API response
+      setGroups((prev) => [created, ...prev.filter((g) => g.id !== created.id)]);
 
       toast.success(
         language === "bn"
@@ -509,24 +485,10 @@ export default function FindSectionGroupTool({ language }: FindSectionGroupToolP
     // 1. Fire-and-forget background click increment on server
     fetch(`/api/section-groups?action=click&id=${group.id}`, { method: "PATCH" }).catch(() => {});
 
-    // 2. Instant real-time UI state update
+    // 2. Instant UI state update synced from DB increment
     setGroups((prev) =>
       prev.map((g) => (g.id === group.id ? { ...g, memberCount: (g.memberCount || 0) + 1 } : g))
     );
-
-    // 3. Update local storage
-    try {
-      const raw = localStorage.getItem(LOCAL_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed)) {
-          const updated = parsed.map((g: any) =>
-            g.id === group.id ? { ...g, memberCount: (g.memberCount || 0) + 1 } : g
-          );
-          localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
-        }
-      }
-    } catch {}
   };
 
   // Copy Link with Toast
