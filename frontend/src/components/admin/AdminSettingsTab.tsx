@@ -1149,129 +1149,68 @@ export default function AdminSettingsTab({
               </form>
             )}
 
-            <div className="pt-1 flex flex-wrap items-center gap-3">
-              <button
-                onClick={handleToggleEmail}
-                disabled={togglingEmail}
-                className={`w-full sm:w-auto px-5 py-2.5 rounded-xl text-xs font-bold transition-all shadow-sm flex items-center justify-center gap-2 cursor-pointer ${
-                  emailNotificationsEnabled
-                    ? "bg-rose-50 hover:bg-rose-100 dark:bg-rose-950/40 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-300 border border-rose-200 dark:border-rose-800/60"
-                    : "bg-blue-600 hover:bg-blue-500 text-white"
-                }`}
-              >
-                <Mail className="w-4 h-4" />
-                <span>{emailNotificationsEnabled ? "Turn OFF Email Notifications" : "Turn ON Email Notifications"}</span>
-              </button>
-
-              {isSuperAdmin && (
+            <div className="pt-1 flex flex-wrap items-center justify-between gap-3">
+              {/* Professional Animated Sliding Master Switch */}
+              <div className="flex items-center gap-3 px-3.5 py-2 rounded-xl bg-slate-50 dark:bg-slate-900/70 border border-slate-200 dark:border-slate-800">
                 <button
                   type="button"
-                  onClick={() => setShowEmailConfigForm(!showEmailConfigForm)}
-                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs font-bold bg-blue-600/10 hover:bg-blue-600/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  role="switch"
+                  aria-checked={emailNotificationsEnabled}
+                  aria-label={language === "bn" ? "মাস্টার ইমেইল ডেলিভারি" : "Master Email Notifications"}
+                  disabled={togglingEmail}
+                  onClick={handleToggleEmail}
+                  className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-50 ${
+                    emailNotificationsEnabled ? "bg-emerald-500 shadow-sm shadow-emerald-500/30" : "bg-slate-300 dark:bg-slate-700"
+                  }`}
                 >
-                  <Sliders className="w-3.5 h-3.5" />
-                  <span>
-                    {showEmailConfigForm
-                      ? language === "bn"
-                        ? "ফর্ম বন্ধ করুন"
-                        : "Close Setup Form"
-                      : language === "bn"
-                      ? "SMTP / API সেটআপ"
-                      : "Configure Email / SMTP"}
-                  </span>
+                  <span
+                    className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                      emailNotificationsEnabled ? "translate-x-5" : "translate-x-0"
+                    }`}
+                  />
                 </button>
-              )}
-
-              <button
-                onClick={handleTestEmail}
-                disabled={testingEmail}
-                className="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 transition-all flex items-center justify-center gap-2 cursor-pointer"
-                title="Send a live test verification email to admin address"
-              >
-                {testingEmail ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5 text-blue-500" />}
-                <span>{testingEmail ? "Testing Connection..." : "Send Test Email"}</span>
-              </button>
-            </div>
-
-            {/* Super Admin Per-Event Database Email & OTP Controls */}
-            <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800/80 space-y-3">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h4 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider">
-                    {language === "bn" ? "ইমেইল ও ওটিপি ইভেন্ট কন্ট্রোল (ডাটাবেজ)" : "Email & OTP Event Controls (Database-Synced)"}
-                  </h4>
-                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
-                    {language === "bn"
-                      ? "যেকোনো ইউজার বা সুপার অ্যাডমিন ইমেইল আলাদাভাবে অন/অফ করুন।"
-                      : "Individually enable or pause any student email or Super Admin alert."}
-                  </p>
+                <div className="text-xs">
+                  <div className="font-bold text-slate-900 dark:text-white leading-tight">
+                    {emailNotificationsEnabled
+                      ? language === "bn" ? "সব ইমেইল চালু (ON)" : "Master Delivery ON"
+                      : language === "bn" ? "সব ইমেইল বন্ধ (OFF)" : "Master Delivery OFF"}
+                  </div>
+                  <div className="text-[10px] text-slate-500 dark:text-slate-400">
+                    {language === "bn" ? "ডাটাবেজ সুইচ" : "Global Kill Switch"}
+                  </div>
                 </div>
-                {!emailNotificationsEnabled && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-500 border border-rose-500/30">
-                    Master OFF
-                  </span>
-                )}
               </div>
 
-              {[
-                {
-                  groupTitle: language === "bn" ? "স্টুডেন্ট / ইউজার ইমেইল" : "Student & User Emails",
-                  items: [
-                    { key: "STUDENT_WELCOME", label: "Registration Welcome Email", desc: "Sent to all newly registered users" },
-                    { key: "PASSWORD_RESET_OTP", label: "Forgot Password / Login OTP", desc: "6-digit security verification code" },
-                    { key: "PAYMENT_APPROVAL", label: "Payment Approved", desc: "Plan unlocked confirmation to student" },
-                    { key: "PAYMENT_PENDING", label: "Payment Submitted (Pending)", desc: "Receipt confirmation to student" },
-                    { key: "PAYMENT_REJECTION", label: "Payment Rejected", desc: "Declined TrxID notice to student" },
-                    { key: "WAIVER_APPROVAL", label: "Financial Waiver Approved", desc: "Waiver grant confirmation to student" },
-                    { key: "COURSE_GIFT", label: "Course / Faculty Gift Access", desc: "Complimentary course gift notification" },
-                    { key: "CONTRIBUTION_APPROVAL", label: "Contribution Approved & Reward", desc: "2 free reward courses email to uploader" },
-                  ],
-                },
-                {
-                  groupTitle: language === "bn" ? "সুপার অ্যাডমিন অ্যালার্ট (শুধুমাত্র সুপার অ্যাডমিন)" : "Super Admin Alerts (Exclusive)",
-                  items: [
-                    { key: "ADMIN_PAYMENT_ALERT", label: "New Payment Submitted (TrxID)", desc: "Sent only to Super Admin when a student pays" },
-                    { key: "ADMIN_WAIVER_ALERT", label: "New Waiver Application", desc: "Sent only to Super Admin on waiver submit" },
-                    { key: "ADMIN_SECURITY_ALERT", label: "Security Anomaly Alert", desc: "Critical threat/abuse alerts to Super Admin" },
-                  ],
-                },
-              ].map((group) => (
-                <div key={group.groupTitle} className="space-y-1.5">
-                  <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300 pt-1">
-                    {group.groupTitle}
-                  </div>
-                  <div className="divide-y divide-slate-200/70 dark:divide-slate-800/80 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 overflow-hidden">
-                    {group.items.map((item) => {
-                      const isOn = emailEvents[item.key] ?? true;
-                      const busy = togglingEventKey === item.key;
-                      return (
-                        <div key={item.key} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
-                          <div className="min-w-0">
-                            <div className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
-                              {item.label}
-                            </div>
-                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
-                              {item.desc}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            disabled={busy || !emailNotificationsEnabled}
-                            onClick={() => handleToggleEmailEvent(item.key)}
-                            className={`px-3 py-1 rounded-full text-[11px] font-black transition-all shrink-0 cursor-pointer disabled:opacity-50 ${
-                              isOn && emailNotificationsEnabled
-                                ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30"
-                                : "bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-slate-700 hover:bg-slate-300 dark:hover:bg-slate-700"
-                            }`}
-                          >
-                            {busy ? "..." : isOn ? "ON" : "OFF"}
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              ))}
+              <div className="flex flex-wrap items-center gap-2.5">
+                {isSuperAdmin && (
+                  <button
+                    type="button"
+                    onClick={() => setShowEmailConfigForm(!showEmailConfigForm)}
+                    className="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs font-bold bg-blue-600/10 hover:bg-blue-600/20 text-blue-600 dark:text-blue-400 border border-blue-500/30 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  >
+                    <Sliders className="w-3.5 h-3.5" />
+                    <span>
+                      {showEmailConfigForm
+                        ? language === "bn"
+                          ? "ফর্ম বন্ধ করুন"
+                          : "Close Setup Form"
+                        : language === "bn"
+                        ? "SMTP / API সেটআপ"
+                        : "Configure Email / SMTP"}
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  onClick={handleTestEmail}
+                  disabled={testingEmail}
+                  className="w-full sm:w-auto px-4 py-2.5 rounded-xl text-xs font-bold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300 dark:border-slate-700 transition-all flex items-center justify-center gap-2 cursor-pointer"
+                  title="Send a live test verification email to admin address"
+                >
+                  {testingEmail ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Mail className="w-3.5 h-3.5 text-blue-500" />}
+                  <span>{testingEmail ? "Testing..." : "Send Test Email"}</span>
+                </button>
+              </div>
             </div>
           </div>
           )}
@@ -1309,6 +1248,115 @@ export default function AdminSettingsTab({
           </div>
         </div>
       </div>
+
+      {/* Full-Width Balanced Email & OTP Event Controls (Super Admin Only — Zero Empty Space) */}
+      {isSuperAdmin && (
+        <div className="p-6 sm:p-7 rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 space-y-5 shadow-sm w-full">
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 dark:border-slate-800 pb-4">
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <h3 className="text-base font-black text-slate-900 dark:text-white">
+                  {language === "bn" ? "ইমেইল ও ওটিপি ইভেন্ট কন্ট্রোল (ডাটাবেজ)" : "Email & OTP Event Controls (Database-Synced)"}
+                </h3>
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-blue-500/15 text-blue-600 dark:text-blue-400 border border-blue-500/30">
+                  SUPER_ADMIN ONLY
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {language === "bn"
+                  ? "যেকোনো ইউজার বা সুপার অ্যাডমিন ইমেইল আলাদাভাবে অন/অফ করুন — সাথে সাথে ডাটাবেজে সেভ হবে।"
+                  : "Toggle individual student & Super Admin email flows ON or OFF. Changes persist immediately in TiDB database."}
+              </p>
+            </div>
+
+            <div className="flex items-center gap-2.5">
+              <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border border-emerald-500/30">
+                {Object.values(emailEvents).filter(Boolean).length} / {Object.keys(emailEvents).length} Active
+              </span>
+              {!emailNotificationsEnabled && (
+                <span className="px-3 py-1 rounded-full text-xs font-bold bg-rose-500/15 text-rose-500 border border-rose-500/30">
+                  Master Switch OFF
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
+            {[
+              {
+                groupTitle: language === "bn" ? "স্টুডেন্ট / ইউজার ইমেইল (৮টি ইভেন্ট)" : "Student & User Emails (8 Events)",
+                items: [
+                  { key: "STUDENT_WELCOME", label: "Registration Welcome Email", desc: "Sent to all newly registered users" },
+                  { key: "PASSWORD_RESET_OTP", label: "Forgot Password / Login OTP", desc: "6-digit security verification code" },
+                  { key: "PAYMENT_APPROVAL", label: "Payment Approved", desc: "Plan unlocked confirmation to student" },
+                  { key: "PAYMENT_PENDING", label: "Payment Submitted (Pending)", desc: "Receipt confirmation to student" },
+                  { key: "PAYMENT_REJECTION", label: "Payment Rejected", desc: "Declined TrxID notice to student" },
+                  { key: "WAIVER_APPROVAL", label: "Financial Waiver Approved", desc: "Waiver grant confirmation to student" },
+                  { key: "COURSE_GIFT", label: "Course / Faculty Gift Access", desc: "Complimentary course gift notification" },
+                  { key: "CONTRIBUTION_APPROVAL", label: "Contribution Approved & Reward", desc: "2 free reward courses email to uploader" },
+                ],
+              },
+              {
+                groupTitle: language === "bn" ? "সুপার অ্যাডমিন অ্যালার্ট (শুধুমাত্র সুপার অ্যাডমিন)" : "Super Admin Alerts (Exclusive)",
+                items: [
+                  { key: "ADMIN_PAYMENT_ALERT", label: "New Payment Submitted (TrxID)", desc: "Sent only to Super Admin when a student pays" },
+                  { key: "ADMIN_WAIVER_ALERT", label: "New Waiver Application", desc: "Sent only to Super Admin on waiver submit" },
+                  { key: "ADMIN_SECURITY_ALERT", label: "Security Anomaly Alert", desc: "Critical threat & abuse alerts to Super Admin" },
+                ],
+              },
+            ].map((group) => (
+              <div key={group.groupTitle} className="space-y-2.5">
+                <div className="text-xs font-extrabold text-slate-700 dark:text-slate-200 uppercase tracking-wider px-1">
+                  {group.groupTitle}
+                </div>
+                <div className="divide-y divide-slate-200/70 dark:divide-slate-800/80 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 overflow-hidden">
+                  {group.items.map((item) => {
+                    const isOn = (emailEvents[item.key] ?? true) && emailNotificationsEnabled;
+                    const rawOn = emailEvents[item.key] ?? true;
+                    const busy = togglingEventKey === item.key;
+                    return (
+                      <div key={item.key} className="px-4 py-3 flex items-center justify-between gap-4 hover:bg-slate-100/70 dark:hover:bg-slate-800/40 transition-colors">
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                            {item.label}
+                          </div>
+                          <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                            {item.desc}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2.5 shrink-0">
+                          <span className={`text-[10px] font-black w-6 text-right ${isOn ? "text-emerald-600 dark:text-emerald-400" : "text-slate-400"}`}>
+                            {rawOn ? "ON" : "OFF"}
+                          </span>
+                          <button
+                            type="button"
+                            role="switch"
+                            aria-checked={rawOn}
+                            aria-label={item.label}
+                            disabled={busy || !emailNotificationsEnabled}
+                            onClick={() => handleToggleEmailEvent(item.key)}
+                            className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-45 disabled:cursor-not-allowed ${
+                              isOn
+                                ? "bg-emerald-500 shadow-sm shadow-emerald-500/30"
+                                : "bg-slate-300 dark:bg-slate-700"
+                            }`}
+                          >
+                            <span
+                              className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
+                                rawOn ? "translate-x-5" : "translate-x-0"
+                              }`}
+                            />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }
