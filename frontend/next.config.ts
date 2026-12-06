@@ -47,6 +47,10 @@ const nextConfig: NextConfig = {
       },
       {
         protocol: "https",
+        hostname: "ums-local.seu.edu.bd",
+      },
+      {
+        protocol: "https",
         hostname: "api.dicebear.com",
       },
       {

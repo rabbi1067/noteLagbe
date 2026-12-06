@@ -85,9 +85,42 @@ interface FacultyAvatarProps {
   showInitialBadge?: boolean;
 }
 
+/**
+ * Injects Retina-ready, face-centered Cloudinary optimizations so faculty portraits
+ * render razor-sharp at any avatar size without browser downscale blur.
+ */
+function buildCrispAvatarSrc(rawUrl: string, size: "sm" | "md" | "lg" | "xl"): string {
+  const targetPx = size === "xl" ? 280 : size === "lg" ? 200 : 144;
+  if (rawUrl.includes("res.cloudinary.com/") && rawUrl.includes("/image/upload/")) {
+    const marker = "/image/upload/";
+    const idx = rawUrl.indexOf(marker);
+    if (idx !== -1) {
+      const rest = rawUrl.slice(idx + marker.length);
+      // Only inject if not already transformed (next segment starts with v<digits>/ or folder)
+      if (/^v\d+\//.test(rest) || !rest.includes(",")) {
+        return `${rawUrl.slice(0, idx + marker.length)}f_auto,q_auto:best,c_fill,g_face,e_sharpen:60,w_${targetPx},h_${targetPx},dpr_2.0/${rest}`;
+      }
+    }
+  }
+  return rawUrl;
+}
+
+function getFallbackInitials(name: string, initial?: string | null): string {
+  const cleanInit = (initial || "").trim().toUpperCase();
+  if (cleanInit && cleanInit.length <= 5) return cleanInit;
+  const parts = (name || "FM")
+    .replace(/^(prof\.|dr\.|mr\.|ms\.|mrs\.|engr\.)\s+/gi, "")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return ((parts[0]?.[0] || "") + (parts[parts.length - 1]?.[0] || "")).toUpperCase() || "FM";
+}
+
 export default function FacultyAvatar({
   image,
   name,
+  initial,
   designation,
   size = "md",
   className = "",
@@ -100,8 +133,9 @@ export default function FacultyAvatar({
   const trimmedImage = typeof image === "string" ? image.trim() : "";
   const secondProtoIdx = trimmedImage.indexOf("https://", 8);
   const cleanImage = secondProtoIdx > 0 ? trimmedImage.slice(0, secondProtoIdx).trim() : trimmedImage;
+  const lowerImage = cleanImage.toLowerCase();
 
-  // Check if image URL is a valid, publicly loadable asset (HTTP/HTTPS, relative upload, or data URI)
+  // Check if image URL is a valid, crisp asset (filter out broken hotlinks and tiny thumbnails)
   const isValidUrl =
     Boolean(cleanImage) &&
     !imageError &&
@@ -109,8 +143,9 @@ export default function FacultyAvatar({
       cleanImage.startsWith("https://") ||
       cleanImage.startsWith("/uploads/") ||
       cleanImage.startsWith("data:image/")) &&
-    !cleanImage.includes("avatar_blue") &&
-    !cleanImage.includes("flaticon.com"); // Flaticon placeholder hotlinks often 403
+    !lowerImage.includes("avatar_blue") &&
+    !lowerImage.includes("flaticon.com") &&
+    !lowerImage.includes("encrypted-tbn0");
 
   // Dimension presets
   const sizeClasses = {
@@ -120,25 +155,48 @@ export default function FacultyAvatar({
     xl: "w-28 h-28 rounded-3xl",
   }[size];
 
-  // Southeast University 3D Glossy Crystal Avatars
+  const textSizeClass = {
+    sm: "text-xs",
+    md: "text-sm",
+    lg: "text-xl",
+    xl: "text-2xl",
+  }[size];
+
   const isFallback = !isValidUrl;
-  const fallbackSrc = isFemale
-    ? "/avatars/female_seu.png"
-    : "/avatars/male_seu.png";
+  const optimizedSrc = isFallback ? "" : buildCrispAvatarSrc(cleanImage, size);
+  const initials = getFallbackInitials(name, initial);
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden bg-white dark:bg-slate-900 shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-center ${sizeClasses} ${className}`}
+      className={`relative shrink-0 overflow-hidden bg-slate-100 dark:bg-slate-800/90 shadow-sm ring-1 ring-slate-200/80 dark:ring-white/10 flex items-center justify-center select-none ${sizeClasses} ${className}`}
     >
-      <img
-        src={isFallback ? fallbackSrc : cleanImage}
-        alt={name}
-        className={`w-full h-full transition-transform duration-300 group-hover:scale-105 ${
-          isFallback ? "object-contain p-1" : "object-cover object-[center_15%]"
-        }`}
-        onError={() => setImageError(true)}
-        loading="lazy"
-      />
+      {isFallback ? (
+        <div
+          aria-label={name}
+          className={`w-full h-full flex items-center justify-center font-black tracking-tight text-white ${textSizeClass} ${
+            isFemale
+              ? "bg-gradient-to-br from-purple-600 via-fuchsia-600 to-indigo-700"
+              : "bg-gradient-to-br from-blue-600 via-indigo-600 to-slate-800"
+          }`}
+        >
+          {initials}
+        </div>
+      ) : (
+        <img
+          src={optimizedSrc}
+          alt={name}
+          decoding="async"
+          className="w-full h-full object-cover object-[center_18%]"
+          onLoad={(e) => {
+            const imgEl = e.currentTarget;
+            if (imgEl.naturalWidth > 0 && (imgEl.naturalWidth < 40 || imgEl.naturalHeight < 40)) {
+              setImageError(true);
+            }
+          }}
+          onError={() => setImageError(true)}
+          loading="lazy"
+        />
+      )}
     </div>
   );
 }

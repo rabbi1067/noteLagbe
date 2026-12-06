@@ -100,6 +100,35 @@ public class CloudinaryService {
     }
 
     /**
+     * Fetches a remote public HTTP/HTTPS image URL server-side into Cloudinary
+     * with automatic quality optimization so low-res or slow external university
+     * thumbnails are permanently cached on Cloudinary CDN.
+     */
+    public String uploadImageFromUrl(String imageUrl, String folder) throws IOException {
+        if (!configured || cloudinary == null) {
+            throw new IllegalStateException("Cloudinary is not configured");
+        }
+        if (imageUrl == null || (!imageUrl.startsWith("http://") && !imageUrl.startsWith("https://"))) {
+            throw new IllegalArgumentException("Only HTTP/HTTPS image URLs can be imported.");
+        }
+        Map<String, Object> params = ObjectUtils.asMap(
+                "folder", folder,
+                "resource_type", "image",
+                "unique_filename", true,
+                "overwrite", false,
+                "quality", "auto:best",
+                "fetch_format", "auto"
+        );
+        Map<?, ?> uploadResult = cloudinary.uploader().upload(imageUrl, params);
+        Object secureUrl = uploadResult.get("secure_url");
+        if (secureUrl != null) {
+            return secureUrl.toString();
+        }
+        Object url = uploadResult.get("url");
+        return url != null ? url.toString() : "";
+    }
+
+    /**
      * Signs a Cloudinary URL to bypass ACL restrictions on private assets.
      * Preserves resource_type (raw vs image) and never breaks raw file downloads!
      */

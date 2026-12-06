@@ -9,20 +9,19 @@ import { useDataSync } from "@/lib/sync";
 import FacultyAvatar from "@/components/FacultyAvatar";
 import { FacultyGridSkeleton } from "@/components/skeletons/CardSkeletons";
 import { Search, User, Mail, Phone, MapPin, Award, BookOpen, ArrowRight, ChevronRight, ChevronLeft, FileQuestion, Building2, Sparkles } from "lucide-react";
-import teachersDirectoryData from "@/data/teachers_directory.json";
 
 const TEACHERS_PER_PAGE = 24;
 
 export default function TeachersPage() {
   const { language, t } = useLanguage();
   const { departments: officialSeuDepts } = useSeuDepartments();
-  // Instant 0ms load: Pre-populated with verified Southeast University faculty directory
-  const [teachers, setTeachers] = useState<any[]>(() => (teachersDirectoryData as any[]) || []);
+  // Always load live faculty records from backend database (no static demo JSON)
+  const [teachers, setTeachers] = useState<any[]>([]);
   const [category, setCategory] = useState<string>("ALL");
   const [selectedDept, setSelectedDept] = useState<string>("CSE");
   const [query, setQuery] = useState("");
   const [currentPage, setCurrentPage] = useState(1);
-  const [loading, setLoading] = useState<boolean>(false);
+  const [loading, setLoading] = useState<boolean>(true);
   const teachersCountRef = useRef(teachers.length);
 
   useEffect(() => {

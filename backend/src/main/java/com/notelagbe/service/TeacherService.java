@@ -240,6 +240,62 @@ public class TeacherService {
     }
 
     /**
+     * Scans all Teacher records in PostgreSQL: clears broken/placeholder URLs
+     * (flaticon, avatar_blue, encrypted-tbn0) and migrates external HTTP(S)
+     * photos to Cloudinary CDN when configured, persisting the clean URLs in DB.
+     */
+    @CacheEvict(value = {"teachers", "teacher_details", "courses", "course_details", "admin_stats"}, allEntries = true)
+    public Map<String, Object> optimizeFacultyPhotosFromDatabase() {
+        List<Teacher> all = teacherRepository.findAll();
+        int cleanedPlaceholders = 0;
+        int migratedToCloudinary = 0;
+        int skippedOrFailed = 0;
+
+        for (Teacher teacher : all) {
+            String img = teacher.getImage() != null ? teacher.getImage().trim() : "";
+            if (img.isEmpty()) {
+                continue;
+            }
+            String lower = img.toLowerCase();
+            if (lower.contains("avatar_blue") || lower.contains("flaticon.com") || lower.contains("encrypted-tbn0")) {
+                teacher.setImage(null);
+                teacherRepository.save(teacher);
+                cleanedPlaceholders++;
+                continue;
+            }
+            if (lower.contains("res.cloudinary.com") || img.startsWith("/uploads/")) {
+                continue;
+            }
+            if ((img.startsWith("http://") || img.startsWith("https://")) && cloudinaryService.isConfigured()) {
+                try {
+                    String cloudinaryUrl = cloudinaryService.uploadImageFromUrl(img, "notelagbe/faculty");
+                    if (cloudinaryUrl != null && !cloudinaryUrl.isBlank()) {
+                        teacher.setImage(cloudinaryUrl);
+                        teacherRepository.save(teacher);
+                        migratedToCloudinary++;
+                    } else {
+                        skippedOrFailed++;
+                    }
+                } catch (Exception ex) {
+                    skippedOrFailed++;
+                }
+            }
+        }
+
+        if (cleanedPlaceholders > 0 || migratedToCloudinary > 0) {
+            liveSyncService.broadcast("teacher", "updated", 0L);
+        }
+
+        return Map.of(
+                "totalScanned", all.size(),
+                "cleanedPlaceholders", cleanedPlaceholders,
+                "migratedToCloudinary", migratedToCloudinary,
+                "skippedOrFailed", skippedOrFailed,
+                "cloudinaryConfigured", cloudinaryService.isConfigured()
+        );
+    }
+
+    /**
      * Generates a complete offline materials ZIP archive for all approved documents belonging to a faculty member.
      * Exclusively accessible to Super Admin users.
      */

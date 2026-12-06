@@ -455,6 +455,18 @@ public class AdminController {
         ));
     }
 
+    @PostMapping("/teachers/optimize-photos")
+    public ResponseEntity<Map<String, Object>> optimizeFacultyPhotos() {
+        User actor = getCurrentAdminUser();
+        if (actor == null || actor.getRole() != Role.ROLE_SUPER_ADMIN) {
+            throw new ApiException("Only Super Admin can run database faculty photo optimization.", HttpStatus.FORBIDDEN);
+        }
+        Map<String, Object> summary = teacherService.optimizeFacultyPhotosFromDatabase();
+        logAdminAction(actor, "FACULTY_PHOTO_OPTIMIZE", "ACADEMIC",
+                "Optimized DB faculty photos: " + summary);
+        return ResponseEntity.ok(summary);
+    }
+
     @PutMapping("/teachers/{id}")
     public ResponseEntity<Map<String, Object>> updateTeacher(
             @PathVariable Long id,
