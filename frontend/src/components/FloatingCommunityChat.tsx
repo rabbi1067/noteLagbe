@@ -1056,7 +1056,7 @@ export default function FloatingCommunityChat() {
       setShowAuthModal(true);
       return false;
     }
-    if (user?.chatBlocked) {
+    if (!isStaff && user?.chatBlocked) {
       toast.error(
         isBn
           ? "আপনার চ্যাট অ্যাকাউন্ট সাময়িকভাবে স্থগিত করা হয়েছে।"
@@ -2790,10 +2790,10 @@ export default function FloatingCommunityChat() {
                   onClick={() => {
                     if (!isAuthenticated) checkAuthGuard();
                   }}
-                  disabled={Boolean(user?.chatBlocked)}
+                  disabled={!isStaff && Boolean(user?.chatBlocked)}
                   maxLength={isStaff ? 2000 : MAX_STUDENT_CHARS}
                   placeholder={
-                    user?.chatBlocked
+                    !isStaff && user?.chatBlocked
                       ? isBn
                         ? "আপনার চ্যাট স্থগিত রয়েছে..."
                         : "Your chat is suspended..."
@@ -2837,9 +2837,9 @@ export default function FloatingCommunityChat() {
               {/* Send Button */}
               <button
                 type="submit"
-                disabled={(!inputText.trim() && !selectedImageFile) || isSubmitting || Boolean(user?.chatBlocked)}
+                disabled={(!inputText.trim() && !selectedImageFile) || isSubmitting || (!isStaff && Boolean(user?.chatBlocked))}
                 className={`p-2 rounded-full transition-all shrink-0 ${
-                  (!inputText.trim() && !selectedImageFile) || isSubmitting || user?.chatBlocked
+                  (!inputText.trim() && !selectedImageFile) || isSubmitting || (!isStaff && user?.chatBlocked)
                     ? isDark
                       ? "opacity-40 cursor-not-allowed bg-slate-800 text-slate-500"
                       : "opacity-40 cursor-not-allowed bg-slate-200 text-slate-400"

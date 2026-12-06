@@ -288,4 +288,35 @@ class ChatRetentionAndOrderingTest {
         ChatMessageDto adminDto = ChatMessageDto.fromEntity(studentMsg, 1L, true);
         assertEquals("2023200000686@seu.edu.bd", adminDto.getSenderEmail(), "Admin moderation should see student email");
     }
+
+    @Test
+    void superAdminCanSendMessageEvenWithLegacyNotNullConstraint() {
+        User superAdminUser = new User();
+        superAdminUser.setId(1L);
+        superAdminUser.setName("Fazle Rabbi");
+        superAdminUser.setEmail("superadmin@seu.edu.bd");
+        superAdminUser.setRole(Role.ROLE_SUPER_ADMIN);
+        superAdminUser.setChatBlocked(true); // Staff must remain unblocked from chat
+
+        com.notelagbe.dto.ChatMessageRequest req = new com.notelagbe.dto.ChatMessageRequest();
+        req.setText("Important announcement for all SEU students");
+
+        when(inputSanitizationService.sanitizeAndValidateChatMessage(anyString()))
+                .thenAnswer(inv -> inv.getArgument(0));
+        when(chatMessageRepository.saveAndFlush(any(ChatMessage.class)))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("null value in column sender_email violates not-null constraint"));
+        when(chatMessageRepository.save(any(ChatMessage.class))).thenAnswer(inv -> {
+            ChatMessage m = inv.getArgument(0);
+            m.setId(777L);
+            return m;
+        });
+
+        ChatMessageDto dto = chatService.sendTextMessage(superAdminUser, req);
+
+        assertNotNull(dto);
+        assertEquals(777L, dto.getId());
+        assertEquals("NoteLagbe Admin", dto.getSenderName());
+        assertNull(dto.getSenderEmail(), "Public DTO must mask staff email");
+        verify(liveSyncService).broadcast("chat", "message_created", 777L);
+    }
 }

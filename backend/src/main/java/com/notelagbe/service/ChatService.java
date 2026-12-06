@@ -54,6 +54,9 @@ public class ChatService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.notelagbe.security.UserDetailsServiceImpl userDetailsServiceImpl;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     public void setCloudinaryService(CloudinaryService cloudinaryService) {
         this.cloudinaryService = cloudinaryService;
     }
@@ -75,6 +78,16 @@ public class ChatService {
     @jakarta.annotation.PostConstruct
     @Transactional
     public void sanitizeHistoricalAdminMessages() {
+        // Ensure legacy PostgreSQL NOT NULL constraint on sender_email is dropped so masked staff messages persist cleanly
+        if (jdbcTemplate != null) {
+            try {
+                jdbcTemplate.execute("ALTER TABLE chat_messages ALTER COLUMN sender_email DROP NOT NULL");
+            } catch (Exception pgEx) {
+                try {
+                    jdbcTemplate.execute("ALTER TABLE chat_messages ALTER COLUMN sender_email SET NULL");
+                } catch (Exception ignored) {}
+            }
+        }
         try {
             int updated = chatMessageRepository.maskHistoricalStaffMessages(
                     List.of(Role.ROLE_ADMIN, Role.ROLE_SUPER_ADMIN, Role.ROLE_MANAGER));
@@ -212,17 +225,17 @@ public class ChatService {
 
     @Transactional
     public ChatMessageDto sendTextMessage(User sender, ChatMessageRequest req) {
-        if (sender.isChatBlocked()) {
+        boolean isStaff = sender.getRole() == Role.ROLE_ADMIN ||
+                          sender.getRole() == Role.ROLE_SUPER_ADMIN ||
+                          sender.getRole() == Role.ROLE_MANAGER;
+
+        if (!isStaff && sender.isChatBlocked()) {
             throw new ApiException("Your chat privileges have been suspended by an administrator due to policy violations.");
         }
 
         if (req.getText() == null || req.getText().trim().isEmpty()) {
             throw new ApiException("Message text cannot be empty.");
         }
-
-        boolean isStaff = sender.getRole() == Role.ROLE_ADMIN ||
-                          sender.getRole() == Role.ROLE_SUPER_ADMIN ||
-                          sender.getRole() == Role.ROLE_MANAGER;
 
         String rawText = req.getText().trim();
         if (!isStaff) {
@@ -272,11 +285,23 @@ public class ChatService {
             });
         }
 
-        ChatMessage saved = chatMessageRepository.save(msg);
+        ChatMessage saved = saveChatMessageSafely(msg, isStaff);
         markSenderReadUpTo(sender, saved.getId());
         invalidateCache();
         liveSyncService.broadcast("chat", "message_created", saved.getId());
         return ChatMessageDto.fromEntity(saved, sender.getId());
+    }
+
+    private ChatMessage saveChatMessageSafely(ChatMessage msg, boolean isStaff) {
+        try {
+            return chatMessageRepository.saveAndFlush(msg);
+        } catch (org.springframework.dao.DataIntegrityViolationException ex) {
+            if (isStaff && msg.getSenderEmail() == null) {
+                msg.setSenderEmail("admin@notelagbe.system");
+                return chatMessageRepository.save(msg);
+            }
+            throw ex;
+        }
     }
 
     private void applyVerifiedReplyMetadata(ChatMessage msg, Long replyToId) {
@@ -306,7 +331,11 @@ public class ChatService {
                                           Long replyToId,
                                           String replyToSender,
                                           String replyToText) throws IOException {
-        if (sender.isChatBlocked()) {
+        boolean isStaff = sender.getRole() == Role.ROLE_ADMIN ||
+                          sender.getRole() == Role.ROLE_SUPER_ADMIN ||
+                          sender.getRole() == Role.ROLE_MANAGER;
+
+        if (!isStaff && sender.isChatBlocked()) {
             throw new ApiException("Your chat privileges have been suspended by an administrator.");
         }
 
@@ -330,10 +359,6 @@ public class ChatService {
             voiceUrl = "/uploads/voice/" + fileName;
         }
 
-        boolean isStaff = sender.getRole() == Role.ROLE_ADMIN ||
-                          sender.getRole() == Role.ROLE_SUPER_ADMIN ||
-                          sender.getRole() == Role.ROLE_MANAGER;
-
         ChatMessage msg = new ChatMessage();
         msg.setSender(sender);
         if (isStaff) {
@@ -353,7 +378,7 @@ public class ChatService {
 
         applyVerifiedReplyMetadata(msg, replyToId);
 
-        ChatMessage saved = chatMessageRepository.save(msg);
+        ChatMessage saved = saveChatMessageSafely(msg, isStaff);
         markSenderReadUpTo(sender, saved.getId());
         invalidateCache();
         liveSyncService.broadcast("chat", "message_created", saved.getId());
@@ -367,13 +392,13 @@ public class ChatService {
                                           Long replyToId,
                                           String replyToSender,
                                           String replyToText) throws IOException {
-        if (sender.isChatBlocked()) {
-            throw new ApiException("Your chat privileges have been suspended by an administrator.");
-        }
-
         boolean isStaff = sender.getRole() == Role.ROLE_ADMIN ||
                           sender.getRole() == Role.ROLE_SUPER_ADMIN ||
                           sender.getRole() == Role.ROLE_MANAGER;
+
+        if (!isStaff && sender.isChatBlocked()) {
+            throw new ApiException("Your chat privileges have been suspended by an administrator.");
+        }
 
         if (caption != null && !caption.isBlank() && !isStaff) {
             String cleanCaption = caption.trim();
@@ -426,7 +451,7 @@ public class ChatService {
 
         applyVerifiedReplyMetadata(msg, replyToId);
 
-        ChatMessage saved = chatMessageRepository.save(msg);
+        ChatMessage saved = saveChatMessageSafely(msg, isStaff);
         markSenderReadUpTo(sender, saved.getId());
         invalidateCache();
         liveSyncService.broadcast("chat", "message_created", saved.getId());
