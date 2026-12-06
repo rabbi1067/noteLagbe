@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
+import Image from "next/image";
 
 export type FacultyGender = "male" | "female";
 
@@ -85,18 +86,56 @@ interface FacultyAvatarProps {
   showInitialBadge?: boolean;
 }
 
+const NEXT_IMAGE_HOSTS = new Set([
+  "res.cloudinary.com",
+  "images.unsplash.com",
+  "seu.edu.bd",
+  "ums-local.seu.edu.bd",
+  "api.dicebear.com",
+]);
+
+function canUseNextImage(url: string): boolean {
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== "https:") return false;
+    const host = parsed.hostname.toLowerCase();
+    return (
+      NEXT_IMAGE_HOSTS.has(host) ||
+      host.endsWith(".r2.dev") ||
+      host.endsWith(".r2.cloudflarestorage.com")
+    );
+  } catch {
+    return false;
+  }
+}
+
+function normalizeFacultyImageUrl(raw?: string | null): string {
+  const trimmed = typeof raw === "string" ? raw.trim() : "";
+  if (!trimmed) return "";
+  const secondProtoIdx = trimmed.indexOf("https://", 8);
+  const clean = secondProtoIdx > 0 ? trimmed.slice(0, secondProtoIdx).trim() : trimmed;
+  if (!clean) return "";
+
+  // Convert legacy saved-webpage local paths to official SEU UMS server URLs
+  if (clean.includes("Southeast University_files/") && !clean.toLowerCase().includes("avatar_blue")) {
+    const fileName = clean.split("Southeast University_files/").pop()?.trim();
+    if (fileName) {
+      return `https://ums-local.seu.edu.bd/file-server/v/2.0.0/profile-picture/${fileName}`;
+    }
+  }
+  return clean;
+}
+
 /**
- * Injects Retina-ready, face-centered Cloudinary optimizations so faculty portraits
- * render razor-sharp at any avatar size without browser downscale blur.
+ * Injects Retina-ready, face-centered Cloudinary optimizations when hosted on Cloudinary.
  */
 function buildCrispAvatarSrc(rawUrl: string, size: "sm" | "md" | "lg" | "xl"): string {
-  const targetPx = size === "xl" ? 280 : size === "lg" ? 200 : 144;
+  const targetPx = size === "xl" ? 280 : size === "lg" ? 200 : 160;
   if (rawUrl.includes("res.cloudinary.com/") && rawUrl.includes("/image/upload/")) {
     const marker = "/image/upload/";
     const idx = rawUrl.indexOf(marker);
     if (idx !== -1) {
       const rest = rawUrl.slice(idx + marker.length);
-      // Only inject if not already transformed (next segment starts with v<digits>/ or folder)
       if (/^v\d+\//.test(rest) || !rest.includes(",")) {
         return `${rawUrl.slice(0, idx + marker.length)}f_auto,q_auto:best,c_fill,g_face,e_sharpen:60,w_${targetPx},h_${targetPx},dpr_2.0/${rest}`;
       }
@@ -105,37 +144,28 @@ function buildCrispAvatarSrc(rawUrl: string, size: "sm" | "md" | "lg" | "xl"): s
   return rawUrl;
 }
 
-function getFallbackInitials(name: string, initial?: string | null): string {
-  const cleanInit = (initial || "").trim().toUpperCase();
-  if (cleanInit && cleanInit.length <= 5) return cleanInit;
-  const parts = (name || "FM")
-    .replace(/^(prof\.|dr\.|mr\.|ms\.|mrs\.|engr\.)\s+/gi, "")
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean);
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return ((parts[0]?.[0] || "") + (parts[parts.length - 1]?.[0] || "")).toUpperCase() || "FM";
-}
-
 export default function FacultyAvatar({
   image,
   name,
-  initial,
   designation,
   size = "md",
   className = "",
 }: FacultyAvatarProps) {
   const [imageError, setImageError] = useState(false);
+  const [nextOptFailed, setNextOptFailed] = useState(false);
+
+  useEffect(() => {
+    setImageError(false);
+    setNextOptFailed(false);
+  }, [image]);
 
   const gender = detectFacultyGender(name, designation);
   const isFemale = gender === "female";
 
-  const trimmedImage = typeof image === "string" ? image.trim() : "";
-  const secondProtoIdx = trimmedImage.indexOf("https://", 8);
-  const cleanImage = secondProtoIdx > 0 ? trimmedImage.slice(0, secondProtoIdx).trim() : trimmedImage;
+  const cleanImage = normalizeFacultyImageUrl(image);
   const lowerImage = cleanImage.toLowerCase();
 
-  // Check if image URL is a valid, crisp asset (filter out broken hotlinks and tiny thumbnails)
+  // Check if image URL is a valid, publicly loadable asset
   const isValidUrl =
     Boolean(cleanImage) &&
     !imageError &&
@@ -147,7 +177,6 @@ export default function FacultyAvatar({
     !lowerImage.includes("flaticon.com") &&
     !lowerImage.includes("encrypted-tbn0");
 
-  // Dimension presets
   const sizeClasses = {
     sm: "w-10 h-10 rounded-xl",
     md: "w-14 h-14 rounded-2xl",
@@ -155,32 +184,41 @@ export default function FacultyAvatar({
     xl: "w-28 h-28 rounded-3xl",
   }[size];
 
-  const textSizeClass = {
-    sm: "text-xs",
-    md: "text-sm",
-    lg: "text-xl",
-    xl: "text-2xl",
+  const pixelDim = {
+    sm: 80,
+    md: 112,
+    lg: 160,
+    xl: 224,
   }[size];
 
   const isFallback = !isValidUrl;
-  const optimizedSrc = isFallback ? "" : buildCrispAvatarSrc(cleanImage, size);
-  const initials = getFallbackInitials(name, initial);
+  const fallbackSrc = isFemale ? "/avatars/female_seu.png" : "/avatars/male_seu.png";
+  const optimizedSrc = isFallback ? fallbackSrc : buildCrispAvatarSrc(cleanImage, size);
+  const useNextOpt = !isFallback && !nextOptFailed && canUseNextImage(optimizedSrc);
 
   return (
     <div
-      className={`relative shrink-0 overflow-hidden bg-slate-100 dark:bg-slate-800/90 shadow-sm ring-1 ring-slate-200/80 dark:ring-white/10 flex items-center justify-center select-none ${sizeClasses} ${className}`}
+      className={`relative shrink-0 overflow-hidden bg-white dark:bg-slate-900 shadow-sm border border-slate-200 dark:border-slate-800 flex items-center justify-center ${sizeClasses} ${className}`}
     >
       {isFallback ? (
-        <div
-          aria-label={name}
-          className={`w-full h-full flex items-center justify-center font-black tracking-tight text-white ${textSizeClass} ${
-            isFemale
-              ? "bg-gradient-to-br from-purple-600 via-fuchsia-600 to-indigo-700"
-              : "bg-gradient-to-br from-blue-600 via-indigo-600 to-slate-800"
-          }`}
-        >
-          {initials}
-        </div>
+        <Image
+          src={fallbackSrc}
+          alt={name}
+          width={pixelDim}
+          height={pixelDim}
+          quality={95}
+          className="w-full h-full object-contain p-1"
+        />
+      ) : useNextOpt ? (
+        <Image
+          src={optimizedSrc}
+          alt={name}
+          width={pixelDim}
+          height={pixelDim}
+          quality={95}
+          className="w-full h-full object-cover object-[center_18%]"
+          onError={() => setNextOptFailed(true)}
+        />
       ) : (
         <img
           src={optimizedSrc}

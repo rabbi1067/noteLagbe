@@ -402,6 +402,28 @@ public class AcademicCatalogInitializer implements CommandLineRunner {
         } catch (Exception e) {
             log.error("Failed to sync teachers from RateMyFaculty json", e);
         }
+
+        // Repair any remaining legacy local relative image paths or broken placeholders in PostgreSQL
+        try {
+            List<Teacher> allTeachers = teacherRepository.findAll();
+            for (Teacher t : allTeachers) {
+                String img = t.getImage() != null ? t.getImage().trim() : "";
+                if (img.isEmpty()) continue;
+                String lower = img.toLowerCase();
+                if (lower.contains("avatar_blue") || lower.contains("flaticon.com") || lower.contains("encrypted-tbn0")) {
+                    t.setImage(null);
+                    teacherRepository.save(t);
+                } else if (img.contains("Southeast University_files/")) {
+                    String fileName = img.substring(img.indexOf("Southeast University_files/") + "Southeast University_files/".length()).trim();
+                    if (!fileName.isEmpty()) {
+                        t.setImage("https://ums-local.seu.edu.bd/file-server/v/2.0.0/profile-picture/" + fileName);
+                        teacherRepository.save(t);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Failed to normalize legacy teacher image URLs in DB: {}", e.getMessage());
+        }
     }
 
     private void purgeNonCseDummyCourses() {
