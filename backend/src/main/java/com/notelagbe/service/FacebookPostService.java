@@ -25,6 +25,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Super Admin Facebook Page Auto-Post & Gemini AI Caption Service.
@@ -44,6 +45,9 @@ public class FacebookPostService {
     private final ResourceRepository resourceRepository;
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
+    private final Map<String, CachedPageToken> pageTokenCache = new ConcurrentHashMap<>();
+
+    private record CachedPageToken(String token, long expiresAtMs) {}
 
     @Value("${FACEBOOK_PAGE_ID:}")
     private String facebookPageId;
@@ -163,6 +167,7 @@ public class FacebookPostService {
             throw new ApiException("Facebook post caption cannot be empty.", HttpStatus.BAD_REQUEST);
         }
 
+        boolean isJpeg = imageBase64 != null && imageBase64.startsWith("data:image/jpeg");
         byte[] imageBytes = decodeBase64Png(imageBase64);
 
         boolean scheduled = scheduleOffsetMinutes != null && scheduleOffsetMinutes >= 10;
@@ -171,7 +176,7 @@ public class FacebookPostService {
         try {
             String effectivePageToken = resolveEffectivePageAccessToken(pageId, accessToken);
             String boundary = "----NoteLagbeBoundary" + UUID.randomUUID().toString().replace("-", "");
-            byte[] bodyBytes = buildMultipartPhotoPayload(boundary, effectivePageToken, cleanCaption, imageBytes, scheduled, scheduledEpochSeconds);
+            byte[] bodyBytes = buildMultipartPhotoPayload(boundary, effectivePageToken, cleanCaption, imageBytes, isJpeg, scheduled, scheduledEpochSeconds);
 
             HttpRequest request = HttpRequest.newBuilder()
                     .uri(URI.create(GRAPH_API_BASE + "/" + URLEncoder.encode(pageId, StandardCharsets.UTF_8) + "/photos"))
@@ -441,6 +446,7 @@ public class FacebookPostService {
             String accessToken,
             String caption,
             byte[] imageBytes,
+            boolean isJpeg,
             boolean scheduled,
             long scheduledEpochSeconds) throws Exception {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
@@ -452,9 +458,11 @@ public class FacebookPostService {
         } else {
             writeFormField(out, boundary, "published", "true");
         }
+        String fileName = isJpeg ? "notelagbe-thumbnail.jpg" : "notelagbe-thumbnail.png";
+        String mimeType = isJpeg ? "image/jpeg" : "image/png";
         out.write(("--" + boundary + "\r\n").getBytes(StandardCharsets.UTF_8));
-        out.write("Content-Disposition: form-data; name=\"source\"; filename=\"notelagbe-thumbnail.png\"\r\n".getBytes(StandardCharsets.UTF_8));
-        out.write("Content-Type: image/png\r\n\r\n".getBytes(StandardCharsets.UTF_8));
+        out.write(("Content-Disposition: form-data; name=\"source\"; filename=\"" + fileName + "\"\r\n").getBytes(StandardCharsets.UTF_8));
+        out.write(("Content-Type: " + mimeType + "\r\n\r\n").getBytes(StandardCharsets.UTF_8));
         out.write(imageBytes);
         out.write("\r\n".getBytes(StandardCharsets.UTF_8));
         out.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
@@ -489,12 +497,19 @@ public class FacebookPostService {
     }
 
     private String resolveEffectivePageAccessToken(String pageId, String rawToken) {
+        String cacheKey = pageId + ":" + rawToken.hashCode();
+        CachedPageToken cached = pageTokenCache.get(cacheKey);
+        long now = System.currentTimeMillis();
+        if (cached != null && now < cached.expiresAtMs()) {
+            return cached.token();
+        }
+
         try {
             String url = GRAPH_API_BASE + "/" + URLEncoder.encode(pageId, StandardCharsets.UTF_8)
                     + "?fields=access_token&access_token=" + URLEncoder.encode(rawToken, StandardCharsets.UTF_8);
             HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create(url))
-                    .timeout(Duration.ofSeconds(8))
+                    .timeout(Duration.ofSeconds(6))
                     .GET()
                     .build();
             HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
@@ -502,7 +517,9 @@ public class FacebookPostService {
                 JsonNode json = objectMapper.readTree(res.body());
                 String pageTok = json.path("access_token").asText("");
                 if (!pageTok.isBlank()) {
-                    return pageTok.trim();
+                    String resolved = pageTok.trim();
+                    pageTokenCache.put(cacheKey, new CachedPageToken(resolved, now + 6L * 3600_000L));
+                    return resolved;
                 }
             }
         } catch (Exception ignored) {}
@@ -512,7 +529,7 @@ public class FacebookPostService {
                     + URLEncoder.encode(rawToken, StandardCharsets.UTF_8);
             HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create(accountsUrl))
-                    .timeout(Duration.ofSeconds(8))
+                    .timeout(Duration.ofSeconds(6))
                     .GET()
                     .build();
             HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
@@ -522,7 +539,11 @@ public class FacebookPostService {
                     for (JsonNode item : data) {
                         if (pageId.equals(item.path("id").asText(""))) {
                             String tok = item.path("access_token").asText("");
-                            if (!tok.isBlank()) return tok.trim();
+                            if (!tok.isBlank()) {
+                                String resolved = tok.trim();
+                                pageTokenCache.put(cacheKey, new CachedPageToken(resolved, now + 6L * 3600_000L));
+                                return resolved;
+                            }
                         }
                     }
                 }

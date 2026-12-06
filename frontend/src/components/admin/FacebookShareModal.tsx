@@ -19,7 +19,7 @@ import {
   Link2Off,
 } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { api, getToken } from "@/lib/api";
 import { formatSemesterDisplay } from "@/lib/academicSemester";
 
 interface FacebookShareModalProps {
@@ -458,6 +458,51 @@ export default function FacebookShareModal({
       if (!resource?.id) return;
       setGeneratingAi(true);
       try {
+        // 1. Try fast Vercel Next.js Gemini route first (< 1s)
+        const token = getToken();
+        if (token) {
+          try {
+            const vercelRes = await fetch("/api/ai/facebook-caption", {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({
+                courseCode: resource?.course?.code || resource?.courseCode || "SEU",
+                courseTitle: resource?.course?.title || resource?.title || "Course Archive",
+                materialTitle: resource?.title || "",
+                materialType: formatTypeLabel(resource?.type),
+                faculty: resource?.teacher
+                  ? `${resource.teacher.name}${resource.teacher.initial ? ` [${resource.teacher.initial}]` : ""}`
+                  : "Department Faculty",
+                semester: formatSemesterDisplay(resource?.semesterName, resource?.academicYear) || "Current Semester",
+                department: resource?.department || resource?.course?.department || "CSE",
+                contributorName: resource?.contributorName || "",
+                tone: selectedTone,
+                language: selectedLang,
+                includeLinks: withLinks,
+              }),
+            });
+            if (vercelRes.ok) {
+              const vData = await vercelRes.json();
+              if (vData?.source === "gemini_ai" && vData?.caption) {
+                setCaption(vData.caption);
+                setCaptionSource("gemini_ai");
+                if (manualTrigger) {
+                  toast.success(
+                    selectedLang === "bn"
+                      ? "✨ Gemini AI দিয়ে বাংলা ক্যাপশন তৈরি হয়েছে!"
+                      : "✨ Gemini AI caption generated!"
+                  );
+                }
+                return;
+              }
+            }
+          } catch {}
+        }
+
+        // 2. Fallback to Render Spring Boot Gemini endpoint
         const res = await api.admin.generateFacebookCaption(resource.id, {
           tone: selectedTone,
           language: selectedLang,
@@ -559,7 +604,8 @@ export default function FacebookShareModal({
     }
     setPublishing(true);
     try {
-      const imageBase64 = canvasRef.current.toDataURL("image/png");
+      // Export high-quality JPEG (~80KB vs ~1MB PNG) for 10x faster upload & Facebook Graph API publishing
+      const imageBase64 = canvasRef.current.toDataURL("image/jpeg", 0.92);
       const res = await api.admin.publishResourceToFacebook(resource.id, {
         caption: caption.trim(),
         imageBase64,
