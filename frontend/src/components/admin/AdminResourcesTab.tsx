@@ -349,7 +349,7 @@ export default function AdminResourcesTab({
 
             {isSuperAdmin && (
               <div className="w-full sm:w-auto flex flex-col sm:flex-row items-stretch sm:items-center gap-2 sm:gap-1.5 p-2 sm:p-1 rounded-2xl bg-purple-500/10 border border-purple-500/30 shadow-xs min-w-0">
-                <div className="w-full sm:w-64 md:w-72 min-w-0">
+                <div className="w-full sm:w-52 xl:w-64 min-w-0">
                   <SearchableTeacherSelect
                     value={facultyFilterForMaterials !== "ALL" && facultyFilterForMaterials ? Number(facultyFilterForMaterials) : ""}
                     onChange={(val) => setFacultyFilterForMaterials(val ? String(val) : "ALL")}
@@ -553,12 +553,12 @@ export default function AdminResourcesTab({
           <table className="w-full text-left text-xs">
             <thead className="bg-slate-50 dark:bg-slate-900/80 border-b border-slate-200 dark:border-slate-800 text-slate-600 dark:text-slate-400 font-bold uppercase tracking-wider text-[10px]">
               <tr>
-                <th className="px-6 py-4">Course &amp; Dept</th>
-                <th className="px-6 py-4">Material Title &amp; Format</th>
-                <th className="px-6 py-4">Assigned Faculty</th>
-                <th className="px-6 py-4">Category</th>
-                <th className="px-6 py-4">Semester</th>
-                <th className="px-6 py-4 text-right">Actions</th>
+                <th className="px-3 lg:px-4 py-3.5 whitespace-nowrap">Course &amp; Dept</th>
+                <th className="px-3 lg:px-4 py-3.5 whitespace-nowrap">Material Title &amp; Format</th>
+                <th className="px-3 lg:px-4 py-3.5 whitespace-nowrap">Assigned Faculty</th>
+                <th className="px-3 lg:px-4 py-3.5 whitespace-nowrap">Category</th>
+                <th className="px-3 lg:px-4 py-3.5 whitespace-nowrap">Semester</th>
+                <th className="px-3 lg:px-4 py-3.5 text-right whitespace-nowrap">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-medium">
@@ -569,25 +569,25 @@ export default function AdminResourcesTab({
                   const deptBadgeClass = getDeptColorClass(resDept);
                   return (
                     <tr key={r.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/40 transition-colors">
-                      <td className="px-6 py-4">
-                        <div className="flex items-center gap-2.5">
+                      <td className="px-3 lg:px-4 py-3.5">
+                        <div className="flex items-center gap-2">
                           <div className="flex flex-col gap-1 shrink-0">
-                            <span className="font-mono font-black text-xs px-2 py-0.5 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 text-center">{r.course?.code || "GEN"}</span>
-                            <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border text-center ${deptBadgeClass}`}>{resDept}</span>
+                            <span className="font-mono font-black text-[11px] px-2 py-0.5 rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 text-center whitespace-nowrap">{r.course?.code || "GEN"}</span>
+                            <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded border text-center whitespace-nowrap ${deptBadgeClass}`}>{resDept}</span>
                           </div>
                           <div className="min-w-0">
-                            <p className="font-bold text-slate-900 dark:text-white truncate max-w-[140px] sm:max-w-xs" title={r.course?.title}>{r.course?.title || "General Course"}</p>
-                            <p className="text-[10px] text-slate-400 font-mono mt-0.5">{r.course?.credits || 3.0} Credits {r.course?.isLab ? "• Lab Course" : ""}</p>
+                            <p className="font-bold text-slate-900 dark:text-white truncate max-w-[130px] xl:max-w-[190px]" title={r.course?.title}>{r.course?.title || "General Course"}</p>
+                            <p className="text-[10px] text-slate-400 font-mono mt-0.5 whitespace-nowrap">{r.course?.credits || 3.0} Credits {r.course?.isLab ? "• Lab Course" : ""}</p>
                           </div>
                         </div>
                       </td>
 
-                      <td className="px-6 py-4">
+                      <td className="px-3 lg:px-4 py-3.5">
                         <div className="space-y-1">
-                          <p className="font-bold text-slate-900 dark:text-white max-w-xs sm:max-w-md truncate" title={r.title}>{r.title}</p>
-                          <div className="flex items-center gap-2 text-[10px] text-slate-400">
+                          <p className="font-bold text-slate-900 dark:text-white max-w-[160px] xl:max-w-[230px] truncate" title={r.title}>{r.title}</p>
+                          <div className="flex items-center gap-2 text-[10px] text-slate-400 whitespace-nowrap">
                             <span className="flex items-center gap-1 font-mono">
-                              <FileText className="w-3 h-3 text-slate-400" />
+                              <FileText className="w-3 h-3 text-slate-400 shrink-0" />
                               <span>{isImageFile(r.fileUrl) ? "Image Asset" : r.fileUrl?.includes("drive.google.com") ? "Google Drive" : "PDF Document"}</span>
                             </span>
                             {(r.fileUrl || r.id) && (
@@ -596,7 +596,7 @@ export default function AdminResourcesTab({
                                 onClick={() => setViewingResource(r)}
                                 className="text-blue-600 dark:text-blue-400 hover:underline inline-flex items-center gap-1 font-semibold cursor-pointer"
                               >
-                                <Eye className="w-3 h-3" />
+                                <Eye className="w-3 h-3 shrink-0" />
                                 <span>View &amp; Fix</span>
                               </button>
                             )}
@@ -604,17 +604,17 @@ export default function AdminResourcesTab({
                         </div>
                       </td>
 
-                      <td className="px-6 py-4">
+                      <td className="px-3 lg:px-4 py-3.5">
                         {r.teacher ? (
                           <div className="flex items-center gap-2">
                             <div className="w-7 h-7 rounded-xl bg-purple-600/10 text-purple-600 dark:text-purple-400 border border-purple-500/20 font-bold text-xs flex items-center justify-center shrink-0">
                               {r.teacher.initial ? r.teacher.initial.slice(0, 2) : r.teacher.name?.charAt(0)}
                             </div>
                             <div className="min-w-0">
-                              <span className="text-slate-800 dark:text-slate-200 font-semibold block truncate max-w-[130px]">{r.teacher.name}</span>
-                              <div className="flex items-center gap-1 text-[10px] text-slate-400">
+                              <span className="text-slate-800 dark:text-slate-200 font-semibold block truncate max-w-[120px] xl:max-w-[160px]" title={r.teacher.name}>{r.teacher.name}</span>
+                              <div className="flex items-center gap-1 text-[10px] text-slate-400 whitespace-nowrap">
                                 {r.teacher.initial && <span className="font-mono text-purple-600 dark:text-purple-400">[{r.teacher.initial}]</span>}
-                                {r.teacher.room && <span>• Rm {r.teacher.room}</span>}
+                                {r.teacher.room && <span className="truncate max-w-[85px] xl:max-w-[115px]">• Rm {r.teacher.room}</span>}
                               </div>
                             </div>
                             {isSuperAdmin && r.teacher?.id && (
@@ -629,34 +629,34 @@ export default function AdminResourcesTab({
                             )}
                           </div>
                         ) : (
-                          <span className="text-slate-400 italic text-[11px]">General / Dept Shared</span>
+                          <span className="text-slate-400 italic text-[11px] whitespace-nowrap">General / Dept Shared</span>
                         )}
                       </td>
 
-                      <td className="px-6 py-4">
-                        <span className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold border inline-block ${typeBadge.className}`}>{typeBadge.label}</span>
+                      <td className="px-3 lg:px-4 py-3.5 whitespace-nowrap">
+                        <span className={`px-2.5 py-1 rounded-lg text-[10px] font-extrabold border inline-block whitespace-nowrap ${typeBadge.className}`}>{typeBadge.label}</span>
                       </td>
 
-                      <td className="px-6 py-4">
-                        <span className="font-mono text-xs text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                      <td className="px-3 lg:px-4 py-3.5 whitespace-nowrap">
+                        <span className="font-mono text-xs text-slate-700 dark:text-slate-300 px-2 py-0.5 rounded-md bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 whitespace-nowrap inline-block">
                           {formatSemesterDisplay(r.semesterName, r.academicYear)}
                         </span>
                       </td>
 
-                      <td className="px-6 py-4 text-right">
-                        <div className="flex items-center justify-end gap-1.5">
-                          <button type="button" onClick={() => openCourseVideoModal(r.teacher?.id, r.course?.code)} className="p-2 rounded-xl text-slate-500 hover:text-red-600 hover:bg-red-500/10 dark:text-slate-400 dark:hover:text-red-400 dark:hover:bg-red-950/40 transition-colors cursor-pointer" title={`Manage Video Lecture for ${r.course?.code || "Course"} (${r.teacher?.name || "Faculty"})`}>
+                      <td className="px-3 lg:px-4 py-3.5 text-right whitespace-nowrap">
+                        <div className="flex items-center justify-end gap-1">
+                          <button type="button" onClick={() => openCourseVideoModal(r.teacher?.id, r.course?.code)} className="p-1.5 rounded-xl text-slate-500 hover:text-red-600 hover:bg-red-500/10 dark:text-slate-400 dark:hover:text-red-400 dark:hover:bg-red-950/40 transition-colors cursor-pointer" title={`Manage Video Lecture for ${r.course?.code || "Course"} (${r.teacher?.name || "Faculty"})`}>
                             <Video className="w-4 h-4" />
                           </button>
                           {(r.fileUrl || r.id) && (
-                            <button type="button" onClick={() => setViewingResource(r)} className="p-2 rounded-xl text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-blue-400 dark:hover:bg-slate-800 transition-colors cursor-pointer" title="View, Rotate & Fix Orientation">
+                            <button type="button" onClick={() => setViewingResource(r)} className="p-1.5 rounded-xl text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-blue-400 dark:hover:bg-slate-800 transition-colors cursor-pointer" title="View, Rotate & Fix Orientation">
                               <Eye className="w-4 h-4" />
                             </button>
                           )}
-                          <button onClick={() => openEditResourceModal(r)} className="p-2 rounded-xl text-slate-500 hover:text-amber-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-amber-400 dark:hover:bg-slate-800 transition-colors" title="Edit Material">
+                          <button onClick={() => openEditResourceModal(r)} className="p-1.5 rounded-xl text-slate-500 hover:text-amber-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-amber-400 dark:hover:bg-slate-800 transition-colors" title="Edit Material">
                             <Edit3 className="w-4 h-4" />
                           </button>
-                          <button onClick={() => handleDeleteResource(r.id)} className="p-2 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-rose-400 dark:hover:bg-slate-800 transition-colors" title="Delete Permanently">
+                          <button onClick={() => handleDeleteResource(r.id)} className="p-1.5 rounded-xl text-slate-500 hover:text-rose-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-rose-400 dark:hover:bg-slate-800 transition-colors" title="Delete Permanently">
                             <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
