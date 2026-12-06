@@ -892,6 +892,11 @@ function sortMaterialsBySemesterDesc(materials: any[]): any[] {
         list.push(r.teacher);
       }
     });
+    list.sort((a: any, b: any) => {
+      const nameCmp = String(a?.name || "").localeCompare(String(b?.name || ""), undefined, { sensitivity: "base" });
+      if (nameCmp !== 0) return nameCmp;
+      return Number(a?.id || 0) - Number(b?.id || 0);
+    });
     return list;
   })();
 

@@ -363,7 +363,10 @@ public class CourseService {
             }
 
             return dto;
-        }).toList();
+        }).sorted(java.util.Comparator
+                .comparing((TeacherBriefDto d) -> d.getName() != null ? d.getName().toLowerCase() : "")
+                .thenComparing(d -> d.getId() != null ? d.getId() : 0L))
+        .toList();
 
         res.setTeachers(teacherDtos);
 
@@ -491,7 +494,10 @@ public class CourseService {
             }
 
             return dto;
-        }).toList();
+        }).sorted(java.util.Comparator
+                .comparing((TeacherBriefDto d) -> d.getName() != null ? d.getName().toLowerCase() : "")
+                .thenComparing(d -> d.getId() != null ? d.getId() : 0L))
+        .toList();
 
         res.setTeachers(teacherDtos);
 
