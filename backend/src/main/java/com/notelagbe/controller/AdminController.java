@@ -71,6 +71,9 @@ public class AdminController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private SeuOfficialSyncService seuOfficialSyncService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.notelagbe.service.FacebookPostService facebookPostService;
+
     public AdminController(AdminService adminService,
                            PaymentService paymentService,
                            ContributionService contributionService,
@@ -1647,5 +1650,54 @@ public class AdminController {
                 formatActorPrefix(actor) + " triggered full live sync from official Southeast University portals (seu.edu.bd/programs, curriculum, faculty, calendar)");
         evictAnalyticsCache();
         return ResponseEntity.ok(report);
+    }
+
+    // ==========================================
+    // Super Admin Facebook Page Auto-Post & AI Caption
+    // ==========================================
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @GetMapping("/facebook/status")
+    public ResponseEntity<Map<String, Object>> getFacebookConfigStatus() {
+        if (facebookPostService == null) {
+            return ResponseEntity.ok(Map.of("configured", false));
+        }
+        return ResponseEntity.ok(facebookPostService.getConfigStatus());
+    }
+
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PostMapping("/resources/{id}/facebook-caption")
+    public ResponseEntity<Map<String, Object>> generateFacebookCaption(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, Object> body) {
+        if (facebookPostService == null) {
+            throw new ApiException("Facebook Post service unavailable.", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        String tone = body != null && body.get("tone") != null ? String.valueOf(body.get("tone")) : "professional";
+        String siteBaseUrl = body != null && body.get("siteBaseUrl") != null ? String.valueOf(body.get("siteBaseUrl")) : null;
+        return ResponseEntity.ok(facebookPostService.generateAiCaption(id, tone, siteBaseUrl));
+    }
+
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PostMapping("/resources/{id}/facebook-publish")
+    public ResponseEntity<Map<String, Object>> publishResourceToFacebook(
+            @PathVariable Long id,
+            @RequestBody Map<String, Object> body,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        if (facebookPostService == null) {
+            throw new ApiException("Facebook Post service unavailable.", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        String caption = body != null && body.get("caption") != null ? String.valueOf(body.get("caption")) : "";
+        String imageBase64 = body != null && body.get("imageBase64") != null ? String.valueOf(body.get("imageBase64")) : "";
+        Integer scheduleOffsetMinutes = null;
+        if (body != null && body.get("scheduleOffsetMinutes") != null) {
+            try {
+                scheduleOffsetMinutes = Integer.parseInt(String.valueOf(body.get("scheduleOffsetMinutes")));
+            } catch (NumberFormatException ignored) {}
+        }
+        User actor = resolveActor(userDetails);
+        Map<String, Object> result = facebookPostService.publishResourceToFacebook(id, caption, imageBase64, scheduleOffsetMinutes);
+        logAdminAction(actor, "FACEBOOK_AUTO_POST", "RESOURCE",
+                formatActorPrefix(actor) + " shared academic resource #" + id + " to NoteLagbe Facebook Page (postId=" + result.get("postId") + ")");
+        return ResponseEntity.ok(result);
     }
 }

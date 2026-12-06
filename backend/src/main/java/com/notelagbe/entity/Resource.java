@@ -64,6 +64,11 @@ public class Resource {
 
     private LocalDateTime createdAt = LocalDateTime.now();
 
+    @Column(length = 128)
+    private String fbPostId;
+
+    private LocalDateTime fbPostedAt;
+
     public Resource() {}
 
     public Long getId() { return id; }
@@ -129,6 +134,12 @@ public class Resource {
 
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
+
+    public String getFbPostId() { return fbPostId; }
+    public void setFbPostId(String fbPostId) { this.fbPostId = fbPostId; }
+
+    public LocalDateTime getFbPostedAt() { return fbPostedAt; }
+    public void setFbPostedAt(LocalDateTime fbPostedAt) { this.fbPostedAt = fbPostedAt; }
 
     @com.fasterxml.jackson.annotation.JsonProperty("contributorName")
     public String getContributorName() {

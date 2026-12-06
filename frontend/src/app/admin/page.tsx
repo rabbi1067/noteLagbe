@@ -4,6 +4,7 @@ import dynamic from "next/dynamic";
 const AdminAnalyticsView = dynamic(() => import("@/components/AdminAnalyticsView"), { ssr: false });
 const AdminAdvisingManager = dynamic(() => import("@/components/AdminAdvisingManager"), { ssr: false });
 const AdminSectionGroupsManager = dynamic(() => import("@/components/AdminSectionGroupsManager"), { ssr: false });
+const FacebookShareModal = dynamic(() => import("@/components/admin/FacebookShareModal"), { ssr: false });
 import { getCurrentAcademicSemester, buildConciseAcademicTitle, formatSemesterDisplay } from "@/lib/academicSemester";
 import { formatDhaka12HourDateTime, formatDhakaDate } from "@/lib/dateTime";
 
@@ -724,6 +725,7 @@ export default function AdminDashboardPage() {
   const [showResourceModal, setShowResourceModal] = useState(false);
   const [editingResource, setEditingResource] = useState<any | null>(null);
   const [viewingResource, setViewingResource] = useState<any | null>(null);
+  const [fbShareResource, setFbShareResource] = useState<any | null>(null);
   const [resDeptFilter, setResDeptFilter] = useState("ALL");
   const [resCourseCode, setResCourseCode] = useState("");
   const [resTeacherId, setResTeacherId] = useState<number | "">("");
@@ -6891,6 +6893,7 @@ export default function AdminDashboardPage() {
               getDeptColorClass={getDeptColorClass}
               isImageFile={isImageFile}
               setViewingResource={setViewingResource}
+              onOpenFacebookShare={isSuperAdmin ? setFbShareResource : undefined}
               openEditResourceModal={openEditResourceModal}
               handleDeleteResource={handleDeleteResource}
               resourcePage={safeResourcePage}
@@ -10070,6 +10073,22 @@ export default function AdminDashboardPage() {
         setViewingResource={setViewingResource}
         savingResource={savingResource}
       />
+
+      {isSuperAdmin && fbShareResource && (
+        <FacebookShareModal
+          resource={fbShareResource}
+          onClose={() => setFbShareResource(null)}
+          onPublished={(resId, postId, fbPostedAt) => {
+            setResources((prev) =>
+              prev.map((item) =>
+                item.id === resId
+                  ? { ...item, fbPostId: postId, fbPostedAt: fbPostedAt || new Date().toISOString() }
+                  : item
+              )
+            );
+          }}
+        />
+      )}
 
       <AdminCourseModal
         showCourseModal={showCourseModal}

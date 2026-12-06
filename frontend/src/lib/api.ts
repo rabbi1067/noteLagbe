@@ -1200,6 +1200,43 @@ export const api = {
       request<any>(`/admin/departments/${encodeURIComponent(code)}`, { method: "DELETE" }),
     getSeuSyncStatus: () => request<any>("/admin/seu-sync/status"),
     runSeuOfficialSync: () => request<any>("/admin/seu-sync/run", { method: "POST" }),
+    getFacebookStatus: () =>
+      request<{
+        configured: boolean;
+        pageIdMasked?: string;
+        pageUrl?: string;
+        contactEmail?: string;
+        siteUrl?: string;
+        geminiConfigured?: boolean;
+      }>("/admin/facebook/status"),
+    generateFacebookCaption: (
+      resourceId: number,
+      data: { tone?: string; siteBaseUrl?: string }
+    ) =>
+      request<{
+        caption: string;
+        source: string;
+        tone: string;
+        courseCode: string;
+        courseUrl: string;
+      }>(`/admin/resources/${resourceId}/facebook-caption`, {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
+    publishResourceToFacebook: (
+      resourceId: number,
+      data: { caption: string; imageBase64: string; scheduleOffsetMinutes?: number | null }
+    ) =>
+      request<{
+        success: boolean;
+        postId: string;
+        scheduled: boolean;
+        fbPostedAt?: string;
+        message?: string;
+      }>(`/admin/resources/${resourceId}/facebook-publish`, {
+        method: "POST",
+        body: JSON.stringify(data),
+      }),
     createCourse: (data: any) =>
       request<any>("/admin/courses", { method: "POST", body: JSON.stringify(data) }),
     updateCourse: (code: string, data: any) =>

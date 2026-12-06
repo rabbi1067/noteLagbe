@@ -1303,4 +1303,62 @@ class ProductionAuditHardeningTest {
         assertEquals("hasAnyRole('ADMIN', 'SUPER_ADMIN')",
                 syncRunMethod.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
     }
+
+    @Test
+    void facebookAutoPostRespectsSuperAdminSecurityGeneratesCaptionAndMasksSecrets() throws Exception {
+        Course course = new Course();
+        course.setCode("CSE241");
+        course.setTitle("Data Structures");
+        course.setDepartment("CSE");
+
+        Teacher teacher = new Teacher();
+        teacher.setId(55L);
+        teacher.setName("Md. Robiul Islam");
+        teacher.setInitial("RI");
+
+        Resource res = new Resource();
+        res.setId(88L);
+        res.setTitle("CSE241 Final Question");
+        res.setType(ResourceType.FINAL_QUESTION);
+        res.setSemesterName("Spring 2026");
+        res.setDepartment("CSE");
+        res.setCourse(course);
+        res.setTeacher(teacher);
+
+        when(resourceRepository.findById(88L)).thenReturn(Optional.of(res));
+
+        FacebookPostService fbService = new FacebookPostService(resourceRepository, new ObjectMapper());
+
+        // 1. Without env vars, getConfigStatus masks safely and reports unconfigured
+        Map<String, Object> unconfiguredStatus = fbService.getConfigStatus();
+        assertEquals(Boolean.FALSE, unconfiguredStatus.get("configured"));
+        assertEquals("info.notelagbe@gmail.com", unconfiguredStatus.get("contactEmail"));
+
+        // 2. Fallback AI-ready caption always includes direct course URL, contact email & FB link
+        Map<String, Object> cap = fbService.generateAiCaption(88L, "professional", "https://note-lagbe-sandy.vercel.app");
+        String captionText = String.valueOf(cap.get("caption"));
+        assertTrue(captionText.contains("https://note-lagbe-sandy.vercel.app/courses/CSE241"));
+        assertTrue(captionText.contains("info.notelagbe@gmail.com"));
+        assertTrue(captionText.contains("https://www.facebook.com/profile.php?id=61596670302773"));
+
+        // 3. Publish rejects cleanly with BAD_REQUEST if FACEBOOK_PAGE_ID / TOKEN env vars are missing
+        ApiException missingCredsErr = assertThrows(ApiException.class,
+                () -> fbService.publishResourceToFacebook(88L, captionText, "data:image/png;base64,iVBORw0KGgo=", null));
+        assertEquals(org.springframework.http.HttpStatus.BAD_REQUEST, missingCredsErr.getStatus());
+
+        // 4. All Facebook AdminController endpoints enforce strict ROLE_SUPER_ADMIN
+        var fbStatusMethod = com.notelagbe.controller.AdminController.class.getMethod("getFacebookConfigStatus");
+        assertEquals("hasRole('SUPER_ADMIN')",
+                fbStatusMethod.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
+
+        var fbCapMethod = com.notelagbe.controller.AdminController.class.getMethod(
+                "generateFacebookCaption", Long.class, Map.class);
+        assertEquals("hasRole('SUPER_ADMIN')",
+                fbCapMethod.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
+
+        var fbPubMethod = com.notelagbe.controller.AdminController.class.getMethod(
+                "publishResourceToFacebook", Long.class, Map.class, com.notelagbe.security.CustomUserDetails.class);
+        assertEquals("hasRole('SUPER_ADMIN')",
+                fbPubMethod.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
+    }
 }

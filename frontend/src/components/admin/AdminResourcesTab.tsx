@@ -60,6 +60,7 @@ interface AdminResourcesTabProps {
   getDeptColorClass: (dept?: string) => string;
   isImageFile: (url?: string | null) => boolean;
   setViewingResource: React.Dispatch<React.SetStateAction<any | null>>;
+  onOpenFacebookShare?: (res: any) => void;
   openEditResourceModal: (res: any) => void;
   handleDeleteResource: (id: number) => void;
   resourcePage: number;
@@ -103,6 +104,7 @@ export default function AdminResourcesTab({
   getDeptColorClass,
   isImageFile,
   setViewingResource,
+  onOpenFacebookShare,
   openEditResourceModal,
   handleDeleteResource,
   resourcePage,
@@ -648,9 +650,23 @@ export default function AdminResourcesTab({
                           <button type="button" onClick={() => openCourseVideoModal(r.teacher?.id, r.course?.code)} className="p-2 rounded-xl text-slate-500 hover:text-red-600 hover:bg-red-500/10 dark:text-slate-400 dark:hover:text-red-400 dark:hover:bg-red-950/40 transition-colors cursor-pointer" title={`Manage Video Lecture for ${r.course?.code || "Course"} (${r.teacher?.name || "Faculty"})`}>
                             <Video className="w-4 h-4" />
                           </button>
-                          {(r.fileUrl || r.id) && (
-                            <button type="button" onClick={() => setViewingResource(r)} className="p-2 rounded-xl text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-blue-400 dark:hover:bg-slate-800 transition-colors cursor-pointer" title="View, Rotate & Fix Orientation">
-                              <Eye className="w-4 h-4" />
+                          {isSuperAdmin && onOpenFacebookShare && (
+                            <button
+                              type="button"
+                              onClick={() => onOpenFacebookShare(r)}
+                              className={`relative p-2 rounded-xl transition-colors cursor-pointer ${
+                                r.fbPostId
+                                  ? "text-[#1877F2] bg-[#1877F2]/10 hover:bg-[#1877F2]/20"
+                                  : "text-slate-500 hover:text-[#1877F2] hover:bg-[#1877F2]/10 dark:text-slate-400 dark:hover:text-[#60A5FA] dark:hover:bg-[#1877F2]/15"
+                              }`}
+                              title={r.fbPostId ? "Shared on NoteLagbe Facebook Page (Click to Re-Share)" : "Share to NoteLagbe Facebook Page"}
+                            >
+                              <svg className="w-4 h-4 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+                                <path d="M22 12.06C22 6.5 17.52 2 12 2S2 6.5 2 12.06c0 5.02 3.66 9.18 8.44 9.94v-7.03H7.9v-2.91h2.54V9.85c0-2.52 1.49-3.91 3.78-3.91 1.09 0 2.24.2 2.24.2v2.47h-1.26c-1.24 0-1.63.78-1.63 1.57v1.88h2.78l-.44 2.91h-2.34V22c4.78-.76 8.43-4.92 8.43-9.94Z" />
+                              </svg>
+                              {r.fbPostId && (
+                                <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                              )}
                             </button>
                           )}
                           <button onClick={() => openEditResourceModal(r)} className="p-2 rounded-xl text-slate-500 hover:text-amber-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-amber-400 dark:hover:bg-slate-800 transition-colors" title="Edit Material">
