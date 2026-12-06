@@ -78,13 +78,16 @@ public class ChatService {
     @jakarta.annotation.PostConstruct
     @Transactional
     public void sanitizeHistoricalAdminMessages() {
-        // Ensure legacy PostgreSQL NOT NULL constraint on sender_email is dropped so masked staff messages persist cleanly
+        // Ensure legacy TiDB/MySQL/PostgreSQL NOT NULL constraint on sender_email is dropped cleanly
         if (jdbcTemplate != null) {
-            try {
-                jdbcTemplate.execute("ALTER TABLE chat_messages ALTER COLUMN sender_email DROP NOT NULL");
-            } catch (Exception pgEx) {
+            for (String ddl : List.of(
+                    "ALTER TABLE chat_messages MODIFY COLUMN sender_email VARCHAR(255) NULL",
+                    "ALTER TABLE chat_messages ALTER COLUMN sender_email DROP NOT NULL",
+                    "ALTER TABLE chat_messages ALTER COLUMN sender_email SET NULL"
+            )) {
                 try {
-                    jdbcTemplate.execute("ALTER TABLE chat_messages ALTER COLUMN sender_email SET NULL");
+                    jdbcTemplate.execute(ddl);
+                    break;
                 } catch (Exception ignored) {}
             }
         }
@@ -254,9 +257,10 @@ public class ChatService {
         ChatMessage msg = new ChatMessage();
         msg.setSender(sender);
         if (isStaff) {
-            // Mask personal admin details completely for system security and staff privacy
+            // Mask personal admin details completely (use non-personal system marker in DB to satisfy legacy NOT NULL columns cleanly;
+            // ChatMessageDto always masks senderEmail to null in API responses)
             msg.setSenderName("NoteLagbe Admin");
-            msg.setSenderEmail(null);
+            msg.setSenderEmail("admin@notelagbe.system");
             msg.setSenderAvatarUrl(null);
         } else {
             msg.setSenderName(sender.getName());
@@ -363,7 +367,7 @@ public class ChatService {
         msg.setSender(sender);
         if (isStaff) {
             msg.setSenderName("NoteLagbe Admin");
-            msg.setSenderEmail(null);
+            msg.setSenderEmail("admin@notelagbe.system");
             msg.setSenderAvatarUrl(null);
         } else {
             msg.setSenderName(sender.getName());
@@ -435,7 +439,7 @@ public class ChatService {
         msg.setSender(sender);
         if (isStaff) {
             msg.setSenderName("NoteLagbe Admin");
-            msg.setSenderEmail(null);
+            msg.setSenderEmail("admin@notelagbe.system");
             msg.setSenderAvatarUrl(null);
         } else {
             msg.setSenderName(sender.getName());

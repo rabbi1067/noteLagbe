@@ -303,10 +303,10 @@ class ChatRetentionAndOrderingTest {
 
         when(inputSanitizationService.sanitizeAndValidateChatMessage(anyString()))
                 .thenAnswer(inv -> inv.getArgument(0));
-        when(chatMessageRepository.saveAndFlush(any(ChatMessage.class)))
-                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("null value in column sender_email violates not-null constraint"));
-        when(chatMessageRepository.save(any(ChatMessage.class))).thenAnswer(inv -> {
+        when(chatMessageRepository.saveAndFlush(any(ChatMessage.class))).thenAnswer(inv -> {
             ChatMessage m = inv.getArgument(0);
+            assertNotNull(m.getSenderEmail(), "Staff chat entity must avoid null senderEmail that poisons @Transactional sessions on legacy NOT NULL tables");
+            assertNotEquals("superadmin@seu.edu.bd", m.getSenderEmail(), "Staff personal email must never be persisted in chat_messages");
             m.setId(777L);
             return m;
         });
