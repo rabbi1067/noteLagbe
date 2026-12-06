@@ -80,11 +80,12 @@ public class FacebookPostService {
         return status;
     }
 
-    public Map<String, Object> generateAiCaption(Long resourceId, String tone, String siteBaseUrl) {
+    public Map<String, Object> generateAiCaption(Long resourceId, String tone, String language, String siteBaseUrl) {
         Resource resource = resourceRepository.findById(resourceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Resource not found: " + resourceId));
 
         String cleanTone = (tone != null && !tone.isBlank()) ? tone.trim().toLowerCase(Locale.ROOT) : "professional";
+        String cleanLang = (language != null && "bn".equalsIgnoreCase(language.trim())) ? "bn" : "en";
         String cleanBase = normalizeSiteUrl(siteBaseUrl);
         String courseCode = resource.getCourse() != null && resource.getCourse().getCode() != null
                 ? resource.getCourse().getCode().trim().toUpperCase(Locale.ROOT)
@@ -110,7 +111,7 @@ public class FacebookPostService {
         String courseUrl = cleanBase + "/courses/" + URLEncoder.encode(courseCode, StandardCharsets.UTF_8);
 
         String fallbackCaption = buildFallbackCaption(
-                cleanTone, courseCode, courseTitle, resource.getTitle(), typeLabel, facultyLabel, semester, dept, contributorName, courseUrl);
+                cleanTone, cleanLang, courseCode, courseTitle, resource.getTitle(), typeLabel, facultyLabel, semester, dept, contributorName, courseUrl);
 
         String apiKey = resolveGeminiKey();
         String finalCaption = fallbackCaption;
@@ -118,7 +119,7 @@ public class FacebookPostService {
 
         if (!apiKey.isBlank()) {
             String aiGenerated = callGeminiForCaption(
-                    apiKey, cleanTone, courseCode, courseTitle, resource.getTitle(), typeLabel, facultyLabel, semester, dept, contributorName, courseUrl);
+                    apiKey, cleanTone, cleanLang, courseCode, courseTitle, resource.getTitle(), typeLabel, facultyLabel, semester, dept, contributorName, courseUrl);
             if (aiGenerated != null && !aiGenerated.isBlank()) {
                 finalCaption = ensureMandatoryFooterLinks(aiGenerated, courseUrl);
                 source = "gemini_ai";
@@ -129,6 +130,7 @@ public class FacebookPostService {
         result.put("caption", finalCaption);
         result.put("source", source);
         result.put("tone", cleanTone);
+        result.put("language", cleanLang);
         result.put("courseCode", courseCode);
         result.put("courseUrl", courseUrl);
         return result;
@@ -215,6 +217,7 @@ public class FacebookPostService {
     protected String callGeminiForCaption(
             String apiKey,
             String tone,
+            String language,
             String courseCode,
             String courseTitle,
             String materialTitle,
@@ -226,9 +229,13 @@ public class FacebookPostService {
             String courseUrl) {
         String toneInstruction = switch (tone) {
             case "exam" -> "Write an energetic, exam-focused alert for Southeast University (SEU) students preparing for midterms/finals.";
-            case "banglish" -> "Write in natural, friendly Bangladeshi university student style (clean Bangla + English academic terms, no cringe).";
+            case "banglish", "friendly" -> "Write in a warm, engaging, student-friendly university community tone.";
             default -> "Write in a clean, authoritative, professional academic announcement tone suitable for an official university archive page.";
         };
+
+        String langInstruction = "bn".equals(language)
+                ? "LANGUAGE REQUIREMENT: Write the entire caption in natural, polished Bengali (বাংলা) script (keep course codes like " + courseCode + ", technical terms, and URLs in English)."
+                : "LANGUAGE REQUIREMENT: Write the entire caption strictly in natural, polished English.";
 
         String contributorLine = contributorName != null && !contributorName.isBlank()
                 ? "\nContributor Credit: " + contributorName
@@ -236,12 +243,15 @@ public class FacebookPostService {
 
         String prompt = "You are writing a Facebook Page post caption for 'NoteLagbe' (Southeast University academic archive).\n"
                 + toneInstruction + "\n"
+                + langInstruction + "\n"
                 + "STRICT RULES:\n"
                 + "1. Use ONLY the verified metadata below. Never invent topics, years, or claims.\n"
                 + "2. Keep it crisp, scannable (4-7 short lines), with 2-4 tasteful emojis max.\n"
                 + "3. MUST include this exact Course Link: " + courseUrl + "\n"
                 + "4. MUST include Contact Email: " + CONTACT_EMAIL + "\n"
-                + "5. End with hashtags: #NoteLagbe #SEU #" + courseCode + " #" + dept + " #SoutheastUniversity\n\n"
+                + "5. MUST include Facebook Page: " + DEFAULT_FB_PAGE_URL + "\n"
+                + "6. End with hashtags: #NoteLagbe #SEU #" + courseCode + " #" + dept + " #SoutheastUniversity\n"
+                + "Variation seed: " + UUID.randomUUID().toString().substring(0, 8) + "\n\n"
                 + "Verified Metadata:\n"
                 + "- Course: " + courseCode + " - " + courseTitle + "\n"
                 + "- Material Title: " + materialTitle + "\n"
@@ -255,9 +265,9 @@ public class FacebookPostService {
             Map<String, Object> payload = new LinkedHashMap<>();
             payload.put("contents", List.of(Map.of("role", "user", "parts", List.of(Map.of("text", prompt)))));
             payload.put("generationConfig", Map.of(
-                    "temperature", 0.55,
+                    "temperature", 0.72,
                     "maxOutputTokens", 512,
-                    "topP", 0.9
+                    "topP", 0.92
             ));
             String requestJson = objectMapper.writeValueAsString(payload);
 
@@ -296,6 +306,7 @@ public class FacebookPostService {
 
     private String buildFallbackCaption(
             String tone,
+            String language,
             String courseCode,
             String courseTitle,
             String materialTitle,
@@ -305,27 +316,41 @@ public class FacebookPostService {
             String dept,
             String contributorName,
             String courseUrl) {
+        if ("bn".equals(language)) {
+            String creditBn = contributorName != null && !contributorName.isBlank()
+                    ? "\nকন্ট্রিবিউটর: " + contributorName
+                    : "";
+            if ("exam".equals(tone)) {
+                return "পরীক্ষার সেরা প্রস্তুতি — " + courseCode + " (" + courseTitle + ")!\n\n"
+                        + typeLabel + " (" + semester + ") — " + materialTitle + "\n"
+                        + "শিক্ষক: " + facultyLabel + creditBn + "\n\n"
+                        + "সরাসরি নোট ও প্রশ্ন দেখতে ভিজিট করুন:\n" + courseUrl + "\n\n"
+                        + "যোগাযোগ: " + CONTACT_EMAIL + "\n"
+                        + "ফেসবুক পেজ: " + DEFAULT_FB_PAGE_URL + "\n\n"
+                        + "#NoteLagbe #SEUExamPrep #" + courseCode + " #" + dept + " #SoutheastUniversity";
+            }
+            return "NoteLagbe-তে নতুন একাডেমিক রিসোর্স যুক্ত হয়েছে!\n\n"
+                    + "কোর্স: " + courseCode + " — " + courseTitle + "\n"
+                    + "ম্যাটেরিয়াল: " + materialTitle + " (" + typeLabel + " • " + semester + ")\n"
+                    + "শিক্ষক: " + facultyLabel + creditBn + "\n\n"
+                    + "সরাসরি কোর্স দেখতে ভিজিট করুন:\n" + courseUrl + "\n\n"
+                    + "যোগাযোগ: " + CONTACT_EMAIL + "\n"
+                    + "ফেসবুক পেজ: " + DEFAULT_FB_PAGE_URL + "\n\n"
+                    + "#NoteLagbe #SEU #" + courseCode + " #" + dept + " #SoutheastUniversity";
+        }
+
         String credit = contributorName != null && !contributorName.isBlank()
                 ? "\nContributor: " + contributorName
                 : "";
         if ("exam".equals(tone)) {
             return "Exam Prep Alert for " + courseCode + "!\n\n"
                     + typeLabel + " (" + semester + ") — " + materialTitle + "\n"
-                    + "Course: " + courseCode + " (" + courseTitle + ")\n"
+                    + "Course: " + codeOrTitle(courseCode, courseTitle) + "\n"
                     + "Faculty: " + facultyLabel + credit + "\n\n"
                     + "Open directly on NoteLagbe:\n" + courseUrl + "\n\n"
                     + "Contact: " + CONTACT_EMAIL + "\n"
                     + "Facebook: " + DEFAULT_FB_PAGE_URL + "\n\n"
                     + "#NoteLagbe #SEUExamPrep #" + courseCode + " #" + dept + " #SoutheastUniversity";
-        }
-        if ("banglish".equals(tone)) {
-            return courseCode + " (" + courseTitle + ") এর " + semester + " সালের " + typeLabel + " এখন NoteLagbe-তে আপলোড হয়েছে!\n\n"
-                    + "ম্যাটেরিয়াল: " + materialTitle + "\n"
-                    + "ফ্যাকাল্টি: " + facultyLabel + credit + "\n\n"
-                    + "সরাসরি কোর্স দেখতে ভিজিট করো:\n" + courseUrl + "\n\n"
-                    + "যোগাযোগ: " + CONTACT_EMAIL + "\n"
-                    + "ফেসবুক পেজ: " + DEFAULT_FB_PAGE_URL + "\n\n"
-                    + "#NoteLagbe #SEU #" + courseCode + " #" + dept + " #SoutheastUniversity";
         }
         return "New Academic Resource Added on NoteLagbe\n\n"
                 + "Course: " + courseCode + " — " + courseTitle + "\n"
@@ -335,6 +360,10 @@ public class FacebookPostService {
                 + "Contact: " + CONTACT_EMAIL + "\n"
                 + "Facebook Page: " + DEFAULT_FB_PAGE_URL + "\n\n"
                 + "#NoteLagbe #SEU #" + courseCode + " #" + dept + " #SoutheastUniversity";
+    }
+
+    private String codeOrTitle(String courseCode, String courseTitle) {
+        return courseCode + " (" + courseTitle + ")";
     }
 
     private String ensureMandatoryFooterLinks(String caption, String courseUrl) {
@@ -448,7 +477,9 @@ public class FacebookPostService {
     private String resolveGeminiKey() {
         if (geminiApiKey != null && !geminiApiKey.isBlank()) return geminiApiKey.trim();
         String env = System.getenv("GEMINI_API_KEY");
-        return env != null ? env.trim() : "";
+        if (env != null && !env.isBlank()) return env.trim();
+        String googleEnv = System.getenv("GOOGLE_API_KEY");
+        return googleEnv != null ? googleEnv.trim() : "";
     }
 
     private String maskValue(String val) {

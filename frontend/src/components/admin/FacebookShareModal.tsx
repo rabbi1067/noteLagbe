@@ -173,7 +173,11 @@ function wrapCanvasLines(
   return lines;
 }
 
-function buildInstantFallbackCaption(resource: any, tone: string): string {
+function buildInstantFallbackCaption(
+  resource: any,
+  tone: string,
+  lang: "en" | "bn" = "en"
+): string {
   const code = (resource?.course?.code || resource?.courseCode || "SEU").toUpperCase();
   const title = resource?.course?.title || resource?.title || "Course Archive";
   const dept = (resource?.department || resource?.course?.department || "CSE").toUpperCase();
@@ -184,11 +188,15 @@ function buildInstantFallbackCaption(resource: any, tone: string): string {
     : "Department Faculty";
   const courseLink = `${SITE_URL}/courses/${encodeURIComponent(code)}`;
 
+  if (lang === "bn") {
+    if (tone === "exam") {
+      return `পরীক্ষার সেরা প্রস্তুতি — ${code} (${title})!\n\n${typeLabel} (${sem}) — ${resource?.title || title}\nশিক্ষক: ${faculty}\n\nসরাসরি নোট ও প্রশ্ন দেখতে ভিজিট করুন:\n${courseLink}\n\nযোগাযোগ: ${CONTACT_EMAIL}\nফেসবুক পেজ: ${FB_PAGE_URL}\n\n#NoteLagbe #SEUExamPrep #${code} #${dept} #SoutheastUniversity`;
+    }
+    return `NoteLagbe-তে নতুন একাডেমিক রিসোর্স যুক্ত হয়েছে!\n\nকোর্স: ${code} — ${title}\nম্যাটেরিয়াল: ${resource?.title || title} (${typeLabel} • ${sem})\nশিক্ষক: ${faculty}\n\nসরাসরি কোর্স দেখতে ভিজিট করুন:\n${courseLink}\n\nযোগাযোগ: ${CONTACT_EMAIL}\nফেসবুক পেজ: ${FB_PAGE_URL}\n\n#NoteLagbe #SEU #${code} #${dept} #SoutheastUniversity`;
+  }
+
   if (tone === "exam") {
     return `Exam Prep Alert for ${code}!\n\n${typeLabel} (${sem}) — ${resource?.title || title}\nCourse: ${code} (${title})\nFaculty: ${faculty}\n\nOpen directly on NoteLagbe:\n${courseLink}\n\nContact: ${CONTACT_EMAIL}\nFacebook: ${FB_PAGE_URL}\n\n#NoteLagbe #SEUExamPrep #${code} #${dept} #SoutheastUniversity`;
-  }
-  if (tone === "banglish") {
-    return `${code} (${title}) এর ${sem} সালের ${typeLabel} এখন NoteLagbe-তে আপলোড হয়েছে!\n\nম্যাটেরিয়াল: ${resource?.title || title}\nফ্যাকাল্টি: ${faculty}\n\nসরাসরি কোর্স দেখতে ভিজিট করো:\n${courseLink}\n\nযোগাযোগ: ${CONTACT_EMAIL}\nফেসবুক পেজ: ${FB_PAGE_URL}\n\n#NoteLagbe #SEU #${code} #${dept} #SoutheastUniversity`;
   }
   return `New Academic Resource Added on NoteLagbe\n\nCourse: ${code} — ${title}\nResource: ${resource?.title || title} (${typeLabel} • ${sem})\nInstructor: ${faculty}\n\nAccess directly:\n${courseLink}\n\nContact: ${CONTACT_EMAIL}\nFacebook Page: ${FB_PAGE_URL}\n\n#NoteLagbe #SEU #${code} #${dept} #SoutheastUniversity`;
 }
@@ -200,7 +208,8 @@ export default function FacebookShareModal({
 }: FacebookShareModalProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [styleIndex, setStyleIndex] = useState<number>(0);
-  const [tone, setTone] = useState<"professional" | "exam" | "banglish">("professional");
+  const [tone, setTone] = useState<"professional" | "exam" | "friendly">("professional");
+  const [captionLang, setCaptionLang] = useState<"en" | "bn">("en");
   const [caption, setCaption] = useState<string>("");
   const [captionSource, setCaptionSource] = useState<string>("smart_template");
   const [generatingAi, setGeneratingAi] = useState<boolean>(false);
@@ -388,21 +397,40 @@ export default function FacebookShareModal({
   }, [resource, styleIndex]);
 
   const requestAiCaption = useCallback(
-    async (selectedTone: "professional" | "exam" | "banglish") => {
+    async (
+      selectedTone: "professional" | "exam" | "friendly",
+      selectedLang: "en" | "bn",
+      manualTrigger = false
+    ) => {
       if (!resource?.id) return;
       setGeneratingAi(true);
       try {
         const res = await api.admin.generateFacebookCaption(resource.id, {
           tone: selectedTone,
+          language: selectedLang,
           siteBaseUrl: SITE_URL,
         });
         if (res?.caption) {
           setCaption(res.caption);
           setCaptionSource(res.source || "gemini_ai");
+          if (manualTrigger) {
+            if (res.source === "gemini_ai") {
+              toast.success(
+                selectedLang === "bn"
+                  ? "✨ Gemini AI দিয়ে বাংলা ক্যাপশন তৈরি হয়েছে!"
+                  : "✨ Gemini AI caption generated!"
+              );
+            } else {
+              toast.info("Smart caption updated (Gemini API key unavailable on backend)");
+            }
+          }
         }
-      } catch {
-        setCaption(buildInstantFallbackCaption(resource, selectedTone));
+      } catch (err: any) {
+        setCaption(buildInstantFallbackCaption(resource, selectedTone, selectedLang));
         setCaptionSource("smart_template");
+        if (manualTrigger) {
+          toast.error(err?.message || "Could not reach Gemini AI endpoint — using smart template");
+        }
       } finally {
         setGeneratingAi(false);
       }
@@ -413,10 +441,12 @@ export default function FacebookShareModal({
   useEffect(() => {
     if (!resource) return;
     setStyleIndex(Math.floor(Math.random() * TOTAL_STYLES));
-    setCaption(buildInstantFallbackCaption(resource, "professional"));
+    setCaptionLang("en");
+    setTone("professional");
+    setCaption(buildInstantFallbackCaption(resource, "professional", "en"));
     setCaptionSource("smart_template");
     setPublishMode("now");
-    void requestAiCaption("professional");
+    void requestAiCaption("professional", "en", false);
     api.admin
       .getFacebookStatus()
       .then((res) => setFbConfig(res))
@@ -591,31 +621,68 @@ export default function FacebookShareModal({
           <div className="lg:col-span-5 flex flex-col justify-between space-y-4">
             <div className="space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
-                <span className="text-xs font-extrabold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
-                  <Sparkles className="w-3.5 h-3.5 text-amber-500" />
-                  <span>Post Caption</span>
-                  <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-400 border border-purple-500/30 font-semibold">
-                    {captionSource === "gemini_ai" ? "Gemini AI" : "Smart Template"}
+                <div className="flex items-center gap-2">
+                  <span className="text-xs font-extrabold text-slate-900 dark:text-white inline-flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Post Caption</span>
+                    <span className="text-[10px] px-2 py-0.5 rounded-full bg-purple-500/15 text-purple-400 border border-purple-500/30 font-semibold">
+                      {captionSource === "gemini_ai" ? "Gemini AI" : "Smart Template"}
+                    </span>
                   </span>
-                </span>
+
+                  {/* Compact EN / বাংলা Toggle */}
+                  <div className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-900 p-0.5 text-[11px] font-bold">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCaptionLang("en");
+                        setCaption(buildInstantFallbackCaption(resource, tone, "en"));
+                        void requestAiCaption(tone, "en", false);
+                      }}
+                      className={`px-2 py-0.5 rounded-md transition-all cursor-pointer ${
+                        captionLang === "en"
+                          ? "bg-blue-600 text-white shadow-xs"
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      }`}
+                    >
+                      EN
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setCaptionLang("bn");
+                        setCaption(buildInstantFallbackCaption(resource, tone, "bn"));
+                        void requestAiCaption(tone, "bn", false);
+                      }}
+                      className={`px-2 py-0.5 rounded-md transition-all cursor-pointer ${
+                        captionLang === "bn"
+                          ? "bg-emerald-600 text-white shadow-xs"
+                          : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                      }`}
+                    >
+                      বাংলা
+                    </button>
+                  </div>
+                </div>
 
                 <div className="flex items-center gap-1.5">
                   <select
                     value={tone}
                     onChange={(e) => {
-                      const nextTone = e.target.value as "professional" | "exam" | "banglish";
+                      const nextTone = e.target.value as "professional" | "exam" | "friendly";
                       setTone(nextTone);
-                      void requestAiCaption(nextTone);
+                      setCaption(buildInstantFallbackCaption(resource, nextTone, captionLang));
+                      void requestAiCaption(nextTone, captionLang, false);
                     }}
                     className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-200"
                   >
-                    <option value="professional">Professional Academic</option>
-                    <option value="exam">Exam Prep Alert</option>
-                    <option value="banglish">Friendly SEU Student</option>
+                    <option value="professional">Professional</option>
+                    <option value="exam">Exam Prep</option>
+                    <option value="friendly">Student Friendly</option>
                   </select>
                   <button
                     type="button"
-                    onClick={() => void requestAiCaption(tone)}
+                    onClick={() => void requestAiCaption(tone, captionLang, true)}
                     disabled={generatingAi}
                     className="px-2.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                     title="Regenerate caption using Gemini AI"
