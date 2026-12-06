@@ -490,6 +490,26 @@ export default function AdminDashboardPage() {
   // Student Submissions States
   const [contributionStatusFilter, setContributionStatusFilter] = useState<"PENDING" | "APPROVED" | "REJECTED" | "ALL">("PENDING");
   const [contributionSearch, setContributionSearch] = useState("");
+  const [contributionRetention, setContributionRetention] = useState<{
+    policy: "3_MONTHS" | "6_MONTHS" | "1_YEAR";
+    months: number;
+    defaultPolicy: string;
+    expiredCount: number;
+    expiredApprovedCount: number;
+    expiredRejectedCount: number;
+  }>({
+    policy: "6_MONTHS",
+    months: 6,
+    defaultPolicy: "6_MONTHS",
+    expiredCount: 0,
+    expiredApprovedCount: 0,
+    expiredRejectedCount: 0,
+  });
+  const [savingContributionRetention, setSavingContributionRetention] = useState(false);
+  const [purgingContributions, setPurgingContributions] = useState(false);
+  const [contributionToDelete, setContributionToDelete] = useState<any | null>(null);
+  const [contributionDeleteInput, setContributionDeleteInput] = useState("");
+  const [isDeletingContribution, setIsDeletingContribution] = useState(false);
 
   // Financial Waivers States
   const [waiverStatusFilter, setWaiverStatusFilter] = useState<"PENDING" | "APPROVED" | "REJECTED" | "ALL">("PENDING");
@@ -1556,11 +1576,17 @@ export default function AdminDashboardPage() {
             if (Array.isArray(subs)) setAllSubscriptions(subs);
             if (Array.isArray(camps)) setPricingCampaigns(camps);
           } else if (groupKey === "contributions") {
-            const cData = await api.admin.getContributions().catch(() => null);
+            const [cData, retData] = await Promise.all([
+              api.admin.getContributions().catch(() => null),
+              api.admin.getContributionRetention().catch(() => null),
+            ]);
             if (Array.isArray(cData)) {
               setContributions(cData);
             } else {
               loadedOk = false;
+            }
+            if (retData && retData.policy) {
+              setContributionRetention(retData);
             }
           } else if (groupKey === "waivers") {
             if (!isSuperAdmin) return;
@@ -3638,6 +3664,95 @@ export default function AdminDashboardPage() {
       handleOpenRejectModal(found);
     } else {
       handleOpenRejectModal({ id });
+    }
+  };
+
+  const handleUpdateContributionRetention = async (policy: "3_MONTHS" | "6_MONTHS" | "1_YEAR") => {
+    if (!isSuperAdmin) {
+      toast.error("Access Denied: Only Super Administrators can modify submission retention policies.");
+      return;
+    }
+    if (savingContributionRetention) return;
+    setSavingContributionRetention(true);
+    try {
+      const res = await api.admin.updateContributionRetention(policy);
+      const label = policy === "3_MONTHS" ? "3 Months" : policy === "1_YEAR" ? "1 Year" : "6 Months (Default)";
+      const [cData, retData] = await Promise.all([
+        api.admin.getContributions().catch(() => null),
+        api.admin.getContributionRetention().catch(() => null),
+      ]);
+      if (Array.isArray(cData)) setContributions(cData);
+      if (retData && retData.policy) setContributionRetention(retData);
+      notifyDataChanged("contribution", "retention_updated", policy);
+      toast.success(
+        res?.purgedCount > 0
+          ? `Auto-delete window set to ${label}. Cleaned ${res.purgedCount} expired submission records (contributor names & resources preserved).`
+          : `Submission auto-delete window set to ${label}.`
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to update retention policy");
+    } finally {
+      setSavingContributionRetention(false);
+    }
+  };
+
+  const handlePurgeExpiredContributions = async (statusFilter: "APPROVED" | "REJECTED" | "ALL") => {
+    if (!isSuperAdmin) {
+      toast.error("Access Denied: Only Super Administrators can purge submission history.");
+      return;
+    }
+    if (purgingContributions) return;
+    setPurgingContributions(true);
+    try {
+      const res = await api.admin.purgeExpiredContributions(statusFilter);
+      const [cData, retData] = await Promise.all([
+        api.admin.getContributions().catch(() => null),
+        api.admin.getContributionRetention().catch(() => null),
+      ]);
+      if (Array.isArray(cData)) setContributions(cData);
+      if (retData && retData.policy) setContributionRetention(retData);
+      notifyDataChanged("contribution", "purged", statusFilter);
+      if ((res?.purgedCount || 0) > 0) {
+        toast.success(
+          `Purged ${res.purgedCount} expired submission record(s). Published archive notes & contributor attributions remain preserved.`
+        );
+      } else {
+        toast.info("No expired submissions exceeded the active retention window.");
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to purge expired submissions");
+    } finally {
+      setPurgingContributions(false);
+    }
+  };
+
+  const handleConfirmDeleteContribution = async () => {
+    if (!contributionToDelete || !isSuperAdmin) return;
+    const norm = contributionDeleteInput.trim();
+    if (norm.toUpperCase() !== "DELETE" && norm !== "ডিলিট") return;
+    setIsDeletingContribution(true);
+    const targetId = contributionToDelete.id;
+    const actionKey = `contribution-delete-${targetId}`;
+    setQueueKeyBusy(actionKey, true);
+    try {
+      const res = await api.admin.deleteContribution(targetId);
+      setContributions((prev) => prev.filter((item) => item.id !== targetId));
+      clearClientApiCache();
+      setContributionToDelete(null);
+      setContributionDeleteInput("");
+      const retData = await api.admin.getContributionRetention().catch(() => null);
+      if (retData && retData.policy) setContributionRetention(retData);
+      notifyDataChanged("contribution", "deleted", targetId);
+      toast.success(
+        contributionToDelete.status === "APPROVED"
+          ? "Submission queue history removed. Published material & contributor credit remain preserved!"
+          : (res?.message || "Declined submission permanently deleted from database.")
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete submission record");
+    } finally {
+      setIsDeletingContribution(false);
+      setQueueKeyBusy(actionKey, false);
     }
   };
 
@@ -7552,6 +7667,80 @@ export default function AdminDashboardPage() {
                 </div>
               </div>
 
+              {/* Auto-Delete Retention & Storage Optimization Bar (Default: 6 Months) */}
+              <div className="p-4 rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-1 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="p-1.5 rounded-xl bg-blue-500/10 text-blue-500">
+                      <Clock className="w-4 h-4" />
+                    </span>
+                    <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+                      Submission Queue Auto-Delete & DB Retention
+                    </h3>
+                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-500 border border-blue-500/25">
+                      {contributionRetention.months} Months Window {contributionRetention.policy === "6_MONTHS" ? "(Default)" : ""}
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+                      Contributor Names & Archive Preserved
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Reviewed submissions older than <strong>{contributionRetention.months} months</strong> are automatically disabled &amp; purged from the queue so the database stays lightweight. Published notes, question papers, uploader identities, student rewards &amp; Top Contributors Leaderboard credits remain intact.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="inline-flex items-center p-1 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                    {(
+                      [
+                        { id: "3_MONTHS", label: "3 Months" },
+                        { id: "6_MONTHS", label: "6 Months (Default)" },
+                        { id: "1_YEAR", label: "1 Year" },
+                      ] as const
+                    ).map((opt) => {
+                      const active = contributionRetention.policy === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={!isSuperAdmin || savingContributionRetention}
+                          onClick={() => handleUpdateContributionRetention(opt.id)}
+                          title={isSuperAdmin ? `Auto-delete reviewed submissions older than ${opt.label}` : "Super Admin clearance required"}
+                          className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer disabled:cursor-not-allowed ${
+                            active
+                              ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
+                              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-60"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {isSuperAdmin && (
+                    <button
+                      type="button"
+                      disabled={purgingContributions || contributionRetention.expiredCount === 0}
+                      onClick={() =>
+                        handlePurgeExpiredContributions(
+                          contributionStatusFilter === "APPROVED"
+                            ? "APPROVED"
+                            : contributionStatusFilter === "REJECTED"
+                            ? "REJECTED"
+                            : "ALL"
+                        )
+                      }
+                      className="px-3 py-2 rounded-xl text-xs font-bold bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-45 text-rose-500 border border-rose-500/25 transition-all flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                      title="Clean up expired reviewed submission records older than the retention window"
+                    >
+                      {purgingContributions ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                      <span>Purge Expired ({contributionRetention.expiredCount})</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
               {/* Filter Tabs & Search Bar */}
               <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3 p-3 rounded-2xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800">
                 <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0 scrollbar-none">
@@ -7651,16 +7840,22 @@ export default function AdminDashboardPage() {
                     const isPending = c.status === "PENDING";
                     const isApproved = c.status === "APPROVED";
                     const isRejected = c.status === "REJECTED";
+                    const refTimeMs = new Date(c.reviewedAt || c.createdAt || Date.now()).getTime();
+                    const retentionCutoffMs = Date.now() - contributionRetention.months * 30 * 24 * 60 * 60 * 1000;
+                    const isExpiredByRetention = !isPending && Number.isFinite(refTimeMs) && refTimeMs < retentionCutoffMs;
+                    const canDeleteSubmission = isSuperAdmin && (isApproved || isRejected);
 
                     return (
                       <div
                         key={c.id}
                         className={`p-6 rounded-3xl bg-white dark:bg-[#0d1527] border transition-all flex flex-col lg:flex-row lg:items-center justify-between gap-6 ${
-                          isPending
+                          isExpiredByRetention
+                            ? "border-slate-200 dark:border-slate-800/40 opacity-55"
+                            : isPending
                             ? "border-amber-500/30 dark:border-amber-500/20 shadow-xs"
                             : isApproved
                             ? "border-slate-200 dark:border-slate-800/80 opacity-95"
-                            : "border-slate-200 dark:border-slate-800/50 opacity-75"
+                            : "border-slate-200 dark:border-slate-800/50 opacity-85"
                         }`}
                       >
                         <div className="space-y-2.5 flex-1">
@@ -7829,15 +8024,49 @@ export default function AdminDashboardPage() {
                               </button>
                             </>
                           ) : isApproved ? (
-                            <span className="text-xs font-bold text-emerald-500 bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20 flex items-center gap-1">
-                              <Check className="w-3.5 h-3.5" />
-                              <span>Published</span>
-                            </span>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-xs font-bold text-emerald-500 bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20 flex items-center gap-1">
+                                <Check className="w-3.5 h-3.5" />
+                                <span>{isExpiredByRetention ? "Archived (> Window)" : "Published"}</span>
+                              </span>
+                              {canDeleteSubmission && (
+                                <button
+                                  type="button"
+                                  disabled={Boolean(processingQueueKeys[`contribution-delete-${c.id}`])}
+                                  onClick={() => {
+                                    setContributionToDelete(c);
+                                    setContributionDeleteInput("");
+                                  }}
+                                  title="Super Admin: Remove submission queue entry (published resource & contributor credit remain safe)"
+                                  className="px-3 py-1.5 rounded-xl font-bold text-xs bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-50 text-rose-500 border border-rose-500/25 flex items-center gap-1.5 transition-all cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Delete</span>
+                                </button>
+                              )}
+                            </div>
                           ) : (
-                            <span className="text-xs font-bold text-rose-400 bg-rose-500/10 px-3 py-1.5 rounded-xl border border-rose-500/20 flex items-center gap-1">
-                              <Ban className="w-3.5 h-3.5" />
-                              <span>Declined</span>
-                            </span>
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="text-xs font-bold text-rose-400 bg-rose-500/10 px-3 py-1.5 rounded-xl border border-rose-500/20 flex items-center gap-1">
+                                <Ban className="w-3.5 h-3.5" />
+                                <span>{isExpiredByRetention ? "Declined (Expired)" : "Declined"}</span>
+                              </span>
+                              {canDeleteSubmission && (
+                                <button
+                                  type="button"
+                                  disabled={Boolean(processingQueueKeys[`contribution-delete-${c.id}`])}
+                                  onClick={() => {
+                                    setContributionToDelete(c);
+                                    setContributionDeleteInput("");
+                                  }}
+                                  title="Super Admin: Permanently delete declined submission"
+                                  className="px-3 py-1.5 rounded-xl font-bold text-xs bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-50 text-rose-500 border border-rose-500/25 flex items-center gap-1.5 transition-all cursor-pointer"
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>Delete</span>
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
                       </div>
@@ -7860,6 +8089,133 @@ export default function AdminDashboardPage() {
                     : contributionStatusFilter === "PENDING"
                     ? "No pending student submissions waiting for verification."
                     : "No student submissions found in this category."}
+                </div>
+              )}
+
+              {/* Super Admin Typed-DELETE Contribution History Modal */}
+              {contributionToDelete && isSuperAdmin && (
+                <div
+                  className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-sm animate-in fade-in duration-150"
+                  onClick={() => {
+                    if (!isDeletingContribution) {
+                      setContributionToDelete(null);
+                      setContributionDeleteInput("");
+                    }
+                  }}
+                >
+                  <div
+                    onClick={(e) => e.stopPropagation()}
+                    className="w-full max-w-md rounded-3xl bg-[#0b1222] border border-rose-500/30 p-6 shadow-2xl space-y-5 text-white"
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="p-2.5 rounded-2xl bg-rose-500/15 text-rose-400 border border-rose-500/30 shrink-0">
+                          <Trash2 className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <p className="text-[11px] font-black uppercase tracking-wider text-rose-400">
+                            Super Admin Action Required
+                          </p>
+                          <h3 className="text-base font-black text-white">
+                            {language === "bn" ? "সাবমিশন হিস্ট্রি স্থায়ীভাবে মুছুন" : "Delete Student Submission Record"}
+                          </h3>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isDeletingContribution}
+                        onClick={() => {
+                          setContributionToDelete(null);
+                          setContributionDeleteInput("");
+                        }}
+                        className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-1">
+                      <p className="text-sm font-black text-white truncate">
+                        {contributionToDelete.uploadedResource?.course?.code || contributionToDelete.courseCode || "COURSE"} • {contributionToDelete.uploadedResource?.title || "Submission"}
+                      </p>
+                      <p className="text-xs text-slate-400 break-words">
+                        {contributionToDelete.user?.name || "Student"} ({contributionToDelete.user?.email || ""}) • #{contributionToDelete.id} ({contributionToDelete.status})
+                      </p>
+                    </div>
+
+                    {contributionToDelete.status === "APPROVED" ? (
+                      <div className="p-3 rounded-2xl bg-emerald-500/10 border border-emerald-500/25 text-[11px] text-emerald-300 leading-relaxed">
+                        <strong>Safe Queue Cleanup:</strong> Only the submission queue entry is removed to keep the database lightweight. The published study material, contributor name, student rewards, and Top Contributors Leaderboard rank remain 100% preserved.
+                      </div>
+                    ) : (
+                      <div className="p-3 rounded-2xl bg-rose-500/10 border border-rose-500/25 text-[11px] text-rose-300 leading-relaxed">
+                        <strong>Permanent Removal:</strong> This declined submission entry and its rejected file will be permanently deleted from database &amp; storage.
+                      </div>
+                    )}
+
+                    <div className="space-y-2">
+                      <label className="block text-xs font-bold text-slate-300">
+                        {language === "bn" ? (
+                          <>
+                            ডিলিট সম্পন্ন করতে নিচের বক্সে{" "}
+                            <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono font-black">DELETE</span>{" "}
+                            লিখুন:
+                          </>
+                        ) : (
+                          <>
+                            Type{" "}
+                            <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono font-black">DELETE</span>{" "}
+                            below to confirm deletion:
+                          </>
+                        )}
+                      </label>
+                      <input
+                        type="text"
+                        autoFocus
+                        value={contributionDeleteInput}
+                        disabled={isDeletingContribution}
+                        onChange={(e) => setContributionDeleteInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          const norm = contributionDeleteInput.trim();
+                          const ready = norm.toUpperCase() === "DELETE" || norm === "ডিলিট";
+                          if (e.key === "Enter" && ready && !isDeletingContribution) {
+                            void handleConfirmDeleteContribution();
+                          } else if (e.key === "Escape" && !isDeletingContribution) {
+                            setContributionToDelete(null);
+                            setContributionDeleteInput("");
+                          }
+                        }}
+                        placeholder="DELETE"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-rose-500/40 text-sm font-mono font-bold text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                      />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        disabled={isDeletingContribution}
+                        onClick={() => {
+                          setContributionToDelete(null);
+                          setContributionDeleteInput("");
+                        }}
+                        className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        {language === "bn" ? "বাতিল" : "Cancel"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          isDeletingContribution ||
+                          (contributionDeleteInput.trim().toUpperCase() !== "DELETE" && contributionDeleteInput.trim() !== "ডিলিট")
+                        }
+                        onClick={() => void handleConfirmDeleteContribution()}
+                        className="px-4 py-2 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-500 disabled:bg-rose-950/60 disabled:text-rose-400/40 disabled:cursor-not-allowed text-white shadow-lg shadow-rose-600/25 flex items-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        {isDeletingContribution ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                        <span>{isDeletingContribution ? "Deleting..." : language === "bn" ? "কনফার্ম ডিলিট" : "Confirm Delete"}</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -7935,6 +8291,80 @@ export default function AdminDashboardPage() {
                     <p className="text-lg font-black text-purple-500">{waivers.length}</p>
                     <p className="text-[10px] text-slate-500">All-time applications</p>
                   </div>
+                </div>
+              </div>
+
+              {/* Auto-Delete Retention & Storage Optimization Bar (Default: 6 Months) */}
+              <div className="p-4 rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-1 flex-1">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="p-1.5 rounded-xl bg-blue-500/10 text-blue-500">
+                      <Clock className="w-4 h-4" />
+                    </span>
+                    <h3 className="text-xs sm:text-sm font-black text-slate-900 dark:text-white">
+                      Submission Queue Auto-Delete & DB Retention
+                    </h3>
+                    <span className="text-[10px] font-black uppercase px-2 py-0.5 rounded-full bg-blue-500/15 text-blue-500 border border-blue-500/25">
+                      {contributionRetention.months} Months Window {contributionRetention.policy === "6_MONTHS" ? "(Default)" : ""}
+                    </span>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+                      Contributor Names & Archive Preserved
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                    Reviewed submissions older than <strong>{contributionRetention.months} months</strong> are automatically disabled &amp; purged from the queue so the database stays lightweight. Published notes, question papers, uploader identities, student rewards &amp; Top Contributors Leaderboard credits remain intact.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  <div className="inline-flex items-center p-1 rounded-2xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800">
+                    {(
+                      [
+                        { id: "3_MONTHS", label: "3 Months" },
+                        { id: "6_MONTHS", label: "6 Months (Default)" },
+                        { id: "1_YEAR", label: "1 Year" },
+                      ] as const
+                    ).map((opt) => {
+                      const active = contributionRetention.policy === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={!isSuperAdmin || savingContributionRetention}
+                          onClick={() => handleUpdateContributionRetention(opt.id)}
+                          title={isSuperAdmin ? `Auto-delete reviewed submissions older than ${opt.label}` : "Super Admin clearance required"}
+                          className={`px-2.5 py-1.5 rounded-xl text-[11px] font-bold transition-all cursor-pointer disabled:cursor-not-allowed ${
+                            active
+                              ? "bg-blue-600 text-white shadow-sm shadow-blue-600/25"
+                              : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white disabled:opacity-60"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {isSuperAdmin && (
+                    <button
+                      type="button"
+                      disabled={purgingContributions || contributionRetention.expiredCount === 0}
+                      onClick={() =>
+                        handlePurgeExpiredContributions(
+                          contributionStatusFilter === "APPROVED"
+                            ? "APPROVED"
+                            : contributionStatusFilter === "REJECTED"
+                            ? "REJECTED"
+                            : "ALL"
+                        )
+                      }
+                      className="px-3 py-2 rounded-xl text-xs font-bold bg-rose-500/10 hover:bg-rose-500/20 disabled:opacity-45 text-rose-500 border border-rose-500/25 transition-all flex items-center gap-1.5 cursor-pointer disabled:cursor-not-allowed"
+                      title="Clean up expired reviewed submission records older than the retention window"
+                    >
+                      {purgingContributions ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                      <span>Purge Expired ({contributionRetention.expiredCount})</span>
+                    </button>
+                  )}
                 </div>
               </div>
 

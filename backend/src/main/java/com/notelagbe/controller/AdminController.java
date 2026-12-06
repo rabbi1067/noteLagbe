@@ -954,6 +954,42 @@ public class AdminController {
         return ResponseEntity.ok(contributionService.getContributions(status));
     }
 
+    @GetMapping("/contributions/retention")
+    public ResponseEntity<Map<String, Object>> getContributionRetentionConfig() {
+        return ResponseEntity.ok(contributionService.getRetentionConfig());
+    }
+
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PutMapping("/contributions/retention")
+    public ResponseEntity<Map<String, Object>> updateContributionRetention(
+            @RequestBody Map<String, Object> body,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        User actor = resolveActor(userDetails);
+        String policy = body != null && body.get("policy") != null ? body.get("policy").toString() : "";
+        Map<String, Object> result = contributionService.updateRetentionPolicy(policy);
+        logAdminAction(actor, "CONTRIBUTION_RETENTION_UPDATE", "CONTENT",
+                formatActorPrefix(actor) + " updated Student Submissions auto-delete retention policy to "
+                        + result.get("policy") + " (auto-purged " + result.get("purgedCount") + " expired records)");
+        evictAnalyticsCache();
+        return ResponseEntity.ok(result);
+    }
+
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PostMapping("/contributions/purge-expired")
+    public ResponseEntity<Map<String, Object>> purgeExpiredContributions(
+            @RequestParam(required = false, defaultValue = "ALL") String status,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        User actor = resolveActor(userDetails);
+        Map<String, Object> result = contributionService.purgeExpiredContributions(status);
+        logAdminAction(actor, "CONTRIBUTION_PURGE", "CONTENT",
+                formatActorPrefix(actor) + " purged " + result.get("purgedCount")
+                        + " expired Student Submission records (filter=" + status
+                        + ", approvedPreserved=" + result.get("purgedApprovedCount")
+                        + ", rejectedDeleted=" + result.get("purgedRejectedCount") + ")");
+        evictAnalyticsCache();
+        return ResponseEntity.ok(result);
+    }
+
     @PostMapping("/contributions/{id}/approve")
     public ResponseEntity<ContributionRequest> approveContribution(
             @PathVariable Long id,
@@ -1040,6 +1076,7 @@ public class AdminController {
         }
     }
 
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     @DeleteMapping("/contributions/{id}")
     public ResponseEntity<Map<String, Object>> deleteContribution(
             @PathVariable Long id,

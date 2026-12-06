@@ -13,6 +13,8 @@ import org.springframework.cache.annotation.CacheEvict;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionCallback;
@@ -48,12 +50,26 @@ public class ContributionService {
     private final UnlockedCourseRepository unlockedCourseRepository;
     private final LiveSyncService liveSyncService;
     private static final Logger log = LoggerFactory.getLogger(ContributionService.class);
+    public static final String CONTRIBUTION_RETENTION_KEY = "CONTRIBUTION_RETENTION_POLICY";
+    public static final String DEFAULT_RETENTION_POLICY = "6_MONTHS";
+    private static final Map<String, Integer> RETENTION_MONTHS_MAP = Map.of(
+            "3_MONTHS", 3,
+            "6_MONTHS", 6,
+            "1_YEAR", 12
+    );
 
     private final InputSanitizationService inputSanitizationService;
     private final NotificationService notificationService;
     private final ResourceDuplicateService resourceDuplicateService;
     private final CloudflareR2Service r2Service;
     private final CloudinaryService cloudinaryService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private SystemSettingRepository systemSettingRepository;
+
+    public void setSystemSettingRepository(SystemSettingRepository systemSettingRepository) {
+        this.systemSettingRepository = systemSettingRepository;
+    }
 
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private CreditWalletService creditWalletService;
@@ -305,20 +321,252 @@ public class ContributionService {
         return saved;
     }
 
+    public String getRetentionPolicy() {
+        if (systemSettingRepository == null) {
+            return DEFAULT_RETENTION_POLICY;
+        }
+        try {
+            Optional<SystemSetting> setting = systemSettingRepository.findBySettingKey(CONTRIBUTION_RETENTION_KEY);
+            if (setting.isPresent() && setting.get().getSettingValue() != null) {
+                String val = setting.get().getSettingValue().trim().toUpperCase();
+                if (RETENTION_MONTHS_MAP.containsKey(val)) {
+                    return val;
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("Failed reading contribution retention policy from SQL settings: {}", ex.getMessage());
+        }
+        return DEFAULT_RETENTION_POLICY;
+    }
+
+    public int resolveRetentionMonths(String policy) {
+        if (policy == null) return 6;
+        return RETENTION_MONTHS_MAP.getOrDefault(policy.trim().toUpperCase(), 6);
+    }
+
+    private LocalDateTime resolveReferenceTimestamp(ContributionRequest cr) {
+        if (cr == null) return LocalDateTime.now();
+        if (cr.getReviewedAt() != null) return cr.getReviewedAt();
+        if (cr.getCreatedAt() != null) return cr.getCreatedAt();
+        return LocalDateTime.now();
+    }
+
     @Transactional(readOnly = true)
+    public Map<String, Object> getRetentionConfig() {
+        String policy = getRetentionPolicy();
+        int months = resolveRetentionMonths(policy);
+        LocalDateTime cutoff = LocalDateTime.now().minusMonths(months);
+
+        List<ContributionRequest> all = contributionRequestRepository.findAllByOrderByCreatedAtDesc();
+        int expiredApproved = 0;
+        int expiredRejected = 0;
+        if (all != null) {
+            for (ContributionRequest cr : all) {
+                if (cr == null || cr.getStatus() == ResourceStatus.PENDING) continue;
+                if (resolveReferenceTimestamp(cr).isBefore(cutoff)) {
+                    if (cr.getStatus() == ResourceStatus.APPROVED) expiredApproved++;
+                    else if (cr.getStatus() == ResourceStatus.REJECTED) expiredRejected++;
+                }
+            }
+        }
+
+        Map<String, Object> resp = new java.util.LinkedHashMap<>();
+        resp.put("policy", policy);
+        resp.put("months", months);
+        resp.put("defaultPolicy", DEFAULT_RETENTION_POLICY);
+        resp.put("cutoffDate", cutoff.toString());
+        resp.put("expiredCount", expiredApproved + expiredRejected);
+        resp.put("expiredApprovedCount", expiredApproved);
+        resp.put("expiredRejectedCount", expiredRejected);
+        return resp;
+    }
+
+    @Transactional
+    public Map<String, Object> updateRetentionPolicy(String rawPolicy) {
+        if (rawPolicy == null || rawPolicy.isBlank()) {
+            throw new ApiException("Retention policy is required (3_MONTHS, 6_MONTHS, or 1_YEAR).", HttpStatus.BAD_REQUEST);
+        }
+        String normalized = rawPolicy.trim().toUpperCase();
+        if (!RETENTION_MONTHS_MAP.containsKey(normalized)) {
+            throw new ApiException("Invalid retention policy. Allowed values: 3_MONTHS, 6_MONTHS, 1_YEAR.", HttpStatus.BAD_REQUEST);
+        }
+        if (systemSettingRepository != null) {
+            SystemSetting setting = systemSettingRepository.findBySettingKey(CONTRIBUTION_RETENTION_KEY)
+                    .orElseGet(() -> new SystemSetting(CONTRIBUTION_RETENTION_KEY, normalized));
+            setting.setSettingValue(normalized);
+            systemSettingRepository.save(setting);
+        }
+
+        Map<String, Object> purgeResult = purgeExpiredContributionsInternal("ALL", normalized);
+        Map<String, Object> resp = new java.util.LinkedHashMap<>();
+        resp.put("success", true);
+        resp.put("policy", normalized);
+        resp.put("months", resolveRetentionMonths(normalized));
+        resp.put("defaultPolicy", DEFAULT_RETENTION_POLICY);
+        resp.put("purgedCount", purgeResult.get("purgedCount"));
+        resp.put("purgedApprovedCount", purgeResult.get("purgedApprovedCount"));
+        resp.put("purgedRejectedCount", purgeResult.get("purgedRejectedCount"));
+        return resp;
+    }
+
+    @Transactional
+    public Map<String, Object> purgeExpiredContributions(String statusFilter) {
+        return purgeExpiredContributionsInternal(statusFilter, getRetentionPolicy());
+    }
+
+    @Scheduled(cron = "0 15 2 * * *", zone = "Asia/Dhaka")
+    @Transactional
+    public void scheduledPurgeExpiredContributions() {
+        try {
+            Map<String, Object> res = purgeExpiredContributionsInternal("ALL", getRetentionPolicy());
+            int count = ((Number) res.getOrDefault("purgedCount", 0)).intValue();
+            if (count > 0) {
+                log.info("[ContributionService] Daily auto-purge cleaned {} expired student submission records (policy={}).",
+                        count, res.get("policy"));
+            }
+        } catch (Exception ex) {
+            log.warn("[ContributionService] Scheduled submission auto-purge failed: {}", ex.getMessage());
+        }
+    }
+
+    private Map<String, Object> purgeExpiredContributionsInternal(String statusFilter, String activePolicy) {
+        int months = resolveRetentionMonths(activePolicy);
+        LocalDateTime cutoff = LocalDateTime.now().minusMonths(months);
+        String filter = statusFilter != null ? statusFilter.trim().toUpperCase() : "ALL";
+
+        List<ContributionRequest> candidates = contributionRequestRepository.findAllByOrderByCreatedAtDesc();
+        List<ContributionRequest> toDelete = new java.util.ArrayList<>();
+        List<Resource> resourcesToDelete = new java.util.ArrayList<>();
+        int purgedApproved = 0;
+        int purgedRejected = 0;
+
+        if (candidates != null) {
+            for (ContributionRequest cr : candidates) {
+                if (cr == null || cr.getStatus() == null || cr.getStatus() == ResourceStatus.PENDING) continue;
+                if ("APPROVED".equals(filter) && cr.getStatus() != ResourceStatus.APPROVED) continue;
+                if ("REJECTED".equals(filter) && cr.getStatus() != ResourceStatus.REJECTED) continue;
+
+                if (resolveReferenceTimestamp(cr).isBefore(cutoff)) {
+                    toDelete.add(cr);
+                    Resource res = cr.getUploadedResource();
+                    if (cr.getStatus() == ResourceStatus.APPROVED) {
+                        // Never delete approved resources or contributor attribution; only prune queue bloat
+                        purgedApproved++;
+                    } else {
+                        purgedRejected++;
+                        if (res != null && res.getStatus() != ResourceStatus.APPROVED) {
+                            if (res.getFileUrl() != null && !res.getFileUrl().trim().isEmpty()) {
+                                schedulePhysicalFileDeletionAfterCommit(res.getFileUrl());
+                            }
+                            resourcesToDelete.add(res);
+                        }
+                    }
+                }
+            }
+        }
+
+        if (!toDelete.isEmpty()) {
+            contributionRequestRepository.deleteAll(toDelete);
+            if (!resourcesToDelete.isEmpty()) {
+                resourceRepository.deleteAll(resourcesToDelete);
+            }
+            int totalPurged = toDelete.size();
+            runAfterCommit(() -> {
+                evictContributionCaches(null);
+                liveSyncService.broadcast("contribution", "purged", totalPurged);
+                if (!resourcesToDelete.isEmpty()) {
+                    liveSyncService.broadcast("resource", "purged", resourcesToDelete.size());
+                }
+            });
+        }
+
+        Map<String, Object> resp = new java.util.LinkedHashMap<>();
+        resp.put("success", true);
+        resp.put("policy", activePolicy);
+        resp.put("months", months);
+        resp.put("purgedCount", purgedApproved + purgedRejected);
+        resp.put("purgedApprovedCount", purgedApproved);
+        resp.put("purgedRejectedCount", purgedRejected);
+        return resp;
+    }
+
+    @Transactional
     public List<ContributionRequest> getContributions(ResourceStatus status) {
         List<ContributionRequest> list = status != null
                 ? contributionRequestRepository.findByStatusOrderByCreatedAtDesc(status)
                 : contributionRequestRepository.findAllByOrderByCreatedAtDesc();
+        // Auto-prune reviewed queue entries older than the active retention window (default 6 months)
+        if (systemSettingRepository != null && list != null && !list.isEmpty()) {
+            String activePolicy = getRetentionPolicy();
+            LocalDateTime cutoff = LocalDateTime.now().minusMonths(resolveRetentionMonths(activePolicy));
+            List<ContributionRequest> expired = new java.util.ArrayList<>();
+            List<Resource> resourcesToDelete = new java.util.ArrayList<>();
+            for (ContributionRequest cr : list) {
+                if (cr != null && cr.getStatus() != null && cr.getStatus() != ResourceStatus.PENDING
+                        && resolveReferenceTimestamp(cr).isBefore(cutoff)) {
+                    expired.add(cr);
+                    Resource res = cr.getUploadedResource();
+                    if (res != null && res.getStatus() != ResourceStatus.APPROVED) {
+                        if (res.getFileUrl() != null && !res.getFileUrl().trim().isEmpty()) {
+                            schedulePhysicalFileDeletionAfterCommit(res.getFileUrl());
+                        }
+                        resourcesToDelete.add(res);
+                    }
+                }
+            }
+            if (!expired.isEmpty()) {
+                contributionRequestRepository.deleteAll(expired);
+                if (!resourcesToDelete.isEmpty()) {
+                    resourceRepository.deleteAll(resourcesToDelete);
+                }
+                list = new java.util.ArrayList<>(list);
+                list.removeAll(expired);
+                evictContributionCaches(null);
+            }
+        }
         presignContributionResources(list);
         return list;
     }
 
     @Transactional(readOnly = true)
     public List<ContributionRequest> getUserContributions(Long userId) {
-        List<ContributionRequest> list = contributionRequestRepository.findByUserIdOrderByCreatedAtDesc(userId);
-        presignContributionResources(list);
-        return list;
+        List<ContributionRequest> activeList = contributionRequestRepository.findByUserIdOrderByCreatedAtDesc(userId);
+        java.util.Set<Long> seenResIds = new java.util.HashSet<>();
+        java.util.List<ContributionRequest> merged = new java.util.ArrayList<>();
+        if (activeList != null) {
+            for (ContributionRequest cr : activeList) {
+                merged.add(cr);
+                if (cr != null && cr.getUploadedResource() != null && cr.getUploadedResource().getId() != null) {
+                    seenResIds.add(cr.getUploadedResource().getId());
+                }
+            }
+        }
+
+        // Preserve contributor credit history on student's own dashboard even after old queue records are pruned
+        List<Resource> uploaded = resourceRepository.findByUploaderIdOrderByCreatedAtDesc(userId);
+        if (uploaded != null) {
+            for (Resource r : uploaded) {
+                if (r == null || r.getId() == null || seenResIds.contains(r.getId())) continue;
+                if (r.getStatus() != ResourceStatus.APPROVED) continue;
+                ContributionRequest archivedView = new ContributionRequest();
+                archivedView.setId(-r.getId());
+                archivedView.setUser(r.getUploader());
+                archivedView.setUploadedResource(r);
+                archivedView.setStatus(ResourceStatus.APPROVED);
+                archivedView.setAdminFeedback("Approved & Published in Archive (Queue record archived)");
+                archivedView.setCreatedAt(r.getCreatedAt() != null ? r.getCreatedAt() : LocalDateTime.now());
+                archivedView.setReviewedAt(r.getCreatedAt() != null ? r.getCreatedAt() : LocalDateTime.now());
+                merged.add(archivedView);
+            }
+        }
+
+        merged.sort((a, b) -> {
+            LocalDateTime ta = a != null && a.getCreatedAt() != null ? a.getCreatedAt() : LocalDateTime.MIN;
+            LocalDateTime tb = b != null && b.getCreatedAt() != null ? b.getCreatedAt() : LocalDateTime.MIN;
+            return tb.compareTo(ta);
+        });
+        presignContributionResources(merged);
+        return merged;
     }
 
     private void presignContributionResources(List<ContributionRequest> list) {
@@ -793,12 +1041,19 @@ public class ContributionService {
         ContributionRequest cr = contributionRequestRepository.findByIdForUpdate(contributionId)
                 .or(() -> contributionRequestRepository.findById(contributionId))
                 .orElseThrow(() -> new ResourceNotFoundException("Contribution request not found: " + contributionId));
+        if (cr.getStatus() == ResourceStatus.PENDING) {
+            throw new ApiException(
+                    "Pending student submissions must be reviewed (approved or declined) before deleting from history.",
+                    HttpStatus.CONFLICT
+            );
+        }
         Resource res = cr.getUploadedResource();
         String studentName = cr.getUser() != null ? cr.getUser().getName() : "Unknown Student";
         String studentEmail = cr.getUser() != null ? cr.getUser().getEmail() : "";
         String title = res != null ? res.getTitle() : "Material";
         String courseCode = (res != null && res.getCourse() != null) ? res.getCourse().getCode() : "N/A";
         Long resourceId = res != null ? res.getId() : null;
+        String statusLabel = cr.getStatus() != null ? cr.getStatus().name() : "UNKNOWN";
 
         boolean shouldDeleteResource = res != null && res.getStatus() != ResourceStatus.APPROVED;
         if (shouldDeleteResource && res.getFileUrl() != null && !res.getFileUrl().trim().isEmpty()) {
@@ -818,6 +1073,8 @@ public class ContributionService {
         });
         return Map.of(
                 "id", contributionId,
+                "status", statusLabel,
+                "preservedPublishedResource", !shouldDeleteResource,
                 "studentName", studentName,
                 "studentEmail", studentEmail,
                 "title", title,
@@ -917,38 +1174,68 @@ public class ContributionService {
 
     public List<ContributorLeaderboardItem> getLeaderboard() {
         List<ContributionRequest> approvedRequests = contributionRequestRepository.findByStatusOrderByCreatedAtDesc(ResourceStatus.APPROVED);
-        if (approvedRequests == null || approvedRequests.isEmpty()) {
-            return java.util.Collections.emptyList();
-        }
+        List<Resource> approvedResources = resourceRepository.findByStatusOrderByCreatedAtDesc(ResourceStatus.APPROVED);
 
-        // Deterministic aggregation:
-        // 1. LinkedHashMap preserves user discovery order
-        // 2. Count of approved contributions
-        // 3. Latest submission timestamp (newest createdAt among approved requests)
-        // 4. Department of the contributor
         java.util.Map<Long, User> userMap = new java.util.LinkedHashMap<>();
         java.util.Map<Long, Integer> userCounts = new java.util.HashMap<>();
         java.util.Map<Long, LocalDateTime> userLatestSubmission = new java.util.HashMap<>();
         java.util.Map<Long, String> userDeptMap = new java.util.HashMap<>();
+        java.util.Set<Long> countedResourceIds = new java.util.HashSet<>();
 
-        for (ContributionRequest cr : approvedRequests) {
-            if (cr.getUser() == null || cr.getUser().getId() == null) continue;
-            Long uid = cr.getUser().getId();
-            userMap.putIfAbsent(uid, cr.getUser());
-            userCounts.put(uid, userCounts.getOrDefault(uid, 0) + 1);
+        // 1. Count active approved ContributionRequest entries
+        if (approvedRequests != null) {
+            for (ContributionRequest cr : approvedRequests) {
+                if (cr == null || cr.getUser() == null || cr.getUser().getId() == null) continue;
+                Long uid = cr.getUser().getId();
+                userMap.putIfAbsent(uid, cr.getUser());
+                userCounts.put(uid, userCounts.getOrDefault(uid, 0) + 1);
+                if (cr.getUploadedResource() != null && cr.getUploadedResource().getId() != null) {
+                    countedResourceIds.add(cr.getUploadedResource().getId());
+                }
 
-            LocalDateTime submissionTime = cr.getCreatedAt() != null ? cr.getCreatedAt() : LocalDateTime.MIN;
-            LocalDateTime currentLatest = userLatestSubmission.get(uid);
-            if (currentLatest == null || submissionTime.isAfter(currentLatest)) {
-                userLatestSubmission.put(uid, submissionTime);
-            }
+                LocalDateTime submissionTime = cr.getCreatedAt() != null ? cr.getCreatedAt() : LocalDateTime.MIN;
+                LocalDateTime currentLatest = userLatestSubmission.get(uid);
+                if (currentLatest == null || submissionTime.isAfter(currentLatest)) {
+                    userLatestSubmission.put(uid, submissionTime);
+                }
 
-            if (!userDeptMap.containsKey(uid) && cr.getUploadedResource() != null && cr.getUploadedResource().getCourse() != null) {
-                String dept = cr.getUploadedResource().getCourse().getDepartment();
-                if (dept != null && !dept.trim().isEmpty()) {
-                    userDeptMap.put(uid, dept.trim());
+                if (!userDeptMap.containsKey(uid) && cr.getUploadedResource() != null && cr.getUploadedResource().getCourse() != null) {
+                    String dept = cr.getUploadedResource().getCourse().getDepartment();
+                    if (dept != null && !dept.trim().isEmpty()) {
+                        userDeptMap.put(uid, dept.trim());
+                    }
                 }
             }
+        }
+
+        // 2. Preserve contributor credits from published student Resources whose ContributionRequest row was pruned/deleted
+        if (approvedResources != null) {
+            for (Resource r : approvedResources) {
+                if (r == null || r.getId() == null || countedResourceIds.contains(r.getId())) continue;
+                User uploader = r.getUploader();
+                if (uploader == null || uploader.getId() == null) continue;
+                Role role = uploader.getRole();
+                if (role != null && role != Role.ROLE_STUDENT) continue;
+
+                Long uid = uploader.getId();
+                countedResourceIds.add(r.getId());
+                userMap.putIfAbsent(uid, uploader);
+                userCounts.put(uid, userCounts.getOrDefault(uid, 0) + 1);
+
+                LocalDateTime submissionTime = r.getCreatedAt() != null ? r.getCreatedAt() : LocalDateTime.MIN;
+                LocalDateTime currentLatest = userLatestSubmission.get(uid);
+                if (currentLatest == null || submissionTime.isAfter(currentLatest)) {
+                    userLatestSubmission.put(uid, submissionTime);
+                }
+
+                if (!userDeptMap.containsKey(uid) && r.getCourse() != null && r.getCourse().getDepartment() != null && !r.getCourse().getDepartment().isBlank()) {
+                    userDeptMap.put(uid, r.getCourse().getDepartment().trim());
+                }
+            }
+        }
+
+        if (userMap.isEmpty()) {
+            return java.util.Collections.emptyList();
         }
 
         List<ContributorLeaderboardItem> list = new java.util.ArrayList<>();

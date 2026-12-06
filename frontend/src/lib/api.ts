@@ -1282,6 +1282,25 @@ export const api = {
 
     // Contributions
     getContributions: (status?: string) => request<any[]>(`/admin/contributions${status ? `?status=${status}` : ""}`),
+    getContributionRetention: () =>
+      request<{
+        policy: "3_MONTHS" | "6_MONTHS" | "1_YEAR";
+        months: number;
+        defaultPolicy: string;
+        cutoffDate?: string;
+        expiredCount: number;
+        expiredApprovedCount: number;
+        expiredRejectedCount: number;
+      }>("/admin/contributions/retention"),
+    updateContributionRetention: (policy: "3_MONTHS" | "6_MONTHS" | "1_YEAR") =>
+      request<any>("/admin/contributions/retention", {
+        method: "PUT",
+        body: JSON.stringify({ policy }),
+      }),
+    purgeExpiredContributions: (status: "APPROVED" | "REJECTED" | "ALL" = "ALL") =>
+      request<any>(`/admin/contributions/purge-expired?status=${encodeURIComponent(status)}`, {
+        method: "POST",
+      }),
     approveContribution: (id: number, data?: { feedback?: string; title?: string; teacherId?: number | null; resourceType?: string; semesterName?: string; courseCode?: string; department?: string } | string) => {
       const body = typeof data === "string" ? { feedback: data } : (data || {});
       return request<any>(`/admin/contributions/${id}/approve`, { method: "POST", body: JSON.stringify(body) });

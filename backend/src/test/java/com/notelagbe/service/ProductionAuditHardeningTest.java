@@ -823,4 +823,130 @@ class ProductionAuditHardeningTest {
         ApiException err = assertThrows(ApiException.class, () -> chatService.sendMessage(admin, req));
         assertEquals(org.springframework.http.HttpStatus.SERVICE_UNAVAILABLE, err.getStatus());
     }
+
+    @Test
+    void contributionRetentionAndDeletionPreserveContributorsWhilePruningOldQueueRecords() throws Exception {
+        Map<String, SystemSetting> store = new HashMap<>();
+        SystemSettingRepository settingRepo = mock(SystemSettingRepository.class);
+        when(settingRepo.findBySettingKey(ContributionService.CONTRIBUTION_RETENTION_KEY))
+                .thenAnswer(inv -> Optional.ofNullable(store.get(inv.<String>getArgument(0))));
+        when(settingRepo.save(any(SystemSetting.class))).thenAnswer(inv -> {
+            SystemSetting s = inv.getArgument(0);
+            store.put(s.getSettingKey(), s);
+            return s;
+        });
+
+        ContributionService service = new ContributionService(
+                contributionRequestRepository, resourceRepository, courseRepository,
+                teacherRepository, teacherCourseRepository, unlockedCourseRepository,
+                liveSyncService, inputSanitizationService, notificationService,
+                resourceDuplicateService, r2Service, cloudinaryService
+        );
+        service.setSystemSettingRepository(settingRepo);
+
+        // Default retention policy must be 6_MONTHS
+        assertEquals("6_MONTHS", service.getRetentionPolicy());
+        assertEquals(6, service.resolveRetentionMonths(service.getRetentionPolicy()));
+
+        User student = new User();
+        student.setId(44L);
+        student.setName("Sadia Afrin");
+        student.setEmail("sadia44@seu.edu.bd");
+        student.setStudentId("2023100000044");
+        student.setRole(Role.ROLE_STUDENT);
+
+        Course cse241 = new Course();
+        cse241.setId(12L);
+        cse241.setCode("CSE241");
+        cse241.setDepartment("CSE");
+
+        Resource approvedRes = new Resource();
+        approvedRes.setId(501L);
+        approvedRes.setTitle("CSE241 Midterm Solution");
+        approvedRes.setCourse(cse241);
+        approvedRes.setUploader(student);
+        approvedRes.setStatus(ResourceStatus.APPROVED);
+        approvedRes.setCreatedAt(LocalDateTime.now().minusMonths(8));
+
+        Resource rejectedRes = new Resource();
+        rejectedRes.setId(502L);
+        rejectedRes.setTitle("Blurry Photo");
+        rejectedRes.setCourse(cse241);
+        rejectedRes.setUploader(student);
+        rejectedRes.setStatus(ResourceStatus.REJECTED);
+        rejectedRes.setFileUrl("/uploads/materials/blurry_502.jpg");
+        rejectedRes.setCreatedAt(LocalDateTime.now().minusMonths(8));
+
+        ContributionRequest pending = new ContributionRequest();
+        pending.setId(700L);
+        pending.setUser(student);
+        pending.setUploadedResource(approvedRes);
+        pending.setStatus(ResourceStatus.PENDING);
+        pending.setCreatedAt(LocalDateTime.now().minusMonths(9));
+
+        ContributionRequest oldApproved = new ContributionRequest();
+        oldApproved.setId(701L);
+        oldApproved.setUser(student);
+        oldApproved.setUploadedResource(approvedRes);
+        oldApproved.setStatus(ResourceStatus.APPROVED);
+        oldApproved.setCreatedAt(LocalDateTime.now().minusMonths(8));
+        oldApproved.setReviewedAt(LocalDateTime.now().minusMonths(8));
+
+        ContributionRequest oldRejected = new ContributionRequest();
+        oldRejected.setId(702L);
+        oldRejected.setUser(student);
+        oldRejected.setUploadedResource(rejectedRes);
+        oldRejected.setStatus(ResourceStatus.REJECTED);
+        oldRejected.setCreatedAt(LocalDateTime.now().minusMonths(8));
+        oldRejected.setReviewedAt(LocalDateTime.now().minusMonths(8));
+
+        // 1. Pending submissions cannot be manually deleted before review
+        when(contributionRequestRepository.findByIdForUpdate(700L)).thenReturn(Optional.of(pending));
+        ApiException pendingDelErr = assertThrows(ApiException.class, () -> service.deleteContributionWithDetails(700L));
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT, pendingDelErr.getStatus());
+
+        // 2. Updating retention policy persists in SQL settings and auto-purges only reviewed > window records
+        when(contributionRequestRepository.findAllByOrderByCreatedAtDesc())
+                .thenReturn(List.of(pending, oldApproved, oldRejected));
+        Map<String, Object> updateRes = service.updateRetentionPolicy("6_MONTHS");
+        assertEquals("6_MONTHS", updateRes.get("policy"));
+        assertEquals(2, updateRes.get("purgedCount"));
+        assertEquals(1, updateRes.get("purgedApprovedCount"));
+        assertEquals(1, updateRes.get("purgedRejectedCount"));
+        verify(contributionRequestRepository).deleteAll(List.of(oldApproved, oldRejected));
+        // Only the rejected unapproved resource is deleted; approvedRes remains untouched!
+        verify(resourceRepository).deleteAll(List.of(rejectedRes));
+
+        // 3. Even after oldApproved is purged from contribution_requests, Leaderboard & Student Uploader credit still show!
+        when(contributionRequestRepository.findByStatusOrderByCreatedAtDesc(ResourceStatus.APPROVED))
+                .thenReturn(Collections.emptyList());
+        when(resourceRepository.findByStatusOrderByCreatedAtDesc(ResourceStatus.APPROVED))
+                .thenReturn(List.of(approvedRes));
+        var leaderboard = service.getLeaderboard();
+        assertEquals(1, leaderboard.size());
+        assertEquals("Sadia Afrin", leaderboard.get(0).getName());
+        assertEquals(1, leaderboard.get(0).getApprovedContributions());
+
+        when(contributionRequestRepository.findByUserIdOrderByCreatedAtDesc(44L)).thenReturn(Collections.emptyList());
+        when(resourceRepository.findByUploaderIdOrderByCreatedAtDesc(44L)).thenReturn(List.of(approvedRes));
+        var myContribs = service.getUserContributions(44L);
+        assertEquals(1, myContribs.size());
+        assertEquals(ResourceStatus.APPROVED, myContribs.get(0).getStatus());
+
+        // 4. All mutating AdminController contribution retention & delete endpoints require ROLE_SUPER_ADMIN
+        var delContribMethod = com.notelagbe.controller.AdminController.class.getMethod(
+                "deleteContribution", Long.class, com.notelagbe.security.CustomUserDetails.class);
+        assertEquals("hasRole('SUPER_ADMIN')",
+                delContribMethod.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
+
+        var updRetMethod = com.notelagbe.controller.AdminController.class.getMethod(
+                "updateContributionRetention", Map.class, com.notelagbe.security.CustomUserDetails.class);
+        assertEquals("hasRole('SUPER_ADMIN')",
+                updRetMethod.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
+
+        var purgeMethod = com.notelagbe.controller.AdminController.class.getMethod(
+                "purgeExpiredContributions", String.class, com.notelagbe.security.CustomUserDetails.class);
+        assertEquals("hasRole('SUPER_ADMIN')",
+                purgeMethod.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
+    }
 }

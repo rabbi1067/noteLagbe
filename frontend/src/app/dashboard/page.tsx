@@ -1809,10 +1809,16 @@ export default function StudentDashboardPage() {
                           : "Wallet Reward: +10 Academic Credits (Unlocks 1 Course for 6 Months)"}
                       </span>
                     </p>
-                  ) : (
+                  ) : (item.requestedCourse1 || item.requestedCourse2) ? (
                     <p className="text-slate-500 dark:text-slate-400 text-[11px]">
                       Requested Rewards: <strong className="text-slate-700 dark:text-slate-300">{item.requestedCourse1?.code || "N/A"}{item.requestedTeacher1 ? ` (${item.requestedTeacher1.initial || item.requestedTeacher1.name})` : ""}</strong> and{" "}
                       <strong className="text-slate-700 dark:text-slate-300">{item.requestedCourse2?.code || "N/A"}{item.requestedTeacher2 ? ` (${item.requestedTeacher2.initial || item.requestedTeacher2.name})` : ""}</strong>
+                    </p>
+                  ) : (
+                    <p className="text-emerald-600 dark:text-emerald-400 text-[11px] font-medium">
+                      {language === "bn"
+                        ? "✓ অনুমোদিত ও কোর্স লাইব্রেরিতে স্থায়ীভাবে সংরক্ষিত"
+                        : "✓ Approved & permanently preserved in Course Archive"}
                     </p>
                   )}
                   {(item.adminFeedback || item.adminNote) && (
