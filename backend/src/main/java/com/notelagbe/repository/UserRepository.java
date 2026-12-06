@@ -33,6 +33,9 @@ public interface UserRepository extends JpaRepository<User, Long> {
 
     List<User> findByRoleIn(List<Role> roles);
     List<User> findByRoleOrderByIdDesc(Role role);
+
+    @Query(value = "SELECT * FROM users WHERE enabled = true AND UPPER(TRIM(role)) IN ('ROLE_SUPER_ADMIN', 'SUPER_ADMIN', 'SUPERADMIN') ORDER BY id DESC", nativeQuery = true)
+    List<User> findActiveSuperAdmins();
     long countByRole(Role role);
     long countByEnabledTrue();
 

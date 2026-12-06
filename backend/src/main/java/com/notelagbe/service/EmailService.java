@@ -47,6 +47,7 @@ public class EmailService {
     private static final Logger log = LoggerFactory.getLogger(EmailService.class);
 
     public static final String SETTING_KEY_EMAIL_ENABLED = "EMAIL_NOTIFICATIONS_ENABLED";
+    public static final String SETTING_KEY_SUPER_ADMIN_ALERT_EMAIL = "SUPER_ADMIN_ALERT_EMAIL";
     public static final String SETTING_KEY_PROVIDER = "EMAIL_PROVIDER";
     public static final String SETTING_KEY_SENDER_EMAIL = "EMAIL_SENDER_ADDRESS";
     public static final String SETTING_KEY_SENDER_NAME = "EMAIL_SENDER_NAME";
@@ -155,21 +156,42 @@ public class EmailService {
     public List<String> getSuperAdminEmails() {
         Set<String> emails = new LinkedHashSet<>();
 
-        // 1. Query all active Super Admins from database
+        // 1. Query all active Super Admins from database (both enum-mapped and legacy role strings)
         if (userRepository != null) {
             try {
                 List<User> superAdmins = userRepository.findByRoleOrderByIdDesc(Role.ROLE_SUPER_ADMIN);
-                for (User admin : superAdmins) {
-                    if (admin != null && admin.isEnabled() && hasText(admin.getEmail())) {
-                        emails.add(admin.getEmail().trim().toLowerCase());
+                if (superAdmins != null) {
+                    for (User admin : superAdmins) {
+                        if (admin != null && admin.isEnabled() && hasText(admin.getEmail())) {
+                            emails.add(admin.getEmail().trim().toLowerCase());
+                        }
                     }
                 }
             } catch (Exception e) {
-                log.warn("Failed to fetch super admins from database for email alert: {}", e.getMessage());
+                log.warn("Failed to fetch super admins by role enum for email alert: {}", e.getMessage());
+            }
+            try {
+                List<User> legacySuperAdmins = userRepository.findActiveSuperAdmins();
+                if (legacySuperAdmins != null) {
+                    for (User admin : legacySuperAdmins) {
+                        if (admin != null && admin.isEnabled() && hasText(admin.getEmail())) {
+                            emails.add(admin.getEmail().trim().toLowerCase());
+                        }
+                    }
+                }
+            } catch (Exception e) {
+                log.debug("Native super admin lookup skipped or failed: {}", e.getMessage());
             }
         }
 
-        // 2. Check explicitly configured owner-email and initial-email
+        // 2. Check explicitly configured Super Admin alert override, owner-email, and initial-email
+        getDbSetting(SETTING_KEY_SUPER_ADMIN_ALERT_EMAIL).ifPresent(val -> {
+            for (String part : val.split("[,;\\s]+")) {
+                if (hasText(part) && part.contains("@")) {
+                    emails.add(part.trim().toLowerCase());
+                }
+            }
+        });
         if (hasText(ownerEmail)) {
             emails.add(ownerEmail.trim().toLowerCase());
         }
@@ -179,7 +201,7 @@ public class EmailService {
 
         // 3. Safeguard if no super-admin/owner recipients exist yet
         if (emails.isEmpty()) {
-            log.warn("[EmailService] No Super Admin, owner-email, or initial-admin-email configured for admin alert delivery.");
+            log.error("[EmailService] CRITICAL: No Super Admin, owner-email, or initial-admin-email configured for admin alert delivery.");
         }
 
         return new ArrayList<>(emails);
@@ -1313,9 +1335,11 @@ public class EmailService {
         String methodLabel = payment.getPaymentMethod() != null ? payment.getPaymentMethod().name() : "Mobile Banking";
         String planName = payment.getPlanType() != null ? payment.getPlanType().getDisplayName() : "Subscription Plan";
         String amountFormatted = String.format("%.0f", payment.getAmount());
-        String trxId = payment.getTransactionId() != null ? payment.getTransactionId() : "N/A";
-        String senderPhone = payment.getSenderPhone() != null ? payment.getSenderPhone() : "N/A";
-        String studentId = student.getStudentId() != null ? student.getStudentId() : "N/A";
+        String trxId = hasText(payment.getTransactionId()) ? payment.getTransactionId().trim() : "N/A";
+        String senderPhone = hasText(payment.getSenderPhone()) ? payment.getSenderPhone().trim() : "N/A";
+        String studentName = hasText(student.getName()) ? student.getName().trim() : "Student";
+        String studentEmail = hasText(student.getEmail()) ? student.getEmail().trim() : "N/A";
+        String studentId = hasText(student.getStudentId()) ? student.getStudentId().trim() : "N/A";
         String submittedTime = payment.getCreatedAt() != null
                 ? payment.getCreatedAt()
                         .atZone(ZoneId.systemDefault())
@@ -1323,7 +1347,7 @@ public class EmailService {
                         .format(DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a", Locale.ENGLISH)) + " (BST)"
                 : "Just now";
 
-        String subject = "🔔 [New Payment ৳" + amountFormatted + "] " + student.getName() + " (" + planName + ") — TrxID: " + trxId;
+        String subject = "🔔 [New Payment ৳" + amountFormatted + "] " + studentName + " (" + planName + ") — TrxID: " + trxId;
 
         String html = """
             <!DOCTYPE html>
@@ -1413,8 +1437,8 @@ public class EmailService {
                 HtmlUtils.htmlEscape(methodLabel),
                 HtmlUtils.htmlEscape(senderPhone),
                 HtmlUtils.htmlEscape(trxId),
-                HtmlUtils.htmlEscape(student.getName()),
-                HtmlUtils.htmlEscape(student.getEmail()),
+                HtmlUtils.htmlEscape(studentName),
+                HtmlUtils.htmlEscape(studentEmail),
                 HtmlUtils.htmlEscape(studentId),
                 HtmlUtils.htmlEscape(submittedTime),
                 HtmlUtils.htmlEscape(adminDashboardUrl),
@@ -1422,12 +1446,32 @@ public class EmailService {
                 buildEmailSocialFooterHtml()
         );
 
+        log.info("Dispatching Super Admin payment alert for TrxID {} to {} Super Admin recipient(s)", trxId, adminEmails.size());
+        EffectiveEmailConfig cfg = resolveConfig();
         for (String adminEmail : adminEmails) {
-            try {
-                dispatchHtmlEmail(adminEmail, subject, html);
-                log.info("Super Admin payment submission notification sent successfully to: {}", adminEmail);
-            } catch (Exception e) {
-                log.warn("Failed to send Super Admin payment notification to {}: {}", adminEmail, e.getMessage());
+            boolean sent = false;
+            Exception lastError = null;
+            for (int attempt = 1; attempt <= 2 && !sent; attempt++) {
+                try {
+                    dispatchHtmlEmail(cfg, adminEmail, subject, html);
+                    log.info("Super Admin payment submission notification sent successfully to: {} (attempt {})", adminEmail, attempt);
+                    sent = true;
+                } catch (Exception e) {
+                    lastError = e;
+                    log.warn("Attempt {} failed sending Super Admin payment notification to {}: {}", attempt, adminEmail, e.getMessage());
+                    if (attempt == 1) {
+                        try {
+                            Thread.sleep(1200L);
+                        } catch (InterruptedException ie) {
+                            Thread.currentThread().interrupt();
+                            break;
+                        }
+                    }
+                }
+            }
+            if (!sent && lastError != null) {
+                log.error("CRITICAL: Exhausted retries sending Super Admin payment notification to {} for TrxID {}: {}",
+                        adminEmail, trxId, lastError.getMessage(), lastError);
             }
         }
     }

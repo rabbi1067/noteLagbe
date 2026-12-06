@@ -510,4 +510,56 @@ class EmailDeliveryConfigurationTest {
         assertTrue(emailService.lastPayload.get("subject").toString().contains("3.85"));
         assertTrue(emailService.lastPayload.get("htmlContent").toString().contains("Financial difficulty"));
     }
+
+    @Test
+    void superAdminPaymentAlertResolvesLegacySuperAdminAndRetriesTransientFailure() {
+        emailService.saveEmailConfig("BREVO", "noreply@notelagbe.com", "NoteLagbe", "", 587, "", "xkeysib-mock-key-12345", false);
+
+        User legacySuperAdmin = new User();
+        legacySuperAdmin.setId(2L);
+        legacySuperAdmin.setName("Legacy Super Admin");
+        legacySuperAdmin.setEmail("owner@notelagbe.com");
+        legacySuperAdmin.setRole(Role.ROLE_SUPER_ADMIN);
+        legacySuperAdmin.setEnabled(true);
+
+        when(userRepository.findByRoleOrderByIdDesc(Role.ROLE_SUPER_ADMIN)).thenReturn(List.of());
+        when(userRepository.findActiveSuperAdmins()).thenReturn(List.of(legacySuperAdmin));
+        emailService.setUserRepository(userRepository);
+
+        List<String> recipients = emailService.getSuperAdminEmails();
+        assertEquals(List.of("owner@notelagbe.com"), recipients);
+
+        final int[] attempts = {0};
+        emailService.onPost = () -> {
+            attempts[0]++;
+            if (attempts[0] == 1) {
+                emailService.nextStatus = 502;
+                emailService.nextBody = "Bad Gateway";
+            } else {
+                emailService.nextStatus = 201;
+                emailService.nextBody = "{\"messageId\":\"<retry-ok>\"}";
+            }
+        };
+
+        User student = new User();
+        student.setId(20L);
+        student.setName("Test Student");
+        student.setEmail("test@seu.edu.bd");
+
+        com.notelagbe.entity.PaymentRequest payment = new com.notelagbe.entity.PaymentRequest();
+        payment.setId(101L);
+        payment.setUser(student);
+        payment.setPlanType(com.notelagbe.entity.PlanType.SEMESTER_2);
+        payment.setAmount(149.0);
+        payment.setPaymentMethod(com.notelagbe.entity.PaymentMethod.NAGAD);
+        payment.setSenderPhone("01811112222");
+        payment.setTransactionId("TRXRETRY99");
+        payment.setCreatedAt(java.time.LocalDateTime.now());
+
+        emailService.notifySuperAdminNewPaymentSubmission(student, payment);
+
+        assertEquals(2, attempts[0], "Transient 502 failure must trigger automatic retry");
+        assertEquals("owner@notelagbe.com", ((Map<?, ?>) ((List<?>) emailService.lastPayload.get("to")).get(0)).get("email"));
+        assertTrue(emailService.lastPayload.get("subject").toString().contains("TRXRETRY99"));
+    }
 }
