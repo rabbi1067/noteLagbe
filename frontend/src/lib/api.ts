@@ -1342,6 +1342,7 @@ export const api = {
         secretPreview?: string;
         credentialSource?: string;
         statusMessage: string;
+        emailEvents?: Record<string, boolean>;
       }>("/admin/settings"),
     saveEmailConfig: (data: {
       provider: string;
@@ -1376,6 +1377,16 @@ export const api = {
       request<{ success: boolean; emailNotificationsEnabled: boolean }>("/admin/settings/email-toggle", {
         method: "POST",
         body: JSON.stringify({ enabled }),
+      }),
+    toggleEmailEvent: (eventKey: string, enabled: boolean) =>
+      request<{
+        success: boolean;
+        eventKey: string;
+        enabled: boolean;
+        emailEvents: Record<string, boolean>;
+      }>("/admin/settings/email-event-toggle", {
+        method: "POST",
+        body: JSON.stringify({ eventKey, enabled }),
       }),
     sendTestEmail: (recipientEmail?: string) =>
       request<{ success: boolean; message: string }>("/admin/settings/send-test-email", {

@@ -1652,11 +1652,13 @@ export default function AdminDashboardPage() {
               loadedOk = false;
             }
           } else if (groupKey === "settings") {
-            const settingsData = await api.admin.getSettings().catch(() => defaultAdminSettings);
-            if (settingsData && typeof settingsData.emailNotificationsEnabled === "boolean") {
-              setEmailNotificationsEnabled(settingsData.emailNotificationsEnabled);
-              if (typeof settingsData.smtpConfigured === "boolean") {
-                setSmtpConfigured(settingsData.smtpConfigured);
+            if (isSuperAdmin) {
+              const settingsData = await api.admin.getSettings().catch(() => defaultAdminSettings);
+              if (settingsData && typeof settingsData.emailNotificationsEnabled === "boolean") {
+                setEmailNotificationsEnabled(settingsData.emailNotificationsEnabled);
+                if (typeof settingsData.smtpConfigured === "boolean") {
+                  setSmtpConfigured(settingsData.smtpConfigured);
+                }
               }
             }
           } else if (groupKey === "sectionGroups") {

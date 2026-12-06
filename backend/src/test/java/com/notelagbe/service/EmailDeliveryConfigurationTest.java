@@ -562,4 +562,48 @@ class EmailDeliveryConfigurationTest {
         assertEquals("owner@notelagbe.com", ((Map<?, ?>) ((List<?>) emailService.lastPayload.get("to")).get(0)).get("email"));
         assertTrue(emailService.lastPayload.get("subject").toString().contains("TRXRETRY99"));
     }
+
+    @Test
+    void superAdminPerEventTogglesAndMasterSwitchAreDatabaseBackedAndEnforced() throws Exception {
+        emailService.saveEmailConfig("BREVO", "noreply@notelagbe.com", "NoteLagbe", "", 587, "", "xkeysib-mock-key-12345", false);
+        emailService.nextStatus = 201;
+        emailService.nextBody = "{\"messageId\":\"<ok>\"}";
+
+        // 1. All 11 events default to true
+        Map<String, Boolean> defaults = emailService.getEmailEventsMap();
+        assertEquals(11, defaults.size());
+        assertTrue(defaults.values().stream().allMatch(Boolean::booleanValue), "All email events must default to ON");
+
+        // 2. Disable COURSE_GIFT only -> gift email skipped, welcome email still sends
+        emailService.setEmailEventEnabled(EmailService.EVENT_COURSE_GIFT, false);
+        assertFalse(emailService.isEmailEventEnabled(EmailService.EVENT_COURSE_GIFT));
+        assertTrue(emailService.isEmailEventEnabled(EmailService.EVENT_STUDENT_WELCOME));
+
+        User student = new User();
+        student.setId(50L);
+        student.setName("Student One");
+        student.setEmail("s1@seu.edu.bd");
+
+        emailService.lastPayload = null;
+        emailService.sendCourseGiftEmail(student, "CSE241", "Data Structures", "RI", 6, null);
+        assertNull(emailService.lastPayload, "Disabled COURSE_GIFT event must not dispatch email");
+
+        emailService.sendStudentWelcomeEmail(student);
+        assertNotNull(emailService.lastPayload, "Enabled STUDENT_WELCOME event must still dispatch email");
+
+        // 3. Master switch OFF blocks all emails including PASSWORD_RESET_OTP
+        emailService.setEmailNotificationsEnabled(false);
+        emailService.lastPayload = null;
+        emailService.sendPasswordResetCodeEmail(student, "123456", 10);
+        assertNull(emailService.lastPayload, "Master switch OFF must suppress OTP emails as well");
+
+        // 4. Verify AdminController endpoints are strictly ROLE_SUPER_ADMIN
+        var getSettingsMethod = com.notelagbe.controller.AdminController.class.getMethod("getSystemSettings");
+        var sendTestMethod = com.notelagbe.controller.AdminController.class.getMethod("sendTestEmail", Map.class, com.notelagbe.security.CustomUserDetails.class);
+        var toggleEventMethod = com.notelagbe.controller.AdminController.class.getMethod("toggleEmailEvent", Map.class, com.notelagbe.security.CustomUserDetails.class);
+
+        assertEquals("hasRole('SUPER_ADMIN')", getSettingsMethod.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
+        assertEquals("hasRole('SUPER_ADMIN')", sendTestMethod.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
+        assertEquals("hasRole('SUPER_ADMIN')", toggleEventMethod.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
+    }
 }

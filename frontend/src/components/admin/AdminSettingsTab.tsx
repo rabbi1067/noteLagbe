@@ -97,8 +97,23 @@ export default function AdminSettingsTab({
   const [togglingEmail, setTogglingEmail] = useState(false);
   const [testingEmail, setTestingEmail] = useState(false);
   const [showSmtpGuide, setShowSmtpGuide] = useState(false);
+  const [emailEvents, setEmailEvents] = useState<Record<string, boolean>>({
+    STUDENT_WELCOME: true,
+    PASSWORD_RESET_OTP: true,
+    PAYMENT_APPROVAL: true,
+    PAYMENT_PENDING: true,
+    PAYMENT_REJECTION: true,
+    WAIVER_APPROVAL: true,
+    COURSE_GIFT: true,
+    CONTRIBUTION_APPROVAL: true,
+    ADMIN_PAYMENT_ALERT: true,
+    ADMIN_WAIVER_ALERT: true,
+    ADMIN_SECURITY_ALERT: true,
+  });
+  const [togglingEventKey, setTogglingEventKey] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isSuperAdmin) return;
     let active = true;
     api.admin
       .getSettings()
@@ -121,13 +136,16 @@ export default function AdminSettingsTab({
         if (typeof settingsData.hasSecret === "boolean") setEmailHasSecret(settingsData.hasSecret);
         if (settingsData.secretPreview !== undefined) setEmailSecretPreview(settingsData.secretPreview || "");
         if (settingsData.credentialSource) setEmailCredentialSource(settingsData.credentialSource);
+        if (settingsData.emailEvents && typeof settingsData.emailEvents === "object") {
+          setEmailEvents((prev) => ({ ...prev, ...settingsData.emailEvents }));
+        }
       })
       .catch(() => {});
 
     return () => {
       active = false;
     };
-  }, [setEmailNotificationsEnabled, setSmtpConfigured]);
+  }, [isSuperAdmin, setEmailNotificationsEnabled, setSmtpConfigured]);
 
   const handleUploadAdminAvatar = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -277,6 +295,7 @@ export default function AdminSettingsTab({
   };
 
   const handleToggleEmail = async () => {
+    if (!isSuperAdmin) return;
     setTogglingEmail(true);
     try {
       const nextState = !emailNotificationsEnabled;
@@ -293,6 +312,29 @@ export default function AdminSettingsTab({
       toast.error(err.message || "Failed to toggle email notifications");
     } finally {
       setTogglingEmail(false);
+    }
+  };
+
+  const handleToggleEmailEvent = async (eventKey: string) => {
+    if (!isSuperAdmin) return;
+    const nextEnabled = !(emailEvents[eventKey] ?? true);
+    setTogglingEventKey(eventKey);
+    try {
+      const res = await api.admin.toggleEmailEvent(eventKey, nextEnabled);
+      if (res?.emailEvents) {
+        setEmailEvents((prev) => ({ ...prev, ...res.emailEvents }));
+      } else {
+        setEmailEvents((prev) => ({ ...prev, [eventKey]: nextEnabled }));
+      }
+      toast.success(
+        nextEnabled
+          ? `Enabled: ${eventKey.replaceAll("_", " ")}`
+          : `Paused: ${eventKey.replaceAll("_", " ")}`
+      );
+    } catch (err: any) {
+      toast.error(err.message || "Failed to update email event toggle");
+    } finally {
+      setTogglingEventKey(null);
     }
   };
 
@@ -801,7 +843,8 @@ export default function AdminSettingsTab({
         </div>
 
         <div className="space-y-6 w-full">
-          <div className="p-6 sm:p-7 rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 space-y-5 shadow-sm w-full">
+          {isSuperAdmin && (
+            <div className="p-6 sm:p-7 rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 space-y-5 shadow-sm w-full">
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 dark:border-slate-800 pb-5">
               <div className="space-y-1">
                 <div className="flex items-center gap-2.5">
@@ -1149,7 +1192,89 @@ export default function AdminSettingsTab({
                 <span>{testingEmail ? "Testing Connection..." : "Send Test Email"}</span>
               </button>
             </div>
+
+            {/* Super Admin Per-Event Database Email & OTP Controls */}
+            <div className="pt-3 border-t border-slate-200/80 dark:border-slate-800/80 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h4 className="text-xs font-black text-slate-900 dark:text-white uppercase tracking-wider">
+                    {language === "bn" ? "ইমেইল ও ওটিপি ইভেন্ট কন্ট্রোল (ডাটাবেজ)" : "Email & OTP Event Controls (Database-Synced)"}
+                  </h4>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                    {language === "bn"
+                      ? "যেকোনো ইউজার বা সুপার অ্যাডমিন ইমেইল আলাদাভাবে অন/অফ করুন।"
+                      : "Individually enable or pause any student email or Super Admin alert."}
+                  </p>
+                </div>
+                {!emailNotificationsEnabled && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-500 border border-rose-500/30">
+                    Master OFF
+                  </span>
+                )}
+              </div>
+
+              {[
+                {
+                  groupTitle: language === "bn" ? "স্টুডেন্ট / ইউজার ইমেইল" : "Student & User Emails",
+                  items: [
+                    { key: "STUDENT_WELCOME", label: "Registration Welcome Email", desc: "Sent to all newly registered users" },
+                    { key: "PASSWORD_RESET_OTP", label: "Forgot Password / Login OTP", desc: "6-digit security verification code" },
+                    { key: "PAYMENT_APPROVAL", label: "Payment Approved", desc: "Plan unlocked confirmation to student" },
+                    { key: "PAYMENT_PENDING", label: "Payment Submitted (Pending)", desc: "Receipt confirmation to student" },
+                    { key: "PAYMENT_REJECTION", label: "Payment Rejected", desc: "Declined TrxID notice to student" },
+                    { key: "WAIVER_APPROVAL", label: "Financial Waiver Approved", desc: "Waiver grant confirmation to student" },
+                    { key: "COURSE_GIFT", label: "Course / Faculty Gift Access", desc: "Complimentary course gift notification" },
+                    { key: "CONTRIBUTION_APPROVAL", label: "Contribution Approved & Reward", desc: "2 free reward courses email to uploader" },
+                  ],
+                },
+                {
+                  groupTitle: language === "bn" ? "সুপার অ্যাডমিন অ্যালার্ট (শুধুমাত্র সুপার অ্যাডমিন)" : "Super Admin Alerts (Exclusive)",
+                  items: [
+                    { key: "ADMIN_PAYMENT_ALERT", label: "New Payment Submitted (TrxID)", desc: "Sent only to Super Admin when a student pays" },
+                    { key: "ADMIN_WAIVER_ALERT", label: "New Waiver Application", desc: "Sent only to Super Admin on waiver submit" },
+                    { key: "ADMIN_SECURITY_ALERT", label: "Security Anomaly Alert", desc: "Critical threat/abuse alerts to Super Admin" },
+                  ],
+                },
+              ].map((group) => (
+                <div key={group.groupTitle} className="space-y-1.5">
+                  <div className="text-[11px] font-bold text-slate-600 dark:text-slate-300 pt-1">
+                    {group.groupTitle}
+                  </div>
+                  <div className="divide-y divide-slate-200/70 dark:divide-slate-800/80 rounded-2xl border border-slate-200/80 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-900/50 overflow-hidden">
+                    {group.items.map((item) => {
+                      const isOn = emailEvents[item.key] ?? true;
+                      const busy = togglingEventKey === item.key;
+                      return (
+                        <div key={item.key} className="px-3.5 py-2.5 flex items-center justify-between gap-3">
+                          <div className="min-w-0">
+                            <div className="text-xs font-bold text-slate-800 dark:text-slate-100 truncate">
+                              {item.label}
+                            </div>
+                            <div className="text-[11px] text-slate-500 dark:text-slate-400 truncate">
+                              {item.desc}
+                            </div>
+                          </div>
+                          <button
+                            type="button"
+                            disabled={busy || !emailNotificationsEnabled}
+                            onClick={() => handleToggleEmailEvent(item.key)}
+                            className={`px-3 py-1 rounded-full text-[11px] font-black transition-all shrink-0 cursor-pointer disabled:opacity-50 ${
+                              isOn && emailNotificationsEnabled
+                                ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/30"
+                                : "bg-slate-200 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-300 dark:border-slate-700 hover:bg-slate-300 dark:hover:bg-slate-700"
+                            }`}
+                          >
+                            {busy ? "..." : isOn ? "ON" : "OFF"}
+                          </button>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
+          )}
 
           <div className="p-6 sm:p-7 rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 space-y-4 shadow-sm w-full">
             <div className="flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-4">

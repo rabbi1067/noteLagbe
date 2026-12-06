@@ -48,6 +48,32 @@ public class EmailService {
 
     public static final String SETTING_KEY_EMAIL_ENABLED = "EMAIL_NOTIFICATIONS_ENABLED";
     public static final String SETTING_KEY_SUPER_ADMIN_ALERT_EMAIL = "SUPER_ADMIN_ALERT_EMAIL";
+
+    public static final String EVENT_STUDENT_WELCOME = "STUDENT_WELCOME";
+    public static final String EVENT_PASSWORD_RESET_OTP = "PASSWORD_RESET_OTP";
+    public static final String EVENT_PAYMENT_APPROVAL = "PAYMENT_APPROVAL";
+    public static final String EVENT_PAYMENT_PENDING = "PAYMENT_PENDING";
+    public static final String EVENT_PAYMENT_REJECTION = "PAYMENT_REJECTION";
+    public static final String EVENT_WAIVER_APPROVAL = "WAIVER_APPROVAL";
+    public static final String EVENT_COURSE_GIFT = "COURSE_GIFT";
+    public static final String EVENT_CONTRIBUTION_APPROVAL = "CONTRIBUTION_APPROVAL";
+    public static final String EVENT_ADMIN_PAYMENT_ALERT = "ADMIN_PAYMENT_ALERT";
+    public static final String EVENT_ADMIN_WAIVER_ALERT = "ADMIN_WAIVER_ALERT";
+    public static final String EVENT_ADMIN_SECURITY_ALERT = "ADMIN_SECURITY_ALERT";
+
+    public static final List<String> ALL_EMAIL_EVENTS = List.of(
+            EVENT_STUDENT_WELCOME,
+            EVENT_PASSWORD_RESET_OTP,
+            EVENT_PAYMENT_APPROVAL,
+            EVENT_PAYMENT_PENDING,
+            EVENT_PAYMENT_REJECTION,
+            EVENT_WAIVER_APPROVAL,
+            EVENT_COURSE_GIFT,
+            EVENT_CONTRIBUTION_APPROVAL,
+            EVENT_ADMIN_PAYMENT_ALERT,
+            EVENT_ADMIN_WAIVER_ALERT,
+            EVENT_ADMIN_SECURITY_ALERT
+    );
     public static final String SETTING_KEY_PROVIDER = "EMAIL_PROVIDER";
     public static final String SETTING_KEY_SENDER_EMAIL = "EMAIL_SENDER_ADDRESS";
     public static final String SETTING_KEY_SENDER_NAME = "EMAIL_SENDER_NAME";
@@ -543,6 +569,7 @@ public class EmailService {
         map.put("secretPreview", maskedHint);
         map.put("credentialSource", source);
         map.put("statusMessage", statusMessage);
+        map.put("emailEvents", getEmailEventsMap());
         return map;
     }
 
@@ -697,6 +724,60 @@ public class EmailService {
         log.info("Email notification setting updated to: {}", enabled);
     }
 
+    private final java.util.concurrent.ConcurrentHashMap<String, CachedBoolean> cachedEventFlags = new java.util.concurrent.ConcurrentHashMap<>();
+
+    public boolean isEmailEventEnabled(String eventKey) {
+        if (!isEmailNotificationsEnabled()) {
+            return false;
+        }
+        String normalized = normalizeEventKey(eventKey);
+        if (normalized == null) {
+            return true;
+        }
+        long now = System.currentTimeMillis();
+        CachedBoolean cached = cachedEventFlags.get(normalized);
+        if (cached != null && now < cached.expiresAtMs()) {
+            return cached.value();
+        }
+        boolean enabled = systemSettingRepository.findBySettingKey("EMAIL_EVENT_" + normalized)
+                .map(s -> !"false".equalsIgnoreCase(s.getSettingValue()))
+                .orElse(true);
+        cachedEventFlags.put(normalized, new CachedBoolean(enabled, now + EMAIL_SETTINGS_CACHE_TTL_MS));
+        return enabled;
+    }
+
+    public void setEmailEventEnabled(String eventKey, boolean enabled) {
+        String normalized = normalizeEventKey(eventKey);
+        if (normalized == null || !ALL_EMAIL_EVENTS.contains(normalized)) {
+            throw new ApiException("Unknown email event key: " + eventKey);
+        }
+        String settingKey = "EMAIL_EVENT_" + normalized;
+        SystemSetting setting = systemSettingRepository.findBySettingKey(settingKey)
+                .orElse(new SystemSetting(settingKey, String.valueOf(enabled)));
+        setting.setSettingValue(String.valueOf(enabled));
+        systemSettingRepository.save(setting);
+        cachedEventFlags.put(normalized, new CachedBoolean(enabled, System.currentTimeMillis() + EMAIL_SETTINGS_CACHE_TTL_MS));
+        log.info("Email event '{}' updated to: {}", normalized, enabled);
+    }
+
+    public Map<String, Boolean> getEmailEventsMap() {
+        Map<String, Boolean> events = new LinkedHashMap<>();
+        for (String key : ALL_EMAIL_EVENTS) {
+            boolean enabled = systemSettingRepository.findBySettingKey("EMAIL_EVENT_" + key)
+                    .map(s -> !"false".equalsIgnoreCase(s.getSettingValue()))
+                    .orElse(true);
+            events.put(key, enabled);
+        }
+        return events;
+    }
+
+    private static String normalizeEventKey(String eventKey) {
+        if (eventKey == null || eventKey.isBlank()) {
+            return null;
+        }
+        return eventKey.trim().toUpperCase(Locale.ROOT);
+    }
+
     private String resolveFrontendBaseUrl() {
         return (frontendUrl != null && !frontendUrl.isBlank())
                 ? frontendUrl.replaceAll("/+$", "")
@@ -740,8 +821,8 @@ public class EmailService {
 
     @Async
     public void sendPaymentApprovalEmail(User user, PlanType planType, double amount, String trxId, int quota, boolean unlimited) {
-        if (!isEmailNotificationsEnabled()) {
-            log.info("Skipping email notification: Email notifications are disabled by admin.");
+        if (!isEmailEventEnabled(EVENT_PAYMENT_APPROVAL)) {
+            log.info("Skipping payment approval email: disabled in Super Admin settings.");
             return;
         }
         if (user == null || !hasText(user.getEmail())) {
@@ -841,8 +922,8 @@ public class EmailService {
 
     @Async
     public void sendWaiverApprovalEmail(User user, int quota) {
-        if (!isEmailNotificationsEnabled()) {
-            log.info("Skipping email notification: Email notifications are disabled by admin.");
+        if (!isEmailEventEnabled(EVENT_WAIVER_APPROVAL)) {
+            log.info("Skipping waiver approval email: disabled in Super Admin settings.");
             return;
         }
         if (user == null || !hasText(user.getEmail())) {
@@ -939,8 +1020,8 @@ public class EmailService {
         if (user == null || !hasText(user.getEmail())) {
             return;
         }
-        if (!isEmailNotificationsEnabled()) {
-            log.info("Skipping gift email notification: Email notifications are disabled by admin.");
+        if (!isEmailEventEnabled(EVENT_COURSE_GIFT)) {
+            log.info("Skipping gift email notification: disabled in Super Admin settings.");
             return;
         }
         if (!isSmtpConfigured()) {
@@ -1038,8 +1119,8 @@ public class EmailService {
 
     @Async
     public void sendStudentWelcomeEmail(User user) {
-        if (!isEmailNotificationsEnabled()) {
-            log.info("Skipping email notification: Email notifications are disabled by admin.");
+        if (!isEmailEventEnabled(EVENT_STUDENT_WELCOME)) {
+            log.info("Skipping welcome email: disabled in Super Admin settings.");
             return;
         }
         if (user == null || !hasText(user.getEmail())) {
@@ -1152,8 +1233,8 @@ public class EmailService {
 
     @Async
     public void sendContributionApprovalEmail(User user, String materialTitle, String courseCode, String course1Code, String course2Code, String adminFeedback) {
-        if (!isEmailNotificationsEnabled()) {
-            log.info("Skipping email notification: Email notifications are disabled by admin.");
+        if (!isEmailEventEnabled(EVENT_CONTRIBUTION_APPROVAL)) {
+            log.info("Skipping contribution approval email: disabled in Super Admin settings.");
             return;
         }
         if (user == null || !hasText(user.getEmail())) {
@@ -1313,8 +1394,8 @@ public class EmailService {
 
     @Async
     public void notifySuperAdminNewPaymentSubmission(User student, PaymentRequest payment) {
-        if (!isEmailNotificationsEnabled()) {
-            log.info("Skipping super admin payment notification: Email notifications are disabled by admin.");
+        if (!isEmailEventEnabled(EVENT_ADMIN_PAYMENT_ALERT)) {
+            log.info("Skipping super admin payment notification: disabled in Super Admin settings.");
             return;
         }
         if (payment == null || student == null) {
@@ -1478,7 +1559,7 @@ public class EmailService {
 
     @Async
     public void notifySuperAdminNewWaiverSubmission(User student, WaiverRequest waiver) {
-        if (!isEmailNotificationsEnabled()) return;
+        if (!isEmailEventEnabled(EVENT_ADMIN_WAIVER_ALERT)) return;
         if (waiver == null || student == null) return;
         if (!isSmtpConfigured()) return;
 
@@ -1584,7 +1665,7 @@ public class EmailService {
             String actionTaken,
             String details
     ) {
-        if (!isEmailNotificationsEnabled()) return;
+        if (!isEmailEventEnabled(EVENT_ADMIN_SECURITY_ALERT)) return;
         if (!isSmtpConfigured()) return;
 
         List<String> adminEmails = getSuperAdminEmails();
@@ -1697,8 +1778,8 @@ public class EmailService {
 
     @Async
     public void sendPaymentSubmissionPendingEmail(User user, PlanType planType, double amount, String trxId, PaymentMethod method, String senderPhone) {
-        if (!isEmailNotificationsEnabled()) {
-            log.info("Skipping email notification: Email notifications are disabled by admin.");
+        if (!isEmailEventEnabled(EVENT_PAYMENT_PENDING)) {
+            log.info("Skipping payment pending email: disabled in Super Admin settings.");
             return;
         }
         if (user == null || !hasText(user.getEmail())) {
@@ -1807,8 +1888,8 @@ public class EmailService {
 
     @Async
     public void sendPaymentRejectionEmail(User user, PlanType planType, double amount, String trxId, PaymentMethod method, String adminNotes) {
-        if (!isEmailNotificationsEnabled()) {
-            log.info("Skipping email notification: Email notifications are disabled by admin.");
+        if (!isEmailEventEnabled(EVENT_PAYMENT_REJECTION)) {
+            log.info("Skipping payment rejection email: disabled in Super Admin settings.");
             return;
         }
         if (user == null || !hasText(user.getEmail())) {
@@ -1923,6 +2004,10 @@ public class EmailService {
     public void sendPasswordResetCodeEmail(User user, String securityCode, int expiryMinutes) {
         if (user == null || !hasText(user.getEmail())) {
             throw new ApiException("Registered email address is required to send security code.");
+        }
+        if (!isEmailEventEnabled(EVENT_PASSWORD_RESET_OTP)) {
+            log.info("Skipping password reset OTP email to {}: disabled in Super Admin settings.", user.getEmail());
+            return;
         }
         EffectiveEmailConfig cfg = resolveConfig();
         if (!cfg.ready()) {

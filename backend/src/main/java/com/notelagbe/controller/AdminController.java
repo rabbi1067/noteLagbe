@@ -1135,7 +1135,7 @@ public class AdminController {
     // ==========================================
     // System Settings & Admin Profile
     // ==========================================
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     @GetMapping("/settings")
     public ResponseEntity<Map<String, Object>> getSystemSettings() {
         return ResponseEntity.ok(emailService.getSettingsSummary());
@@ -1174,7 +1174,7 @@ public class AdminController {
         return ResponseEntity.ok(summary);
     }
 
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
     @PostMapping("/settings/send-test-email")
     public ResponseEntity<Map<String, Object>> sendTestEmail(
             @RequestBody(required = false) Map<String, String> body,
@@ -1205,6 +1205,25 @@ public class AdminController {
         return ResponseEntity.ok(Map.of(
                 "success", true,
                 "emailNotificationsEnabled", enabled
+        ));
+    }
+
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @PostMapping("/settings/email-event-toggle")
+    public ResponseEntity<Map<String, Object>> toggleEmailEvent(
+            @RequestBody Map<String, Object> body,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        User actor = resolveActor(userDetails);
+        String eventKey = body != null && body.get("eventKey") != null ? body.get("eventKey").toString() : "";
+        boolean enabled = body != null && Boolean.parseBoolean(String.valueOf(body.getOrDefault("enabled", true)));
+        emailService.setEmailEventEnabled(eventKey, enabled);
+        logAdminAction(actor, "SETTINGS_UPDATE", "SYSTEM",
+                formatActorPrefix(actor) + " updated email event '" + eventKey + "' to " + enabled);
+        return ResponseEntity.ok(Map.of(
+                "success", true,
+                "eventKey", eventKey.trim().toUpperCase(),
+                "enabled", enabled,
+                "emailEvents", emailService.getEmailEventsMap()
         ));
     }
 
