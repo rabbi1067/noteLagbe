@@ -731,17 +731,19 @@ public class ResourceService {
         incrementDownloadCount(id);
         r.setDownloadsCount(r.getDownloadsCount() + 1);
 
-        // Direct Cloudflare R2 Streaming & CDN Delivery (Zero Render Memory Pressure, 100% S3 Authorized, 1-hour secure presigned URL)
+        // Direct Cloudflare R2 Streaming & CDN Delivery
+        // Only redirect directly to R2 when a CORS-enabled public CDN URL (e.g. pub-xxx.r2.dev) is configured.
+        // Private *.r2.cloudflarestorage.com presigned URLs lack CORS headers for browser fetch(), so stream via S3 instead!
         if (r2Service.isConfigured() && (targetUrl.contains(".r2.") || targetUrl.contains("r2.dev") || targetUrl.contains("r2_"))) {
-            String presignedUrl = r2Service.getPresignedDownloadUrl(targetUrl, 1);
-            if (presignedUrl != null && !presignedUrl.isBlank() && !presignedUrl.equals(targetUrl)) {
-                log.info("Redirecting client directly to presigned/CDN Cloudflare R2 URL for material ID {}: {}", id, presignedUrl);
-                return ResponseEntity.status(HttpStatus.FOUND)
-                        .location(URI.create(presignedUrl))
-                        .cacheControl(CacheControl.noCache().mustRevalidate())
-                        .header("Pragma", "no-cache")
-                        .header("Expires", "0")
-                        .build();
+            if (!download && r2Service.hasPublicCdnUrl()) {
+                String publicCdnUrl = r2Service.getPresignedDownloadUrl(targetUrl, 1);
+                if (publicCdnUrl != null && !publicCdnUrl.isBlank() && !publicCdnUrl.equals(targetUrl) && !publicCdnUrl.contains(".r2.cloudflarestorage.com")) {
+                    log.info("Redirecting client directly to public Cloudflare R2 CDN URL for material ID {}: {}", id, publicCdnUrl);
+                    return ResponseEntity.status(HttpStatus.FOUND)
+                            .location(URI.create(publicCdnUrl))
+                            .cacheControl(CacheControl.maxAge(1, java.util.concurrent.TimeUnit.DAYS).cachePrivate())
+                            .build();
+                }
             }
 
             // Direct S3 Byte Streaming for Cloudflare R2 fallback (100% Authorized via AWS SDK, No InvalidArgumentAuthorization)
@@ -775,9 +777,14 @@ public class ResourceService {
                 } else {
                     headers.setContentDisposition(ContentDisposition.inline().filename(baseName, StandardCharsets.UTF_8).build());
                 }
-                headers.setCacheControl(CacheControl.noCache().mustRevalidate());
-                headers.add("Pragma", "no-cache");
-                headers.add("Expires", "0");
+                if (!download && r.getStatus() == ResourceStatus.APPROVED) {
+                    headers.setCacheControl(CacheControl.maxAge(1, java.util.concurrent.TimeUnit.DAYS).cachePrivate());
+                    headers.setETag("\"" + id + "-" + Math.abs(targetUrl.hashCode()) + "\"");
+                } else {
+                    headers.setCacheControl(CacheControl.noCache().mustRevalidate());
+                    headers.add("Pragma", "no-cache");
+                    headers.add("Expires", "0");
+                }
                 headers.add("X-Content-Type-Options", "nosniff");
                 headers.add("Content-Security-Policy", "sandbox");
 
@@ -868,9 +875,14 @@ public class ResourceService {
             } else {
                 headers.setContentDisposition(ContentDisposition.inline().filename(baseName, StandardCharsets.UTF_8).build());
             }
-            headers.setCacheControl(CacheControl.noCache().mustRevalidate());
-            headers.add("Pragma", "no-cache");
-            headers.add("Expires", "0");
+            if (!download && r.getStatus() == ResourceStatus.APPROVED) {
+                headers.setCacheControl(CacheControl.maxAge(1, java.util.concurrent.TimeUnit.DAYS).cachePrivate());
+                headers.setETag("\"" + id + "-" + Math.abs(targetUrl.hashCode()) + "\"");
+            } else {
+                headers.setCacheControl(CacheControl.noCache().mustRevalidate());
+                headers.add("Pragma", "no-cache");
+                headers.add("Expires", "0");
+            }
             headers.add("X-Content-Type-Options", "nosniff");
             headers.add("Content-Security-Policy", "sandbox");
 
@@ -937,17 +949,17 @@ public class ResourceService {
                 .replaceAll("[^a-zA-Z0-9_\\-\\.]+", "_")
                 .replaceAll("_+", "_");
 
-        // 1. Cloudflare R2 zero-copy streaming / presigned redirect
+        // 1. Cloudflare R2 zero-copy streaming / public CDN redirect
         if (r2Service.isConfigured() && (targetUrl.contains(".r2.") || targetUrl.contains("r2.dev") || targetUrl.contains("r2_"))) {
-            String presignedUrl = r2Service.getPresignedDownloadUrl(targetUrl, 1);
-            if (presignedUrl != null && !presignedUrl.isBlank() && !presignedUrl.equals(targetUrl)) {
-                incrementDownloadCount(id);
-                return ResponseEntity.status(HttpStatus.FOUND)
-                        .location(URI.create(presignedUrl))
-                        .cacheControl(CacheControl.noCache().mustRevalidate())
-                        .header("Pragma", "no-cache")
-                        .header("Expires", "0")
-                        .build();
+            if (!download && r2Service.hasPublicCdnUrl()) {
+                String publicCdnUrl = r2Service.getPresignedDownloadUrl(targetUrl, 1);
+                if (publicCdnUrl != null && !publicCdnUrl.isBlank() && !publicCdnUrl.equals(targetUrl) && !publicCdnUrl.contains(".r2.cloudflarestorage.com")) {
+                    incrementDownloadCount(id);
+                    return ResponseEntity.status(HttpStatus.FOUND)
+                            .location(URI.create(publicCdnUrl))
+                            .cacheControl(CacheControl.maxAge(1, java.util.concurrent.TimeUnit.DAYS).cachePrivate())
+                            .build();
+                }
             }
             try {
                 var s3Stream = r2Service.getObjectStream(targetUrl);
@@ -963,9 +975,14 @@ public class ResourceService {
                                 .filename(fileName, StandardCharsets.UTF_8)
                                 .build()
                 );
-                headers.setCacheControl(CacheControl.noCache().mustRevalidate());
-                headers.add("Pragma", "no-cache");
-                headers.add("Expires", "0");
+                if (!download && r.getStatus() == ResourceStatus.APPROVED) {
+                    headers.setCacheControl(CacheControl.maxAge(1, java.util.concurrent.TimeUnit.DAYS).cachePrivate());
+                    headers.setETag("\"" + id + "-" + Math.abs(targetUrl.hashCode()) + "\"");
+                } else {
+                    headers.setCacheControl(CacheControl.noCache().mustRevalidate());
+                    headers.add("Pragma", "no-cache");
+                    headers.add("Expires", "0");
+                }
                 headers.add("X-Content-Type-Options", "nosniff");
                 headers.add("Content-Security-Policy", "sandbox");
                 ResponseEntity.BodyBuilder builder = ResponseEntity.ok().headers(headers);
@@ -1019,7 +1036,12 @@ public class ResourceService {
                                     .filename(fileName, StandardCharsets.UTF_8)
                                     .build()
                     );
-                    headers.setCacheControl(CacheControl.noCache().mustRevalidate());
+                    if (!download && r.getStatus() == ResourceStatus.APPROVED) {
+                        headers.setCacheControl(CacheControl.maxAge(1, java.util.concurrent.TimeUnit.DAYS).cachePrivate());
+                        headers.setETag("\"" + id + "-" + Math.abs(targetUrl.hashCode()) + "\"");
+                    } else {
+                        headers.setCacheControl(CacheControl.noCache().mustRevalidate());
+                    }
                     headers.add("X-Content-Type-Options", "nosniff");
                     headers.add("Content-Security-Policy", "sandbox");
                     StreamingResponseBody body = out -> {

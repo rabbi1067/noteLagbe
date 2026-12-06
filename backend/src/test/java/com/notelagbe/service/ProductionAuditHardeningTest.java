@@ -294,6 +294,50 @@ class ProductionAuditHardeningTest {
     }
 
     @Test
+    void privateR2StreamsDirectlyWithCacheHeadersWithoutCorsRedirect() throws Exception {
+        ResourceService resourceService = new ResourceService(
+                resourceRepository, courseRepository, teacherRepository, unlockedCourseRepository,
+                subscriptionRepository, subscriptionService, liveSyncService,
+                contributionRequestRepository, cloudinaryService, r2Service,
+                teacherCourseRepository, cacheManager, resourceDuplicateService
+        );
+
+        User student = new User();
+        student.setId(55L);
+        student.setRole(Role.ROLE_STUDENT);
+
+        Course course = new Course();
+        course.setId(12L);
+        course.setCode("CSE443");
+
+        Resource r2Resource = new Resource();
+        r2Resource.setId(88L);
+        r2Resource.setTitle("CSE443 Lecture Handnote");
+        r2Resource.setSemesterName("Fall 2026");
+        r2Resource.setStatus(ResourceStatus.APPROVED);
+        r2Resource.setCourse(course);
+        r2Resource.setFileUrl("https://acct123.r2.cloudflarestorage.com/bucket/notelagbe/materials/r2_note.pdf");
+
+        byte[] fakePdf = "%PDF-1.4\n%fake-content".getBytes(StandardCharsets.US_ASCII);
+
+        when(resourceRepository.findById(88L)).thenReturn(Optional.of(r2Resource));
+        when(subscriptionService.isResourceUnlocked(student, r2Resource)).thenReturn(true);
+        when(r2Service.isConfigured()).thenReturn(true);
+        when(r2Service.hasPublicCdnUrl()).thenReturn(false);
+        when(r2Service.fetchBytes(r2Resource.getFileUrl())).thenReturn(fakePdf);
+
+        var resp = resourceService.streamResourceFile(88L, false, student);
+
+        assertEquals(200, resp.getStatusCode().value(), "Private R2 URL must stream 200 directly without CORS-failing 302 redirect");
+        assertArrayEquals(fakePdf, resp.getBody());
+        String cacheControl = resp.getHeaders().getCacheControl();
+        assertNotNull(cacheControl);
+        assertTrue(cacheControl.contains("max-age=86400"), "Approved preview PDF must enable client caching");
+        assertNotNull(resp.getHeaders().getETag(), "Approved preview PDF must emit ETag");
+        verify(r2Service, never()).getPresignedDownloadUrl(anyString(), anyInt());
+    }
+
+    @Test
     void rejectContributionClearsFileUrlCleanly() {
         ContributionService contributionService = new ContributionService(
                 contributionRequestRepository, resourceRepository, courseRepository,

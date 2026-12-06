@@ -61,16 +61,91 @@ interface CachedDocEntry {
   timestamp: number;
 }
 const documentSessionCache = new Map<string, CachedDocEntry>();
+const PERSISTENT_DOC_CACHE_NAME = "notelagbe-doc-cache-v1";
+const PERSISTENT_DOC_CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days on mobile/desktop device
+
+function buildPersistentCacheRequestUrl(docCacheKey: string): string {
+  return `https://notelagbe.cache.local/doc/${encodeURIComponent(docCacheKey)}`;
+}
 
 function storeCachedDoc(key: string, entry: CachedDocEntry) {
   if (documentSessionCache.has(key)) {
     documentSessionCache.delete(key);
   }
   documentSessionCache.set(key, entry);
-  // Bounded FIFO eviction (max 8 entries) to protect browser heap memory
-  if (documentSessionCache.size > 8) {
+  // Bounded LRU/FIFO eviction (max 10 entries in RAM) to protect mobile heap memory
+  if (documentSessionCache.size > 10) {
     const oldestKey = documentSessionCache.keys().next().value;
     if (oldestKey) documentSessionCache.delete(oldestKey);
+  }
+}
+
+async function readPersistentCachedDoc(key: string): Promise<{ blob: Blob; contentType: string } | null> {
+  if (typeof window === "undefined" || !("caches" in window)) return null;
+  try {
+    const cache = await window.caches.open(PERSISTENT_DOC_CACHE_NAME);
+    const cacheReqUrl = buildPersistentCacheRequestUrl(key);
+    const match = await cache.match(cacheReqUrl);
+    if (!match) return null;
+    const cachedAt = Number(match.headers.get("X-Cached-At") || 0);
+    if (cachedAt > 0 && Date.now() - cachedAt > PERSISTENT_DOC_CACHE_TTL_MS) {
+      void cache.delete(cacheReqUrl);
+      return null;
+    }
+    const blob = await match.blob();
+    if (!blob || blob.size === 0) {
+      void cache.delete(cacheReqUrl);
+      return null;
+    }
+    const contentType = match.headers.get("Content-Type") || blob.type || "";
+    return { blob, contentType };
+  } catch {
+    return null;
+  }
+}
+
+async function writePersistentCachedDoc(key: string, blob: Blob, contentType: string): Promise<void> {
+  if (typeof window === "undefined" || !("caches" in window) || !blob || blob.size === 0) return;
+  // Keep persistent browser storage healthy: avoid caching files > 25MB on mobile Safari/Chrome
+  if (blob.size > 25 * 1024 * 1024) return;
+  try {
+    const cache = await window.caches.open(PERSISTENT_DOC_CACHE_NAME);
+    const keys = await cache.keys();
+    if (keys.length >= 20) {
+      await cache.delete(keys[0]);
+    }
+    const cacheRes = new Response(blob, {
+      status: 200,
+      headers: {
+        "Content-Type": contentType || blob.type || "application/pdf",
+        "X-Cached-At": String(Date.now()),
+      },
+    });
+    await cache.put(buildPersistentCacheRequestUrl(key), cacheRes);
+  } catch {
+    // Ignore private-browsing quota errors gracefully
+  }
+}
+
+async function evictCachedDocsForResource(resourceId?: number | string | null): Promise<void> {
+  if (!resourceId) return;
+  const prefix = `${resourceId}_`;
+  for (const k of Array.from(documentSessionCache.keys())) {
+    if (k.startsWith(prefix)) {
+      documentSessionCache.delete(k);
+    }
+  }
+  if (typeof window !== "undefined" && "caches" in window) {
+    try {
+      const cache = await window.caches.open(PERSISTENT_DOC_CACHE_NAME);
+      const encodedPrefix = encodeURIComponent(prefix);
+      const reqs = await cache.keys();
+      await Promise.all(
+        reqs
+          .filter((r) => r.url.includes(`/doc/${encodedPrefix}`))
+          .map((r) => cache.delete(r))
+      );
+    } catch {}
   }
 }
 
@@ -106,9 +181,10 @@ function getAuthStreamUrl(
 export function isRawR2StorageUrl(url?: string | null): boolean {
   if (!url) return false;
   return (
-    (url.includes(".r2.cloudflarestorage.com") || url.includes(".r2.") || url.includes("r2_")) &&
-    !url.includes("X-Amz-Signature") &&
-    !url.includes(".r2.dev")
+    url.includes(".r2.cloudflarestorage.com") ||
+    ((url.includes(".r2.") || url.includes("r2_")) &&
+      !url.includes("X-Amz-Signature") &&
+      !url.includes(".r2.dev"))
   );
 }
 
@@ -461,10 +537,10 @@ export default function PDFViewerModal({
       justSavedUrlRef.current = null;
       justSavedResourceIdRef.current = null;
 
-      // In-Memory Document Cache: sub-second instant reopen for viewed materials (always mint fresh blob URL)
+      // In-Memory RAM Cache: 0ms reopen for viewed materials
       const docCacheKey = `${resource.id || ""}_${resource.fileUrl || ""}`;
       const cachedDoc = documentSessionCache.get(docCacheKey);
-      if (cachedDoc && Date.now() - cachedDoc.timestamp < 1000 * 60 * 30) {
+      if (cachedDoc && Date.now() - cachedDoc.timestamp < 1000 * 60 * 60) {
         setDetectedKind(cachedDoc.kind);
         const freshDisplayUrl = URL.createObjectURL(cachedDoc.blob);
         if (cachedDoc.kind === "pdf") {
@@ -496,25 +572,83 @@ export default function PDFViewerModal({
       setImageCssFallback(false);
       setDetectedKind("pdf");
 
+      // Persistent Device Disk Cache (Mobile + PC): < 30ms reopen even after page refresh
+      const diskCached = await readPersistentCachedDoc(docCacheKey);
+      if (diskCached && !cancelled) {
+        const { kind, normalizedBlob } = await inspectBlobFormat(
+          diskCached.blob,
+          diskCached.contentType,
+          resource.fileUrl
+        );
+        if (!cancelled && (kind === "pdf" || kind === "image")) {
+          if (kind === "pdf") {
+            const rawBytes = new Uint8Array(await normalizedBlob.arrayBuffer());
+            if (!cancelled) {
+              const displayUrl = URL.createObjectURL(normalizedBlob);
+              setRawPdfBytes(rawBytes);
+              setActivePdfBytes(rawBytes);
+              replaceBlobUrl(displayUrl);
+              storeCachedDoc(docCacheKey, {
+                kind: "pdf",
+                blob: normalizedBlob,
+                rawBytes,
+                timestamp: Date.now(),
+              });
+              setDetectedKind("pdf");
+              setDocLoading(false);
+              if (rawBytes.length < 15 * 1024 * 1024) {
+                inspectPdfOrientations(rawBytes).then((info) => {
+                  if (!cancelled) {
+                    setPdfPageCount(info.pageCount);
+                    setPageOrder(Array.from({ length: info.pageCount }, (_, i) => i + 1));
+                    setActivePdfPage(1);
+                  }
+                }).catch(() => {});
+              }
+              return;
+            }
+          } else {
+            const displayUrl = URL.createObjectURL(normalizedBlob);
+            setRawImageBlob(normalizedBlob);
+            replaceBlobUrl(displayUrl);
+            storeCachedDoc(docCacheKey, {
+              kind: "image",
+              blob: normalizedBlob,
+              rawBytes: null,
+              timestamp: Date.now(),
+            });
+            setDetectedKind("image");
+            setDocLoading(false);
+            return;
+          }
+        }
+      }
+
       try {
         let res: Response | null = null;
         let authOrLockStatus: number | null = null;
 
         // Senior Performance Strategy:
-        // 1. Direct CDN Fetch: If fileUrl is a public CDN URL (Cloudinary, Cloudflare R2 pub, presigned S3),
-        // fetch directly from edge nodes with an 8s timeout (mobile 4G-safe for multi-MB PDFs).
+        // 1. Direct CDN Fetch: Skip URLs known to block direct browser XHR (raw R2 S3 endpoints, Cloudinary image/upload PDFs, Google Drive)
+        const lowerFileUrl = (resource.fileUrl || "").toLowerCase();
+        const isCloudinaryImagePdf =
+          lowerFileUrl.includes("res.cloudinary.com") &&
+          lowerFileUrl.includes("/image/upload/") &&
+          lowerFileUrl.endsWith(".pdf");
+
         const isDirectCdn = Boolean(
           resource.fileUrl &&
           resource.fileUrl.startsWith("https://") &&
           !isRawR2StorageUrl(resource.fileUrl) &&
-          !resource.fileUrl.includes("drive.google.com") &&
-          !resource.fileUrl.includes("docs.google.com")
+          !isCloudinaryImagePdf &&
+          !lowerFileUrl.includes("drive.google.com") &&
+          !lowerFileUrl.includes("docs.google.com")
         );
 
         if (isDirectCdn && resource.fileUrl) {
           try {
             const cdnTimeout = new AbortController();
-            const cdnTimer = setTimeout(() => cdnTimeout.abort(), 8500);
+            const cdnTimer = setTimeout(() => cdnTimeout.abort(), 18000);
             const abortHandler = () => cdnTimeout.abort();
             controller.signal.addEventListener("abort", abortHandler);
 
@@ -530,8 +664,8 @@ export default function PDFViewerModal({
           }
         }
 
-        // 2. Fallback to backend streaming endpoint if direct CDN wasn't available or had CORS restrictions
-        if (!res && resource.id) {
+        // 2. Authenticated Backend Stream (handles private R2 S3 streams, Cloudinary ACL fallback & multi-page assembly)
+        if (!res && resource.id && !cancelled) {
           const token = getToken();
           const targetUrl = getAuthStreamUrl(resource.id, isAdminMode, false);
           const headers: HeadersInit = {};
@@ -539,76 +673,64 @@ export default function PDFViewerModal({
             headers.Authorization = `Bearer ${token}`;
           }
 
-          try {
-            const streamTimeout = new AbortController();
-            const timeoutTimer = setTimeout(() => streamTimeout.abort(), 10000);
+          for (let attempt = 1; attempt <= 2 && !res && !cancelled; attempt++) {
+            try {
+              const streamTimeout = new AbortController();
+              const timeoutTimer = setTimeout(() => streamTimeout.abort(), attempt === 1 ? 25000 : 30000);
 
-            const abortHandler = () => streamTimeout.abort();
-            controller.signal.addEventListener("abort", abortHandler);
+              const abortHandler = () => streamTimeout.abort();
+              controller.signal.addEventListener("abort", abortHandler);
 
-            const streamRes = await fetch(targetUrl, {
-              method: "GET",
-              headers,
-              signal: streamTimeout.signal,
-            });
-            clearTimeout(timeoutTimer);
-            controller.signal.removeEventListener("abort", abortHandler);
+              const streamRes = await fetch(targetUrl, {
+                method: "GET",
+                headers,
+                signal: streamTimeout.signal,
+              });
+              clearTimeout(timeoutTimer);
+              controller.signal.removeEventListener("abort", abortHandler);
 
-            if (streamRes.status === 401 || streamRes.status === 403) {
-              authOrLockStatus = streamRes.status;
-              if (streamRes.status === 401) {
+              if (streamRes.status === 401 || streamRes.status === 403) {
+                authOrLockStatus = streamRes.status;
+                if (streamRes.status === 401) {
+                  if (!cancelled) {
+                    setSessionAuthError(true);
+                    setDocError(
+                      language === "bn"
+                        ? "আপনার লগইন সেশন মেয়াদোত্তীর্ণ হয়েছে অথবা সাইন-ইন প্রয়োজন।"
+                        : "Your session has expired or you need to sign in to view this material."
+                    );
+                    setDocLoading(false);
+                  }
+                  return;
+                }
+                void refreshProfile();
                 if (!cancelled) {
-                  setSessionAuthError(true);
-                  setDocError(
-                    language === "bn"
-                      ? "আপনার লগইন সেশন মেয়াদোত্তীর্ণ হয়েছে অথবা সাইন-ইন প্রয়োজন।"
-                      : "Your session has expired or you need to sign in to view this material."
-                  );
+                  setAccessLockedByServer(true);
+                  setDocError(null);
                   setDocLoading(false);
                 }
                 return;
               }
-              // 403 from server: reconcile local stale lock state immediately and show Unlock UI
-              void refreshProfile();
-              if (!cancelled) {
-                setAccessLockedByServer(true);
-                setDocError(null);
-                setDocLoading(false);
+              if (streamRes.ok) {
+                res = streamRes;
+              } else if (attempt === 2) {
+                res = streamRes;
               }
-              return;
+            } catch (fetchErr) {
+              console.warn(`Backend stream attempt ${attempt} failed:`, fetchErr);
+              res = null;
+              if (attempt === 1 && !cancelled) {
+                await new Promise((r) => setTimeout(r, 400));
+              }
             }
-            res = streamRes;
-          } catch (fetchErr) {
-            console.warn("Backend stream timed out or failed, falling back:", fetchErr);
-            res = null;
           }
         }
 
-        // 3. Fallback to raw fileUrl if backend stream failed
-        if (!res && !authOrLockStatus && resource.fileUrl && !cancelled) {
-          try {
-            const rawTimeout = new AbortController();
-            const rawTimer = setTimeout(() => rawTimeout.abort(), 7500);
-            const abortHandler = () => rawTimeout.abort();
-            controller.signal.addEventListener("abort", abortHandler);
-
-            res = await fetch(resource.fileUrl, {
-              method: "GET",
-              signal: rawTimeout.signal,
-            });
-            clearTimeout(rawTimer);
-            controller.signal.removeEventListener("abort", abortHandler);
-          } catch {
-            res = null;
-          }
-        }
-
-        // 4. Server-Side Next.js Proxy Fallback: If direct browser fetches failed due to Cloudinary/R2 CORS or security blocks,
-        // use our internal Next.js API proxy which downloads server-to-server with ZERO CORS/X-Frame-Options blocks!
+        // 3. Server-Side Next.js Streaming Proxy Fallback (eliminates CORS & retries Cloudinary raw/upload)
         if ((!res || !res.ok) && !authOrLockStatus && resource.fileUrl && !cancelled && resource.fileUrl.startsWith("http")) {
           try {
             const proxyTimeout = new AbortController();
-            const proxyTimer = setTimeout(() => proxyTimeout.abort(), 10000);
+            const proxyTimer = setTimeout(() => proxyTimeout.abort(), 22000);
             const abortHandler = () => proxyTimeout.abort();
             controller.signal.addEventListener("abort", abortHandler);
 
@@ -622,7 +744,7 @@ export default function PDFViewerModal({
               res = proxyRes;
             }
           } catch {
-            // continue to iframe fallback
+            // continue to fallback
           }
         }
 
@@ -746,6 +868,7 @@ export default function PDFViewerModal({
             rawBytes,
             timestamp: Date.now(),
           });
+          void writePersistentCachedDoc(docCacheKey, normalizedBlob, "application/pdf");
 
           setDetectedKind("pdf");
           setDocLoading(false);
@@ -773,6 +896,7 @@ export default function PDFViewerModal({
               rawBytes: null,
               timestamp: Date.now(),
             });
+            void writePersistentCachedDoc(docCacheKey, normalizedBlob, normalizedBlob.type || "image/jpeg");
 
             try {
               inspectImageFile(
@@ -986,6 +1110,7 @@ export default function PDFViewerModal({
       try {
         const uploadRes = await api.admin.uploadMaterialFile(fixedFile);
         // Mark just-saved BEFORE updating resource or notifying parent
+        void evictCachedDocsForResource(resource.id);
         justSavedUrlRef.current = uploadRes.url;
         justSavedResourceIdRef.current = resource.id;
         justSavedTimeRef.current = Date.now();

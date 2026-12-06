@@ -124,33 +124,54 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    let upstreamRes: Response | null = null;
-    for (let redirects = 0; redirects < 4; redirects++) {
-      upstreamRes = await fetch(currentUrl.toString(), {
-        method: "GET",
-        redirect: "manual",
-        headers: {
-          "User-Agent": "NoteLagbe-PDF-Proxy/1.0",
-          Accept: "application/pdf,image/*,application/octet-stream,*/*;q=0.8",
-        },
-        signal: AbortSignal.timeout(15000),
-      });
+    const fetchWithRedirects = async (initialUrl: URL): Promise<Response | null> => {
+      let current = initialUrl;
+      let res: Response | null = null;
+      for (let redirects = 0; redirects < 4; redirects++) {
+        res = await fetch(current.toString(), {
+          method: "GET",
+          redirect: "manual",
+          headers: {
+            "User-Agent": "NoteLagbe-PDF-Proxy/1.0",
+            Accept: "application/pdf,image/*,application/octet-stream,*/*;q=0.8",
+          },
+          signal: AbortSignal.timeout(25000),
+        });
 
-      if (upstreamRes.status >= 300 && upstreamRes.status < 400) {
-        const location = upstreamRes.headers.get("location");
-        if (!location) break;
-        const resolvedRedirect = new URL(location, currentUrl).toString();
-        const safeNext = isAllowedDocumentHost(resolvedRedirect);
-        if (!safeNext || !(await verifyDnsPublicHost(safeNext.hostname))) {
-          return NextResponse.json(
-            { error: "Redirect destination is not permitted by document proxy policy." },
-            { status: 403 }
-          );
+        if (res.status >= 300 && res.status < 400) {
+          const location = res.headers.get("location");
+          if (!location) break;
+          const resolvedRedirect = new URL(location, current).toString();
+          const safeNext = isAllowedDocumentHost(resolvedRedirect);
+          if (!safeNext || !(await verifyDnsPublicHost(safeNext.hostname))) {
+            return NextResponse.json(
+              { error: "Redirect destination is not permitted by document proxy policy." },
+              { status: 403 }
+            );
+          }
+          current = safeNext;
+          continue;
         }
-        currentUrl = safeNext;
-        continue;
+        break;
       }
-      break;
+      return res;
+    };
+
+    let upstreamRes = await fetchWithRedirects(currentUrl);
+
+    // Fallback: If Cloudinary image/upload rejects PDF delivery (401/403/404), retry raw/upload automatically
+    if (
+      (!upstreamRes || (!upstreamRes.ok && [401, 403, 404].includes(upstreamRes.status))) &&
+      currentUrl.hostname.toLowerCase().endsWith("cloudinary.com") &&
+      currentUrl.pathname.includes("/image/upload/")
+    ) {
+      const rawAlt = new URL(currentUrl.toString().replace("/image/upload/", "/raw/upload/"));
+      if (isAllowedDocumentHost(rawAlt.toString()) && (await verifyDnsPublicHost(rawAlt.hostname))) {
+        const altRes = await fetchWithRedirects(rawAlt);
+        if (altRes && altRes.ok) {
+          upstreamRes = altRes;
+        }
+      }
     }
 
     if (!upstreamRes || !upstreamRes.ok) {
@@ -166,6 +187,23 @@ export async function GET(req: NextRequest) {
     }
 
     const contentType = upstreamRes.headers.get("content-type") || "application/pdf";
+    const responseHeaders: Record<string, string> = {
+      "Content-Type": contentType,
+      "Cache-Control": "public, max-age=86400, stale-while-revalidate=604800",
+      "X-Content-Type-Options": "nosniff",
+      "Content-Security-Policy": "sandbox",
+    };
+    if (contentLengthHeader) {
+      responseHeaders["Content-Length"] = contentLengthHeader;
+    }
+
+    if (upstreamRes.body) {
+      return new NextResponse(upstreamRes.body, {
+        status: 200,
+        headers: responseHeaders,
+      });
+    }
+
     const arrayBuffer = await upstreamRes.arrayBuffer();
     if (arrayBuffer.byteLength > MAX_PROXY_BYTES) {
       return NextResponse.json({ error: "Document exceeds maximum proxy size limit." }, { status: 413 });
@@ -173,12 +211,7 @@ export async function GET(req: NextRequest) {
 
     return new NextResponse(arrayBuffer, {
       status: 200,
-      headers: {
-        "Content-Type": contentType,
-        "Cache-Control": "private, max-age=3600",
-        "X-Content-Type-Options": "nosniff",
-        "Content-Security-Policy": "sandbox",
-      },
+      headers: responseHeaders,
     });
   } catch (err: any) {
     return NextResponse.json(
