@@ -65,10 +65,54 @@ import { toast } from "sonner";
 import confetti from "canvas-confetti";
 import { CourseDetailSkeleton } from "@/components/skeletons/CardSkeletons";
 
+// Helper to compute semester chronological sort weight (Latest semester gets highest score)
+function parseSemesterWeight(semesterName?: string, academicYear?: number | string): number {
+  let year = typeof academicYear === "number" ? academicYear : parseInt(String(academicYear || ""), 10);
+  const semStr = (semesterName || "").toLowerCase().trim();
+
+  if (!year || isNaN(year) || year < 2000) {
+    const match = semStr.match(/\b(20\d{2})\b/);
+    if (match) {
+      year = parseInt(match[1], 10);
+    } else {
+      year = 2024;
+    }
+  }
+
+  let termWeight = 0;
+  if (semStr.includes("fall")) termWeight = 3;
+  else if (semStr.includes("summer")) termWeight = 2;
+  else if (semStr.includes("spring")) termWeight = 1;
+
+  return year * 10 + termWeight;
+}
+
+function sortMaterialsBySemesterDesc(materials: any[]): any[] {
+  if (!Array.isArray(materials) || materials.length === 0) return [];
+  return [...materials].sort((a, b) => {
+    const weightA = parseSemesterWeight(a?.semesterName, a?.academicYear);
+    const weightB = parseSemesterWeight(b?.semesterName, b?.academicYear);
+    if (weightB !== weightA) {
+      return weightB - weightA; // Newer semester first!
+    }
+    return (Number(b?.id) || 0) - (Number(a?.id) || 0);
+  });
+}
+
+function safeDecodeCourseCode(rawParam: string | string[] | undefined): string {
+  const first = Array.isArray(rawParam) ? rawParam[0] : rawParam;
+  if (typeof first !== "string") return "";
+  try {
+    return decodeURIComponent(first).trim().toUpperCase();
+  } catch {
+    return first.trim().toUpperCase();
+  }
+}
+
 export default function CourseDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const code = (params?.code as string)?.toUpperCase();
+  const code = safeDecodeCourseCode(params?.code);
   const { user, isAuthenticated, hasUnlocked, hasUnlockedForTeacher, setShowAuthModal, refreshProfile } = useAuth();
   const { language, t } = useLanguage();
   const isAdmin = Boolean(
@@ -84,24 +128,36 @@ export default function CourseDetailPage() {
   const [reviews, setReviews] = useState<any[]>([]);
 
   const [loading, setLoading] = useState<boolean>(true);
+  const [fetchStatus, setFetchStatus] = useState<"idle" | "loaded" | "not_found" | "network_error">("idle");
 
   useEffect(() => {
     if (!code || typeof window === "undefined") return;
     const cleanCode = code.toUpperCase();
     try {
-      const scopedRaw = user?.id ? localStorage.getItem(`notelagbe_cached_courses_u${user.id}_v9`) : null;
-      const sharedRaw = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
-      const raw = scopedRaw || sharedRaw;
-      if (raw) {
-        const list = JSON.parse(raw);
-        const found = Array.isArray(list) ? list.find((c: any) => c.code?.toUpperCase() === cleanCode) : null;
-        if (found) {
-          const baseCourse = scopedRaw ? found : { ...found, unlocked: false, unlockedTeacherIds: [] };
-          setCourse(baseCourse);
+      const userKey = user?.id ? String(user.id) : "anon";
+      const directCourseRaw = localStorage.getItem(`notelagbe_course_u${userKey}_${cleanCode}`);
+      if (directCourseRaw) {
+        const directParsed = JSON.parse(directCourseRaw);
+        if (directParsed && typeof directParsed === "object" && directParsed.code) {
+          setCourse(directParsed);
+          setFetchStatus("loaded");
           setLoading(false);
         }
+      } else {
+        const scopedRaw = user?.id ? localStorage.getItem(`notelagbe_cached_courses_u${user.id}_v9`) : null;
+        const sharedRaw = localStorage.getItem("notelagbe_cached_courses_v8") || localStorage.getItem("notelagbe_cached_courses_v7");
+        const raw = scopedRaw || sharedRaw;
+        if (raw) {
+          const list = JSON.parse(raw);
+          const found = Array.isArray(list) ? list.find((c: any) => c?.code?.toUpperCase() === cleanCode) : null;
+          if (found && found.code) {
+            const baseCourse = scopedRaw ? found : { ...found, unlocked: false, unlockedTeacherIds: [] };
+            setCourse(baseCourse);
+            setFetchStatus("loaded");
+            setLoading(false);
+          }
+        }
       }
-      const userKey = user?.id ? String(user.id) : "anon";
       const cachedRes = localStorage.getItem(`notelagbe_res_u${userKey}_${cleanCode}`);
       if (cachedRes) {
         const parsedRes = JSON.parse(cachedRes);
@@ -147,7 +203,10 @@ export default function CourseDetailPage() {
 
   // Silent background revalidation without blocking user or resetting UI
   const loadCourseData = useCallback(async (isSilent = false, forceFresh = false) => {
-    if (!code) return;
+    if (!code) {
+      setLoading(false);
+      return;
+    }
     if (!isSilent && !courseRef.current) {
       setLoading(true);
     }
@@ -159,13 +218,23 @@ export default function CourseDetailPage() {
         api.reviews.getByCourse(code),
       ]);
 
-      if (cRes.status === "fulfilled" && cRes.value) {
+      const userKey = user?.id ? String(user.id) : "anon";
+      if (cRes.status === "fulfilled" && cRes.value && typeof cRes.value === "object" && cRes.value.code) {
         setCourse(cRes.value);
+        setFetchStatus("loaded");
+        try {
+          localStorage.setItem(`notelagbe_course_u${userKey}_${code.toUpperCase()}`, JSON.stringify(cRes.value));
+        } catch {}
+      } else if (cRes.status === "rejected" && !courseRef.current) {
+        const status = Number((cRes.reason as any)?.status || 0);
+        setFetchStatus(status === 404 ? "not_found" : "network_error");
+      } else if (cRes.status === "fulfilled" && !cRes.value?.code && !courseRef.current) {
+        setFetchStatus("not_found");
       }
+
       if (rRes.status === "fulfilled" && Array.isArray(rRes.value)) {
         setResources(rRes.value);
         try {
-          const userKey = user?.id ? String(user.id) : "anon";
           localStorage.setItem(`notelagbe_res_u${userKey}_${code.toUpperCase()}`, JSON.stringify(rRes.value));
         } catch {}
       }
@@ -179,7 +248,9 @@ export default function CourseDetailPage() {
       // Try discovering companion theory <-> lab course in-memory
       tryFindCompanionCourse(code);
     } catch {
-      // Gracefully preserve cached/pre-populated catalog on network lag
+      if (!courseRef.current) {
+        setFetchStatus("network_error");
+      }
     } finally {
       setLoading(false);
     }
@@ -243,6 +314,16 @@ export default function CourseDetailPage() {
       window.removeEventListener("notelagbe:backend-awake", handleAwake);
     };
   }, [loadCourseData, code, user?.id]);
+
+  // Auto-retry cleanly when a transient network/cold-start error occurred without course payload
+  useEffect(() => {
+    if (fetchStatus === "network_error" && !course) {
+      const timer = setTimeout(() => {
+        loadCourseData(true, true);
+      }, 2200);
+      return () => clearTimeout(timer);
+    }
+  }, [fetchStatus, course, loadCourseData]);
 
   // Auto-retry if course has catalog materials but resources array is empty (due to idle cold start)
   useEffect(() => {
@@ -353,11 +434,64 @@ export default function CourseDetailPage() {
 
   const unlockedTeacherDetails = useMemo(
     () =>
-      (user?.unlockedCourseDetails || []).filter(
-        (d) => !d.isExpired && d.courseCode?.toLowerCase() === code?.toLowerCase() && d.teacherId != null
+      (Array.isArray(user?.unlockedCourseDetails) ? user.unlockedCourseDetails : []).filter(
+        (d) => !d?.isExpired && d?.courseCode?.toLowerCase() === code?.toLowerCase() && d?.teacherId != null
       ),
     [user?.unlockedCourseDetails, code]
   );
+
+  const safeResources = useMemo(() => (Array.isArray(resources) ? resources : []), [resources]);
+  const safeReviews = useMemo(() => (Array.isArray(reviews) ? reviews : []), [reviews]);
+  const isLabCourse = Boolean(course?.lab);
+
+  // Total valid materials count & deduplicated faculty list — MUST run unconditionally BEFORE any early return (React Rules of Hooks)
+  const validTotalMaterials = useMemo(() => {
+    return safeResources.filter((res) => {
+      if (!res) return false;
+      if (!isLabCourse) {
+        return (
+          res.type === "NOTE" ||
+          res.type === "MID_QUESTION" ||
+          res.type === "FINAL_QUESTION" ||
+          res.type === "QUIZ_CT" ||
+          res.type === "DOC_NOTE" ||
+          res.type === "QUESTION_COURSE_IN" ||
+          res.type === "OTHERS" ||
+          res.type === "LAB_HAND_NOTE" ||
+          res.type === "LAB_REPORT" ||
+          res.type === "LAB_MANUAL" ||
+          res.type === "LAB_QUIZ"
+        );
+      } else {
+        return !(res.type === "MID_QUESTION" || (res.type === "FINAL_QUESTION" && !res.title?.toLowerCase().includes("lab")));
+      }
+    }).length;
+  }, [safeResources, isLabCourse]);
+
+  const courseFacultyList = useMemo(() => {
+    const list: any[] = [];
+    const seen = new Set<number>();
+    if (course?.teachers && Array.isArray(course.teachers)) {
+      course.teachers.forEach((t: any) => {
+        if (t?.id && !seen.has(t.id)) {
+          seen.add(t.id);
+          list.push(t);
+        }
+      });
+    }
+    safeResources.forEach((r: any) => {
+      if (r?.teacher?.id && !seen.has(r.teacher.id)) {
+        seen.add(r.teacher.id);
+        list.push(r.teacher);
+      }
+    });
+    list.sort((a: any, b: any) => {
+      const nameCmp = String(a?.name || "").localeCompare(String(b?.name || ""), undefined, { sensitivity: "base" });
+      if (nameCmp !== 0) return nameCmp;
+      return Number(a?.id || 0) - Number(b?.id || 0);
+    });
+    return list;
+  }, [course?.teachers, safeResources]);
 
   const hasAnyCourseAccess =
     Boolean(isAuthenticated && user?.id) &&
@@ -582,7 +716,9 @@ export default function CourseDetailPage() {
       setShowReviewModal(false);
       setHasReviewedCourse(true);
       const revData = await api.reviews.getByCourse(code);
-      setReviews(revData);
+      if (Array.isArray(revData)) {
+        setReviews(revData);
+      }
     } catch (err: any) {
       toast.error(err.message || "Failed to submit review");
     } finally {
@@ -639,16 +775,16 @@ export default function CourseDetailPage() {
     return { choice: bestChoice, percent, count: maxCount };
   };
 
-  const reviewCount = reviews.length;
+  const reviewCount = safeReviews.length;
   const avgRating = reviewCount > 0
-    ? (reviews.reduce((acc, r) => acc + (Number(r.rating) || 5), 0) / reviewCount).toFixed(1)
+    ? (safeReviews.reduce((acc, r) => acc + (Number(r?.rating) || 5), 0) / reviewCount).toFixed(1)
     : null;
 
-  const recommendCount = reviews.filter((r) => (Number(r.rating) || 5) >= 4).length;
+  const recommendCount = safeReviews.filter((r) => (Number(r?.rating) || 5) >= 4).length;
   const recommendPercent = reviewCount > 0 ? Math.round((recommendCount / reviewCount) * 100) : null;
 
   // Complete statistical consensus calculation across all student evaluations (Highest Percentage Choice)
-  const normalizedTimings = reviews.map((r) => normalizeTiming(r.personality));
+  const normalizedTimings = safeReviews.map((r) => normalizeTiming(r?.personality));
   const fallbackTiming = course?.semester && course.semester <= 3
     ? "Sem 1-3 (Early Degree)"
     : course?.semester && course.semester >= 7
@@ -658,13 +794,13 @@ export default function CourseDetailPage() {
   const dynamicTiming = reviewCount > 0 ? (timingStats.choice || fallbackTiming) : null;
   const timingPercent = reviewCount > 0 ? timingStats.percent : 0;
 
-  const normalizedWorkloads = reviews.map((r) => normalizeWorkload(r.marking));
+  const normalizedWorkloads = safeReviews.map((r) => normalizeWorkload(r?.marking));
   const workloadStats = getMajorityChoice(normalizedWorkloads);
   const dynamicWorkload = reviewCount > 0 ? (workloadStats.choice || "Moderate / Balanced") : null;
   const workloadPercent = reviewCount > 0 ? workloadStats.percent : 0;
 
   const isCurrentLab = Boolean(course?.lab);
-  const normalizedDifficulties = reviews.map((r) => normalizeDifficulty(r.difficulty));
+  const normalizedDifficulties = safeReviews.map((r) => normalizeDifficulty(r?.difficulty));
   const diffStats = getMajorityChoice(normalizedDifficulties);
   const dynamicDifficulty = reviewCount > 0 ? (diffStats.choice || (isCurrentLab ? "Practical" : "Medium")) : null;
   const diffPercent = reviewCount > 0 ? diffStats.percent : 0;
@@ -741,26 +877,40 @@ export default function CourseDetailPage() {
     };
   };
 
-  if (loading && !course) {
+  if ((loading && !course) || (fetchStatus === "network_error" && !course)) {
     return <CourseDetailSkeleton />;
   }
 
   if (!course) {
     return (
-      <div className="max-w-md mx-auto py-28 px-4 text-center">
-        <h2 className="text-xl font-bold text-slate-900 dark:text-white mb-2">Course Not Found</h2>
-        <p className="text-xs text-slate-500 mb-6">Could not find any active course with code &quot;{code}&quot;.</p>
-        <Link href="/courses" className="py-2.5 px-6 rounded-xl font-bold text-xs bg-blue-600 text-white" prefetch={false}>
-          Back to Course Catalog
-        </Link>
+      <div className="max-w-md mx-auto py-28 px-4 text-center space-y-4">
+        <h2 className="text-xl font-bold text-slate-900 dark:text-white">
+          {language === "bn" ? "কোর্স পাওয়া যায়নি" : "Course Not Found"}
+        </h2>
+        <p className="text-xs text-slate-500">
+          {language === "bn"
+            ? `"${code}" কোডের কোনো সক্রিয় কোর্স পাওয়া যায়নি বা সংযোগে সমস্যা হয়েছে।`
+            : `Could not find an active course with code "${code}".`}
+        </p>
+        <div className="flex items-center justify-center gap-2.5 pt-2">
+          <button
+            type="button"
+            onClick={() => loadCourseData(false, true)}
+            className="py-2.5 px-5 rounded-xl font-bold text-xs bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 hover:bg-slate-200 dark:hover:bg-slate-700 cursor-pointer"
+          >
+            {language === "bn" ? "আবার চেষ্টা করুন" : "Retry"}
+          </button>
+          <Link href="/courses" className="py-2.5 px-6 rounded-xl font-bold text-xs bg-blue-600 text-white" prefetch={false}>
+            {language === "bn" ? "সব কোর্স দেখুন" : "Back to Course Catalog"}
+          </Link>
+        </div>
       </div>
     );
   }
 
-  const isLabCourse = !!course.lab;
-
   // Base resources filtered by Faculty & live search
-  const facultyFiltered = resources.filter((res) => {
+  const facultyFiltered = safeResources.filter((res) => {
+    if (!res) return false;
     if (selectedFacultyId !== "ALL") {
       if (!res.teacher || res.teacher.id !== selectedFacultyId) return false;
     }
@@ -799,39 +949,6 @@ export default function CourseDetailPage() {
     return true;
   });
 
-// Helper to compute semester chronological sort weight (Latest semester gets highest score)
-function parseSemesterWeight(semesterName?: string, academicYear?: number | string): number {
-  let year = typeof academicYear === "number" ? academicYear : parseInt(String(academicYear || ""), 10);
-  const semStr = (semesterName || "").toLowerCase().trim();
-
-  if (!year || isNaN(year) || year < 2000) {
-    const match = semStr.match(/\b(20\d{2})\b/);
-    if (match) {
-      year = parseInt(match[1], 10);
-    } else {
-      year = 2024;
-    }
-  }
-
-  let termWeight = 0;
-  if (semStr.includes("fall")) termWeight = 3;
-  else if (semStr.includes("summer")) termWeight = 2;
-  else if (semStr.includes("spring")) termWeight = 1;
-
-  return year * 10 + termWeight;
-}
-
-function sortMaterialsBySemesterDesc(materials: any[]): any[] {
-  return [...materials].sort((a, b) => {
-    const weightA = parseSemesterWeight(a.semesterName, a.academicYear);
-    const weightB = parseSemesterWeight(b.semesterName, b.academicYear);
-    if (weightB !== weightA) {
-      return weightB - weightA; // Newer semester first!
-    }
-    return (b.id || 0) - (a.id || 0);
-  });
-}
-
   // Theory Categories: hand notes, mid, final, sate quiz, and doc file note
   const handNotes = sortMaterialsBySemesterDesc(facultyFiltered.filter(r => r.type === "NOTE" || r.type === "OTHERS" || r.type === "LAB_HAND_NOTE" || r.type === "LAB_REPORT" || r.type === "LAB_MANUAL"));
   const midtermExams = sortMaterialsBySemesterDesc(facultyFiltered.filter(r => r.type === "MID_QUESTION"));
@@ -846,55 +963,6 @@ function sortMaterialsBySemesterDesc(materials: any[]): any[] {
   const projectLinks = sortMaterialsBySemesterDesc(facultyFiltered.filter(r => r.type === "PROJECT_LINK" || r.fileUrl?.includes("github.com") || r.title?.toLowerCase().includes("project")));
   const labDocNotes = sortMaterialsBySemesterDesc(facultyFiltered.filter(r => r.type === "DOC_NOTE" || r.fileUrl?.match(/\.(doc|docx|odt|txt|rtf)$/i) || r.title?.toLowerCase().includes(".doc")));
   const labManuals = sortMaterialsBySemesterDesc(facultyFiltered.filter(r => r.type === "LAB_MANUAL" || r.type === "QUESTION_COURSE_IN"));
-
-  // Total valid materials count for this course (matches exact materials displayed)
-  const validTotalMaterials = useMemo(() => {
-    return resources.filter((res) => {
-      if (!isLabCourse) {
-        return (
-          res.type === "NOTE" ||
-          res.type === "MID_QUESTION" ||
-          res.type === "FINAL_QUESTION" ||
-          res.type === "QUIZ_CT" ||
-          res.type === "DOC_NOTE" ||
-          res.type === "QUESTION_COURSE_IN" ||
-          res.type === "OTHERS" ||
-          res.type === "LAB_HAND_NOTE" ||
-          res.type === "LAB_REPORT" ||
-          res.type === "LAB_MANUAL" ||
-          res.type === "LAB_QUIZ"
-        );
-      } else {
-        return !(res.type === "MID_QUESTION" || (res.type === "FINAL_QUESTION" && !res.title?.toLowerCase().includes("lab")));
-      }
-    }).length;
-  }, [resources, isLabCourse]);
-
-  // Deduplicated faculty list (from course teachers + any teachers with approved resources)
-  const courseFacultyList = (() => {
-    const list: any[] = [];
-    const seen = new Set<number>();
-    if (course?.teachers && Array.isArray(course.teachers)) {
-      course.teachers.forEach((t: any) => {
-        if (t?.id && !seen.has(t.id)) {
-          seen.add(t.id);
-          list.push(t);
-        }
-      });
-    }
-    resources.forEach((r: any) => {
-      if (r?.teacher?.id && !seen.has(r.teacher.id)) {
-        seen.add(r.teacher.id);
-        list.push(r.teacher);
-      }
-    });
-    list.sort((a: any, b: any) => {
-      const nameCmp = String(a?.name || "").localeCompare(String(b?.name || ""), undefined, { sensitivity: "base" });
-      if (nameCmp !== 0) return nameCmp;
-      return Number(a?.id || 0) - Number(b?.id || 0);
-    });
-    return list;
-  })();
 
   const selectedFacultyObj = selectedFacultyId !== "ALL"
     ? courseFacultyList.find((t: any) => t.id === selectedFacultyId)

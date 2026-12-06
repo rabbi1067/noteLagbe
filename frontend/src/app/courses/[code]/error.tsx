@@ -19,6 +19,36 @@ export default function CourseDetailErrorBoundary({
     error?.name === "ChunkLoadError" ||
     /ChunkLoadError|Loading chunk|Failed to fetch dynamically imported module/i.test(error?.message || "");
 
+  useEffect(() => {
+    if (!isChunkOrMemoryError || typeof window === "undefined") return;
+    try {
+      const reloadKey = "notelagbe_course_chunk_reload_at";
+      const lastReload = Number(sessionStorage.getItem(reloadKey) || 0);
+      if (Date.now() - lastReload > 15_000) {
+        sessionStorage.setItem(reloadKey, String(Date.now()));
+        window.location.reload();
+      }
+    } catch {}
+  }, [isChunkOrMemoryError]);
+
+  const handleRecover = () => {
+    try {
+      if (typeof window !== "undefined") {
+        // Clear stale course/resource JSON caches in case a WebView persisted a malformed entry
+        Object.keys(localStorage).forEach((k) => {
+          if (k.startsWith("notelagbe_res_") || k.startsWith("notelagbe_rev_") || k.startsWith("notelagbe_course_")) {
+            localStorage.removeItem(k);
+          }
+        });
+      }
+    } catch {}
+    if (isChunkOrMemoryError && typeof window !== "undefined") {
+      window.location.reload();
+    } else {
+      reset();
+    }
+  };
+
   return (
     <div className="min-h-[70vh] flex items-center justify-center p-4 sm:p-6">
       <div className="max-w-md w-full rounded-3xl bg-white/95 dark:bg-slate-900/95 border border-slate-200 dark:border-slate-800 shadow-2xl p-6 sm:p-8 text-center space-y-5 backdrop-blur-xl">
@@ -40,13 +70,7 @@ export default function CourseDetailErrorBoundary({
         <div className="flex flex-col sm:flex-row items-center gap-2.5 pt-1">
           <button
             type="button"
-            onClick={() => {
-              if (isChunkOrMemoryError && typeof window !== "undefined") {
-                window.location.reload();
-              } else {
-                reset();
-              }
-            }}
+            onClick={handleRecover}
             className="w-full sm:flex-1 py-3 px-4 rounded-xl text-xs font-black text-white bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-700 hover:to-indigo-700 shadow-lg shadow-blue-500/25 flex items-center justify-center gap-2 cursor-pointer transition-all"
           >
             <RefreshCw className="w-4 h-4" />

@@ -208,7 +208,7 @@ export function clearCourseStorageCaches() {
     const keysToRemove: string[] = [];
     for (let i = 0; i < localStorage.length; i++) {
       const k = localStorage.key(i);
-      if (k && (k.startsWith("notelagbe_res_") || k.startsWith("notelagbe_cached_courses_") || k.startsWith("notelagbe_cached_teachers"))) {
+      if (k && (k.startsWith("notelagbe_res_") || k.startsWith("notelagbe_course_") || k.startsWith("notelagbe_cached_courses_") || k.startsWith("notelagbe_cached_teachers"))) {
         keysToRemove.push(k);
       }
     }
