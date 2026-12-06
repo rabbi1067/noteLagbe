@@ -494,6 +494,9 @@ export default function AdminDashboardPage() {
   // Financial Waivers States
   const [waiverStatusFilter, setWaiverStatusFilter] = useState<"PENDING" | "APPROVED" | "REJECTED" | "ALL">("PENDING");
   const [waiverSearch, setWaiverSearch] = useState("");
+  const [waiverToDelete, setWaiverToDelete] = useState<any | null>(null);
+  const [waiverDeleteInput, setWaiverDeleteInput] = useState("");
+  const [isDeletingWaiver, setIsDeletingWaiver] = useState(false);
   const [processingQueueKeys, setProcessingQueueKeys] = useState<Record<string, boolean>>({});
   const processingQueueKeysRef = useRef<Record<string, boolean>>({});
   const setQueueKeyBusy = useCallback((key: string, busy: boolean) => {
@@ -3810,6 +3813,69 @@ export default function AdminDashboardPage() {
     });
   };
 
+  const isWaiverGrantActive = (w: any, nowMs: number = renderNowMs > 0 ? renderNowMs : Date.now()) => {
+    if (!w || w.status !== "APPROVED") return false;
+    if (typeof w.waiverActive === "boolean") {
+      if (!w.waiverActive) return false;
+      if (w.grantExpiresAt) {
+        const expMs = new Date(w.grantExpiresAt).getTime();
+        if (!Number.isNaN(expMs) && expMs <= nowMs) return false;
+      }
+      return true;
+    }
+    if (w.grantExpiresAt) {
+      const expMs = new Date(w.grantExpiresAt).getTime();
+      if (!Number.isNaN(expMs)) return expMs > nowMs;
+    }
+    const baseDate = w.reviewedAt || w.createdAt;
+    if (baseDate) {
+      const d = new Date(baseDate);
+      if (!Number.isNaN(d.getTime())) {
+        d.setMonth(d.getMonth() + 3);
+        return d.getTime() > nowMs;
+      }
+    }
+    return true;
+  };
+
+  const handleConfirmDeleteWaiver = async () => {
+    if (!isSuperAdmin || !waiverToDelete || isDeletingWaiver) return;
+    const normalized = waiverDeleteInput.trim();
+    if (normalized.toUpperCase() !== "DELETE" && normalized !== "ডিলিট") return;
+    if (waiverToDelete.status === "PENDING" || isWaiverGrantActive(waiverToDelete)) {
+      toast.error(
+        language === "bn"
+          ? "অ্যাক্টিভ বা পেন্ডিং ফিনান্সিয়াল ওয়েভার ডিলিট করা যাবে না।"
+          : "Active or pending financial waivers cannot be deleted."
+      );
+      return;
+    }
+
+    const waiverId = waiverToDelete.id;
+    const actionKey = `waiver-delete-${waiverId}`;
+    setIsDeletingWaiver(true);
+    setQueueKeyBusy(actionKey, true);
+    markSelfQueueMutation();
+    try {
+      await api.admin.deleteWaiver(waiverId);
+      setWaivers((prev) => prev.filter((w) => w.id !== waiverId));
+      clearClientApiCache();
+      notifyDataChanged("waiver", "deleted", waiverId);
+      toast.success(
+        language === "bn"
+          ? "ফিনান্সিয়াল ওয়েভার হিস্ট্রি ডাটাবেজ থেকে স্থায়ীভাবে ডিলিট করা হয়েছে।"
+          : "Financial waiver history permanently deleted from database."
+      );
+      setWaiverToDelete(null);
+      setWaiverDeleteInput("");
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete waiver history.");
+    } finally {
+      setIsDeletingWaiver(false);
+      setQueueKeyBusy(actionKey, false);
+    }
+  };
+
   const handleApproveReview = async (id: number) => {
     const actionKey = `review-${id}`;
     if (processingQueueKeysRef.current[actionKey]) return;
@@ -4826,9 +4892,9 @@ export default function AdminDashboardPage() {
     contributionPage * CONTRIBUTION_PAGE_SIZE
   );
 
-  // Filtered Waivers
+  // Filtered Waivers (strictly newest first DESC)
   const filteredWaivers = useMemo(() => {
-    return waivers.filter((w) => {
+    const filtered = waivers.filter((w) => {
       if (waiverStatusFilter !== "ALL") {
         if (w.status !== waiverStatusFilter) return false;
       }
@@ -4844,6 +4910,7 @@ export default function AdminDashboardPage() {
       }
       return true;
     });
+    return sortByDateAndIdDesc(filtered, "createdAt");
   }, [waivers, waiverStatusFilter, waiverSearch]);
 
   const totalWaiverPages = Math.max(1, Math.ceil(filteredWaivers.length / WAIVER_PAGE_SIZE));
@@ -8038,6 +8105,8 @@ export default function AdminDashboardPage() {
                     const isPending = w.status === "PENDING";
                     const isApproved = w.status === "APPROVED";
                     const isRejected = w.status === "REJECTED";
+                    const waiverActive = isWaiverGrantActive(w);
+                    const canDeleteWaiver = isSuperAdmin && (isRejected || (isApproved && !waiverActive));
 
                     return (
                       <div
@@ -8045,15 +8114,15 @@ export default function AdminDashboardPage() {
                         className={`p-6 rounded-3xl bg-white dark:bg-[#0d1527] border transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 ${
                           isPending
                             ? "border-amber-500/30 dark:border-amber-500/20 shadow-xs"
-                            : isApproved
-                            ? "border-slate-200 dark:border-slate-800/80 opacity-95"
-                            : "border-slate-200 dark:border-slate-800/50 opacity-75"
+                            : isApproved && waiverActive
+                            ? "border-emerald-500/25 dark:border-emerald-500/20 opacity-95"
+                            : "border-slate-200 dark:border-slate-800/60 opacity-85"
                         }`}
                       >
                         <div className="space-y-2 flex-1">
                           <div className="flex items-center gap-2 flex-wrap">
                             <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black bg-purple-500/20 text-purple-300">
-                              Target: ৳99 Package (6 Courses)
+                              Target: ৳99 Package ({w.grantedCoursesCount || 6} Courses)
                             </span>
                             <span className="text-xs text-slate-400 font-mono">
                               {new Date(w.createdAt).toLocaleDateString()}
@@ -8064,10 +8133,16 @@ export default function AdminDashboardPage() {
                                 <span>Pending Review</span>
                               </span>
                             )}
-                            {isApproved && (
+                            {isApproved && waiverActive && (
                               <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 flex items-center gap-1">
                                 <CheckCircle2 className="w-3 h-3" />
-                                <span>Granted & Active</span>
+                                <span>Granted &amp; Active</span>
+                              </span>
+                            )}
+                            {isApproved && !waiverActive && (
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-slate-500/15 text-slate-400 border border-slate-500/30 flex items-center gap-1">
+                                <Clock className="w-3 h-3" />
+                                <span>Expired / Inactive</span>
                               </span>
                             )}
                             {isRejected && (
@@ -8085,7 +8160,15 @@ export default function AdminDashboardPage() {
                           <p className="text-xs text-slate-700 dark:text-slate-300 bg-slate-50 dark:bg-slate-900 p-3 rounded-2xl border border-slate-200 dark:border-slate-800 italic">
                             &quot;{w.reason}&quot;
                           </p>
-                          <p className="text-[11px] text-slate-500 dark:text-slate-400">Email: {w.user?.email}</p>
+                          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500 dark:text-slate-400">
+                            <span>Email: {w.user?.email}</span>
+                            {w.grantExpiresAt && (
+                              <span className="font-mono">
+                                {waiverActive ? "Valid Until:" : "Ended On:"}{" "}
+                                {new Date(w.grantExpiresAt).toLocaleDateString()}
+                              </span>
+                            )}
+                          </div>
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0">
@@ -8114,15 +8197,69 @@ export default function AdminDashboardPage() {
                               </button>
                             </>
                           ) : isApproved ? (
-                            <span className="text-xs font-bold text-emerald-500 bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20 flex items-center gap-1">
-                              <Check className="w-3.5 h-3.5" />
-                              <span>Granted</span>
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`text-xs font-bold px-3 py-1.5 rounded-xl border flex items-center gap-1 ${
+                                  waiverActive
+                                    ? "text-emerald-500 bg-emerald-500/10 border-emerald-500/20"
+                                    : "text-slate-400 bg-slate-500/10 border-slate-500/25"
+                                }`}
+                              >
+                                <Check className="w-3.5 h-3.5" />
+                                <span>{waiverActive ? "Granted (Active)" : "Expired"}</span>
+                              </span>
+                              {waiverActive ? (
+                                <span
+                                  className="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-800/70 text-slate-400 border border-slate-700/70 inline-flex items-center gap-1 select-none"
+                                  title={
+                                    language === "bn"
+                                      ? "অ্যাক্টিভ ওয়েভার ডিলিট করা যাবে না"
+                                      : "Active waiver cannot be deleted until expired"
+                                  }
+                                >
+                                  <Lock className="w-3 h-3 text-amber-400" />
+                                  <span>{language === "bn" ? "অ্যাক্টিভ লকড" : "Active Locked"}</span>
+                                </span>
+                              ) : (
+                                canDeleteWaiver && (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(processingQueueKeys[`waiver-delete-${w.id}`])}
+                                    onClick={() => {
+                                      setWaiverToDelete(w);
+                                      setWaiverDeleteInput("");
+                                    }}
+                                    className="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600/15 hover:bg-rose-600/25 text-rose-400 border border-rose-500/35 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                                    title={language === "bn" ? "ওয়েভার হিস্ট্রি ডিলিট করুন" : "Delete waiver history"}
+                                  >
+                                    <Trash2 className="w-3.5 h-3.5" />
+                                    <span>{language === "bn" ? "ডিলিট" : "Delete"}</span>
+                                  </button>
+                                )
+                              )}
+                            </div>
                           ) : (
-                            <span className="text-xs font-bold text-rose-400 bg-rose-500/10 px-3 py-1.5 rounded-xl border border-rose-500/20 flex items-center gap-1">
-                              <X className="w-3.5 h-3.5" />
-                              <span>Declined</span>
-                            </span>
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-bold text-rose-400 bg-rose-500/10 px-3 py-1.5 rounded-xl border border-rose-500/20 flex items-center gap-1">
+                                <X className="w-3.5 h-3.5" />
+                                <span>Declined</span>
+                              </span>
+                              {canDeleteWaiver && (
+                                <button
+                                  type="button"
+                                  disabled={Boolean(processingQueueKeys[`waiver-delete-${w.id}`])}
+                                  onClick={() => {
+                                    setWaiverToDelete(w);
+                                    setWaiverDeleteInput("");
+                                  }}
+                                  className="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600/15 hover:bg-rose-600/25 text-rose-400 border border-rose-500/35 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                                  title={language === "bn" ? "ডিক্লাইন্ড ওয়েভার ডিলিট করুন" : "Delete declined waiver history"}
+                                >
+                                  <Trash2 className="w-3.5 h-3.5" />
+                                  <span>{language === "bn" ? "ডিলিট" : "Delete"}</span>
+                                </button>
+                              )}
+                            </div>
                           )}
                         </div>
                       </div>
@@ -8145,6 +8282,127 @@ export default function AdminDashboardPage() {
                     : waiverStatusFilter === "PENDING"
                     ? "No pending financial waiver applications."
                     : "No waiver applications found in this category."}
+                </div>
+              )}
+
+              {isSuperAdmin && waiverToDelete && (
+                <div
+                  className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md animate-in fade-in duration-150"
+                  onClick={() => {
+                    if (!isDeletingWaiver) {
+                      setWaiverToDelete(null);
+                      setWaiverDeleteInput("");
+                    }
+                  }}
+                >
+                  <div
+                    className="w-full max-w-md rounded-3xl bg-[#0d1527] border border-rose-500/30 shadow-2xl shadow-rose-950/50 p-6 space-y-5"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <div className="w-11 h-11 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center shrink-0">
+                          <ShieldAlert className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <span className="inline-block text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 border border-rose-500/25 mb-1">
+                            {waiverToDelete.status === "REJECTED" ? "Declined Waiver History" : "Expired Waiver History"}
+                          </span>
+                          <h3 className="text-base font-black text-white">
+                            {language === "bn" ? "স্থায়ীভাবে ডিলিট নিশ্চিত করুন" : "Confirm Permanent Deletion"}
+                          </h3>
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={isDeletingWaiver}
+                        onClick={() => {
+                          setWaiverToDelete(null);
+                          setWaiverDeleteInput("");
+                        }}
+                        className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+
+                    <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-1">
+                      <p className="text-sm font-black text-white">
+                        {waiverToDelete.user?.name || "Student User"} • ID: {waiverToDelete.studentId || "N/A"}
+                      </p>
+                      <p className="text-xs text-slate-400 break-words">
+                        {waiverToDelete.user?.email || ""} • Waiver #{waiverToDelete.id}
+                      </p>
+                    </div>
+
+                    <div className="space-y-2">
+                      <label className="block text-xs font-bold text-slate-300">
+                        {language === "bn" ? (
+                          <>
+                            ডিলিট সম্পন্ন করতে নিচের বক্সে{" "}
+                            <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono font-black">DELETE</span>{" "}
+                            লিখুন:
+                          </>
+                        ) : (
+                          <>
+                            Type{" "}
+                            <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono font-black">DELETE</span>{" "}
+                            below to permanently remove this waiver history from the database:
+                          </>
+                        )}
+                      </label>
+                      <input
+                        type="text"
+                        autoFocus
+                        value={waiverDeleteInput}
+                        disabled={isDeletingWaiver}
+                        onChange={(e) => setWaiverDeleteInput(e.target.value)}
+                        onKeyDown={(e) => {
+                          const norm = waiverDeleteInput.trim();
+                          const ready = norm.toUpperCase() === "DELETE" || norm === "ডিলিট";
+                          if (e.key === "Enter" && ready && !isDeletingWaiver) {
+                            void handleConfirmDeleteWaiver();
+                          } else if (e.key === "Escape" && !isDeletingWaiver) {
+                            setWaiverToDelete(null);
+                            setWaiverDeleteInput("");
+                          }
+                        }}
+                        placeholder="DELETE"
+                        className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-rose-500/40 text-sm font-mono font-bold text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-rose-500"
+                      />
+                      <p className="text-[11px] text-rose-400/90">
+                        {language === "bn"
+                          ? "সতর্কতা: এটি ডাটাবেজ থেকে স্থায়ীভাবে মুছে যাবে এবং ফিরিয়ে আনা যাবে না।"
+                          : "Warning: This action permanently deletes the waiver record from the database and cannot be undone."}
+                      </p>
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        disabled={isDeletingWaiver}
+                        onClick={() => {
+                          setWaiverToDelete(null);
+                          setWaiverDeleteInput("");
+                        }}
+                        className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer disabled:opacity-50"
+                      >
+                        {language === "bn" ? "বাতিল" : "Cancel"}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={
+                          isDeletingWaiver ||
+                          (waiverDeleteInput.trim().toUpperCase() !== "DELETE" && waiverDeleteInput.trim() !== "ডিলিট")
+                        }
+                        onClick={() => void handleConfirmDeleteWaiver()}
+                        className="px-4 py-2 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-500 disabled:bg-rose-950/60 disabled:text-rose-400/40 disabled:cursor-not-allowed text-white shadow-lg shadow-rose-600/25 flex items-center gap-1.5 transition-all cursor-pointer"
+                      >
+                        {isDeletingWaiver ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                        <span>{isDeletingWaiver ? "Deleting..." : language === "bn" ? "কনফার্ম ডিলিট" : "Confirm Delete"}</span>
+                      </button>
+                    </div>
+                  </div>
                 </div>
               )}
             </div>

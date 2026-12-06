@@ -40,6 +40,12 @@ public class WaiverRequest {
 
     private LocalDateTime reviewedAt;
 
+    @Transient
+    private boolean waiverActive = false;
+
+    @Transient
+    private LocalDateTime grantExpiresAt;
+
     public WaiverRequest() {}
 
     public Long getId() { return id; }
@@ -74,4 +80,10 @@ public class WaiverRequest {
 
     public LocalDateTime getReviewedAt() { return reviewedAt; }
     public void setReviewedAt(LocalDateTime reviewedAt) { this.reviewedAt = reviewedAt; }
+
+    public boolean isWaiverActive() { return waiverActive; }
+    public void setWaiverActive(boolean waiverActive) { this.waiverActive = waiverActive; }
+
+    public LocalDateTime getGrantExpiresAt() { return grantExpiresAt; }
+    public void setGrantExpiresAt(LocalDateTime grantExpiresAt) { this.grantExpiresAt = grantExpiresAt; }
 }

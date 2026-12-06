@@ -17,7 +17,11 @@ public interface WaiverRequestRepository extends JpaRepository<WaiverRequest, Lo
     @EntityGraph(attributePaths = {"user"})
     List<WaiverRequest> findAllByOrderByCreatedAtDesc();
     @EntityGraph(attributePaths = {"user"})
+    List<WaiverRequest> findAllByOrderByCreatedAtDescIdDesc();
+    @EntityGraph(attributePaths = {"user"})
     List<WaiverRequest> findByStatusOrderByCreatedAtDesc(PaymentStatus status);
+    @EntityGraph(attributePaths = {"user"})
+    List<WaiverRequest> findByStatusOrderByCreatedAtDescIdDesc(PaymentStatus status);
     @EntityGraph(attributePaths = {"user"})
     List<WaiverRequest> findByUserIdOrderByCreatedAtDesc(Long userId);
     boolean existsByUserIdAndStatus(Long userId, PaymentStatus status);

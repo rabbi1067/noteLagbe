@@ -19,7 +19,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
-import java.util.List;
+import java.time.temporal.ChronoUnit;
+import java.util.*;
+import java.util.stream.Collectors;
 
 @Service
 public class WaiverService {
@@ -118,14 +120,85 @@ public class WaiverService {
     }
 
     public List<WaiverRequest> getWaivers(PaymentStatus status) {
-        if (status != null) {
-            return waiverRequestRepository.findByStatusOrderByCreatedAtDesc(status);
-        }
-        return waiverRequestRepository.findAllByOrderByCreatedAtDesc();
+        List<WaiverRequest> list = status != null
+                ? waiverRequestRepository.findByStatusOrderByCreatedAtDescIdDesc(status)
+                : waiverRequestRepository.findAllByOrderByCreatedAtDescIdDesc();
+        return enrichWaiverStates(list);
     }
 
     public List<WaiverRequest> getUserWaivers(Long userId) {
-        return waiverRequestRepository.findByUserIdOrderByCreatedAtDesc(userId);
+        return enrichWaiverStates(waiverRequestRepository.findByUserIdOrderByCreatedAtDesc(userId));
+    }
+
+    private List<WaiverRequest> enrichWaiverStates(List<WaiverRequest> waivers) {
+        if (waivers == null || waivers.isEmpty()) {
+            return waivers;
+        }
+        Set<Long> userIds = waivers.stream()
+                .map(WaiverRequest::getUser)
+                .filter(Objects::nonNull)
+                .map(User::getId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+
+        Map<Long, List<Subscription>> subsByUser = userIds.isEmpty()
+                ? Map.of()
+                : subscriptionRepository.findByUserIdInOrderByStartDateDesc(userIds).stream()
+                        .filter(s -> s.getUser() != null && s.getUser().getId() != null)
+                        .collect(Collectors.groupingBy(s -> s.getUser().getId()));
+
+        LocalDateTime now = LocalDateTime.now();
+        for (WaiverRequest w : waivers) {
+            if (w.getStatus() != PaymentStatus.APPROVED) {
+                w.setWaiverActive(false);
+                w.setGrantExpiresAt(null);
+                continue;
+            }
+            Long uid = w.getUser() != null ? w.getUser().getId() : null;
+            List<Subscription> userSubs = uid != null
+                    ? subsByUser.getOrDefault(uid, Collections.emptyList())
+                    : Collections.emptyList();
+
+            LocalDateTime grantStart = w.getReviewedAt() != null ? w.getReviewedAt() : w.getCreatedAt();
+            Subscription matchedSub = findMatchingWaiverSubscription(grantStart, userSubs);
+            if (matchedSub != null) {
+                w.setGrantExpiresAt(matchedSub.getEndDate());
+                w.setWaiverActive(matchedSub.isActive() && !matchedSub.isExpired());
+            } else {
+                LocalDateTime defaultEnd = grantStart != null ? grantStart.plusMonths(3) : null;
+                w.setGrantExpiresAt(defaultEnd);
+                w.setWaiverActive(defaultEnd != null && now.isBefore(defaultEnd));
+            }
+        }
+        return waivers;
+    }
+
+    private Subscription findMatchingWaiverSubscription(LocalDateTime grantStart, List<Subscription> userSubs) {
+        if (userSubs == null || userSubs.isEmpty()) {
+            return null;
+        }
+        List<Subscription> unlinkedSubs = userSubs.stream()
+                .filter(s -> s.getPaymentRequest() == null && s.getPlanType() == PlanType.SEMESTER_1)
+                .toList();
+        if (unlinkedSubs.isEmpty()) {
+            return null;
+        }
+        if (grantStart != null) {
+            Subscription closest = null;
+            long bestDiffSeconds = Long.MAX_VALUE;
+            for (Subscription s : unlinkedSubs) {
+                if (s.getStartDate() == null) continue;
+                long diffSeconds = Math.abs(ChronoUnit.SECONDS.between(grantStart, s.getStartDate()));
+                if (diffSeconds <= 900 && diffSeconds < bestDiffSeconds) {
+                    bestDiffSeconds = diffSeconds;
+                    closest = s;
+                }
+            }
+            if (closest != null) {
+                return closest;
+            }
+        }
+        return unlinkedSubs.size() == 1 ? unlinkedSubs.get(0) : null;
     }
 
     @CacheEvict(value = {"courses", "course_details", "course_resources", "teacher_resources", "admin_analytics", "admin_stats"}, allEntries = true)
@@ -207,6 +280,7 @@ public class WaiverService {
         liveSyncService.broadcast("waiver", "approved", wr.getId());
         liveSyncService.broadcast("subscription", "activated", wr.getUser().getId());
 
+        enrichWaiverStates(List.of(wr));
         return wr;
     }
 
@@ -245,6 +319,38 @@ public class WaiverService {
         }
 
         liveSyncService.broadcast("waiver", "rejected", saved.getId());
+        enrichWaiverStates(List.of(saved));
         return saved;
+    }
+
+    /**
+     * Permanently deletes a completed (expired or declined) Financial Waiver history record (Super Admin only).
+     * Blocks deletion of pending or currently active waivers so active student access is never orphaned.
+     */
+    @Transactional
+    public WaiverRequest deleteWaiver(Long waiverId) {
+        WaiverRequest target = waiverRequestRepository.findByIdForUpdate(waiverId)
+                .or(() -> waiverRequestRepository.findById(waiverId))
+                .orElseThrow(() -> new ResourceNotFoundException("Waiver request not found: " + waiverId));
+
+        if (target.getStatus() == PaymentStatus.PENDING) {
+            throw new ApiException(
+                    "Pending waiver applications cannot be deleted. Accept or decline the request first.",
+                    org.springframework.http.HttpStatus.CONFLICT
+            );
+        }
+
+        enrichWaiverStates(List.of(target));
+        if (target.isWaiverActive()) {
+            throw new ApiException(
+                    "Active financial waiver cannot be deleted while the student's waiver validity is still active.",
+                    org.springframework.http.HttpStatus.CONFLICT
+            );
+        }
+
+        waiverRequestRepository.delete(target);
+        evictWaiverCaches();
+        liveSyncService.broadcast("waiver", "deleted", waiverId);
+        return target;
     }
 }

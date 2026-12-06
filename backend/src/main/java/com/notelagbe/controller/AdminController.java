@@ -1118,6 +1118,25 @@ public class AdminController {
         return ResponseEntity.ok(w);
     }
 
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @DeleteMapping("/waivers/{id}")
+    public ResponseEntity<Map<String, Object>> deleteWaiver(
+            @PathVariable Long id,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        User actor = resolveActor(userDetails);
+        WaiverRequest deleted = waiverService.deleteWaiver(id);
+        String studentIdTag = (deleted.getStudentId() != null && !deleted.getStudentId().isBlank()) ? " [ID: " + deleted.getStudentId() + "]" : "";
+        String statusLabel = deleted.getStatus() != null ? deleted.getStatus().name() : "UNKNOWN";
+        logAdminAction(actor, "WAIVER_DELETE", "BILLING",
+                formatActorPrefix(actor) + " permanently deleted " + statusLabel + " Financial Waiver #" + id
+                        + " for " + formatStudentLabel(deleted.getUser()) + studentIdTag);
+        evictAnalyticsCache();
+        return ResponseEntity.ok(Map.of(
+                "message", "Financial waiver history deleted permanently",
+                "id", id
+        ));
+    }
+
     // ==========================================
     // Student Reviews & Evaluation Moderation
     // ==========================================

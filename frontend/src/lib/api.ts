@@ -1293,6 +1293,8 @@ export const api = {
       request<any>(`/admin/waivers/${id}/approve`, { method: "POST", body: JSON.stringify({ grantedCoursesCount, notes }) }),
     rejectWaiver: (id: number, notes?: string) =>
       request<any>(`/admin/waivers/${id}/reject`, { method: "POST", body: JSON.stringify({ notes }) }),
+    deleteWaiver: (id: number) =>
+      request<any>(`/admin/waivers/${id}`, { method: "DELETE" }),
 
     // Campus Notices & Announcements
     getNotices: () => request<any[]>("/admin/notices"),

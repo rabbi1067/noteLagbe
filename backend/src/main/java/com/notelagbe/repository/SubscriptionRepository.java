@@ -37,6 +37,8 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
     List<Subscription> findByActiveTrueOrderByStartDateDescIdDesc();
     @EntityGraph(attributePaths = {"user", "paymentRequest"})
     List<Subscription> findByUserIdOrderByStartDateDesc(Long userId);
+    @EntityGraph(attributePaths = {"user", "paymentRequest"})
+    List<Subscription> findByUserIdInOrderByStartDateDesc(java.util.Collection<Long> userIds);
     @EntityGraph(attributePaths = {"user"})
     List<Subscription> findByActiveTrueAndEndDateBefore(LocalDateTime dateTime);
     List<Subscription> findByUserIdAndActiveTrueAndEndDateAfter(Long userId, LocalDateTime dateTime);

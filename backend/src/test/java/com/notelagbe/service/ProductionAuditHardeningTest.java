@@ -568,4 +568,98 @@ class ProductionAuditHardeningTest {
         assertEquals("hasRole('SUPER_ADMIN')", payAuth.value());
         assertEquals("hasRole('SUPER_ADMIN')", subAuth.value());
     }
+
+    @Test
+    void superAdminWaiverDeleteBlocksActiveOrPendingAndAllowsExpiredOrRejected() throws Exception {
+        WaiverService waiverService = new WaiverService(
+                waiverRequestRepository,
+                subscriptionRepository,
+                notificationService,
+                createConfiguredEmailService(),
+                liveSyncService,
+                inputSanitizationService
+        );
+        ReflectionTestUtils.setField(waiverService, "cacheManager", cacheManager);
+
+        User student = new User();
+        student.setId(88L);
+        student.setEmail("student88@seu.edu.bd");
+
+        // 1. Pending waiver cannot be deleted
+        WaiverRequest pending = new WaiverRequest();
+        pending.setId(901L);
+        pending.setUser(student);
+        pending.setStatus(PaymentStatus.PENDING);
+        when(waiverRequestRepository.findByIdForUpdate(901L)).thenReturn(Optional.of(pending));
+        ApiException pendingErr = assertThrows(ApiException.class, () -> waiverService.deleteWaiver(901L));
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT, pendingErr.getStatus());
+        verify(waiverRequestRepository, never()).delete(pending);
+
+        // 2. Active granted waiver cannot be deleted
+        LocalDateTime now = LocalDateTime.now();
+        WaiverRequest activeWaiver = new WaiverRequest();
+        activeWaiver.setId(902L);
+        activeWaiver.setUser(student);
+        activeWaiver.setStatus(PaymentStatus.APPROVED);
+        activeWaiver.setReviewedAt(now.minusDays(5));
+
+        Subscription activeSub = new Subscription(student, PlanType.SEMESTER_1);
+        activeSub.setId(801L);
+        activeSub.setStartDate(now.minusDays(5));
+        activeSub.setEndDate(now.plusMonths(3).minusDays(5));
+        activeSub.setActive(true);
+        activeSub.setPaymentRequest(null);
+
+        when(waiverRequestRepository.findByIdForUpdate(902L)).thenReturn(Optional.of(activeWaiver));
+        when(subscriptionRepository.findByUserIdInOrderByStartDateDesc(anyCollection()))
+                .thenReturn(List.of(activeSub));
+
+        ApiException activeErr = assertThrows(ApiException.class, () -> waiverService.deleteWaiver(902L));
+        assertEquals(org.springframework.http.HttpStatus.CONFLICT, activeErr.getStatus());
+        verify(waiverRequestRepository, never()).delete(activeWaiver);
+
+        // 3. Expired granted waiver can be deleted cleanly
+        WaiverRequest expiredWaiver = new WaiverRequest();
+        expiredWaiver.setId(903L);
+        expiredWaiver.setUser(student);
+        expiredWaiver.setStatus(PaymentStatus.APPROVED);
+        expiredWaiver.setReviewedAt(now.minusMonths(4));
+
+        Subscription expiredSub = new Subscription(student, PlanType.SEMESTER_1);
+        expiredSub.setId(802L);
+        expiredSub.setStartDate(now.minusMonths(4));
+        expiredSub.setEndDate(now.minusMonths(1));
+        expiredSub.setActive(false);
+        expiredSub.setPaymentRequest(null);
+
+        when(waiverRequestRepository.findByIdForUpdate(903L)).thenReturn(Optional.of(expiredWaiver));
+        when(subscriptionRepository.findByUserIdInOrderByStartDateDesc(anyCollection()))
+                .thenReturn(List.of(expiredSub));
+
+        WaiverRequest deletedExpired = waiverService.deleteWaiver(903L);
+        assertEquals(903L, deletedExpired.getId());
+        verify(waiverRequestRepository).delete(expiredWaiver);
+        verify(liveSyncService).broadcast("waiver", "deleted", 903L);
+
+        // 4. Declined waiver can be deleted cleanly
+        WaiverRequest declined = new WaiverRequest();
+        declined.setId(904L);
+        declined.setUser(student);
+        declined.setStatus(PaymentStatus.REJECTED);
+        when(waiverRequestRepository.findByIdForUpdate(904L)).thenReturn(Optional.of(declined));
+
+        waiverService.deleteWaiver(904L);
+        verify(waiverRequestRepository).delete(declined);
+        verify(liveSyncService).broadcast("waiver", "deleted", 904L);
+
+        // 5. Controller endpoint strictly enforces ROLE_SUPER_ADMIN
+        var delWaiverMethod = com.notelagbe.controller.AdminController.class.getMethod(
+                "deleteWaiver",
+                Long.class,
+                com.notelagbe.security.CustomUserDetails.class
+        );
+        var waiverAuth = delWaiverMethod.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        assertNotNull(waiverAuth);
+        assertEquals("hasRole('SUPER_ADMIN')", waiverAuth.value());
+    }
 }
