@@ -55,6 +55,7 @@ import { safeStorageRemove } from "@/lib/inAppBrowser";
 
 const DEPT_EMOJI_MAP: Record<string, string> = {
   CSE: "💻",
+  SWE: "🧩",
   EEE: "⚡",
   ARCH: "🏛️",
   TEX: "🧵",

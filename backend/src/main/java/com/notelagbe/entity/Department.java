@@ -37,6 +37,9 @@ public class Department {
 
     private boolean teachersActive = false;
 
+    @Column(length = 255)
+    private String websiteUrl;
+
     @Column(columnDefinition = "TEXT")
     private String programsJson;
 
@@ -82,6 +85,9 @@ public class Department {
 
     public String getProgramsJson() { return programsJson; }
     public void setProgramsJson(String programsJson) { this.programsJson = programsJson; }
+
+    public String getWebsiteUrl() { return websiteUrl; }
+    public void setWebsiteUrl(String websiteUrl) { this.websiteUrl = websiteUrl; }
 
     public int getDisplayOrder() { return displayOrder; }
     public void setDisplayOrder(int displayOrder) { this.displayOrder = displayOrder; }

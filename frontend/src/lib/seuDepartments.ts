@@ -1,4 +1,5 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
+import { useDataSync } from "@/lib/sync";
 
 export interface DepartmentItem {
   id: string;
@@ -174,7 +175,7 @@ async function fetchDepartmentsShared(): Promise<{ list: DepartmentItem[]; sourc
   return inFlightDeptPromise;
 }
 
-// Dynamic hook that auto-syncs with /api/departments (with shared memory cache & deduplication)
+// Dynamic hook that auto-syncs with /api/departments (with shared memory cache & live SSE invalidation)
 export function useSeuDepartments() {
   const [departments, setDepartments] = useState<DepartmentItem[]>(
     () => cachedDeptState?.list || OFFICIAL_SEU_DEPARTMENTS
@@ -182,28 +183,53 @@ export function useSeuDepartments() {
   const [loading, setLoading] = useState(false);
   const [source, setSource] = useState<string>(() => cachedDeptState?.source || "static");
 
-  useEffect(() => {
-    if (cachedDeptState && Date.now() - cachedDeptState.timestamp < DEPT_CACHE_TTL_MS) {
+  const refreshDepartments = useCallback(async (force = false) => {
+    if (force) {
+      cachedDeptState = null;
+      inFlightDeptPromise = null;
+    } else if (cachedDeptState && Date.now() - cachedDeptState.timestamp < DEPT_CACHE_TTL_MS) {
       return;
     }
+    try {
+      setLoading(true);
+      const result = await fetchDepartmentsShared();
+      if (result) {
+        setDepartments(result.list);
+        setSource(result.source);
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
     let isMounted = true;
-    async function syncDepartments() {
-      try {
-        setLoading(true);
-        const result = await fetchDepartmentsShared();
+    if (cachedDeptState && Date.now() - cachedDeptState.timestamp < DEPT_CACHE_TTL_MS) {
+      setDepartments(cachedDeptState.list);
+      setSource(cachedDeptState.source);
+      return;
+    }
+    setLoading(true);
+    fetchDepartmentsShared()
+      .then((result) => {
         if (result && isMounted) {
           setDepartments(result.list);
           setSource(result.source);
         }
-      } finally {
+      })
+      .finally(() => {
         if (isMounted) setLoading(false);
-      }
-    }
-    syncDepartments();
+      });
     return () => {
       isMounted = false;
     };
   }, []);
+
+  useDataSync((payload) => {
+    if (payload?.entity === "department" || payload?.entity === "all") {
+      void refreshDepartments(true);
+    }
+  });
 
   return { departments, loading, source };
 }

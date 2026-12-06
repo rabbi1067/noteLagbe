@@ -17,6 +17,7 @@ public class DepartmentResponseDto {
     private String status;  // "active" for CSE, "coming_soon" for others
     private String notesStatus;
     private String teachersStatus;
+    private String websiteUrl;
     private List<String> programs;
 
     public DepartmentResponseDto() {}
@@ -62,6 +63,9 @@ public class DepartmentResponseDto {
 
     @JsonProperty("live")
     public boolean getLive() { return isLive; }
+
+    public String getWebsiteUrl() { return websiteUrl; }
+    public void setWebsiteUrl(String websiteUrl) { this.websiteUrl = websiteUrl; }
 
     public String getStatus() { return status; }
     public void setStatus(String status) { this.status = status; }

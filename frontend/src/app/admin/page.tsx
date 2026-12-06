@@ -287,7 +287,8 @@ const DEFAULT_DEPARTMENT_CODES = [
 ];
 
 const DEPT_CODE_ALIASES: Record<string, string> = {
-  SOFTWARE: "CSE",
+  SOFTWARE: "SWE",
+  "SOFTWARE ENGINEERING": "SWE",
   ENGLISH: "ENG",
   TEXTILE: "TEX",
   TE: "TEX",
@@ -296,7 +297,7 @@ const DEPT_CODE_ALIASES: Record<string, string> = {
   BEN: "BNG",
   ECONOMICS: "ECO",
   ARCHITECTURE: "ARCH",
-  SWE: "CSE",
+  SWE: "SWE",
   ENG: "ENG",
   TEX: "TEX",
   PHR: "PHR",
@@ -632,6 +633,14 @@ export default function AdminDashboardPage() {
   // Live SQL Database Academic Departments Registry
   const [dbDepartments, setDbDepartments] = useState<any[]>([]);
   const [togglingDeptCode, setTogglingDeptCode] = useState<string | null>(null);
+  const [seuSyncStatus, setSeuSyncStatus] = useState<{
+    lastSyncAt?: string | null;
+    nextSyncAt?: string | null;
+    dueNow?: boolean;
+    intervalDays?: number;
+    syncInProgress?: boolean;
+  } | null>(null);
+  const [runningSeuSync, setRunningSeuSync] = useState(false);
 
   // Global Add Department State
   const [showAddDeptModal, setShowAddDeptModal] = useState(false);
@@ -1544,11 +1553,17 @@ export default function AdminDashboardPage() {
               loadedOk = false;
             }
           } else if (groupKey === "departments") {
-            const deptList = await api.admin.getDepartments().catch(() => null);
+            const [deptList, syncStat] = await Promise.all([
+              api.admin.getDepartments().catch(() => null),
+              api.admin.getSeuSyncStatus().catch(() => null),
+            ]);
             if (Array.isArray(deptList)) {
               setDbDepartments(deptList);
             } else {
               loadedOk = false;
+            }
+            if (syncStat && typeof syncStat === "object") {
+              setSeuSyncStatus(syncStat);
             }
           } else if (groupKey === "teachers") {
             const tList = await api.teachers.getAll().catch(() => null);
@@ -2893,6 +2908,38 @@ export default function AdminDashboardPage() {
     setDeptFormCode(upper);
     setDeptFormName(currentName);
     setShowDeptManageModal(true);
+  };
+
+  const handleRunSeuOfficialSync = async () => {
+    setRunningSeuSync(true);
+    try {
+      const report = await api.admin.runSeuOfficialSync();
+      invalidateDepartmentsCache();
+      clearClientApiCache();
+      await Promise.all([
+        loadTabGroup("departments", true),
+        loadTabGroup("courses", true),
+        loadTabGroup("teachers", true),
+      ]);
+      notifyDataChanged("all", "updated", "seu-official-sync");
+
+      const deptReport = report?.departments || {};
+      const facReport = report?.faculty || {};
+      const courseReport = report?.courses || {};
+      const addedDepts = Number(deptReport.addedCount || 0);
+      const addedFac = Number(facReport.added || 0);
+      const updatedFac = Number(facReport.updated || 0);
+      const removedFac = Number(facReport.removed || 0);
+      const addedCurr = Number(courseReport.added || 0);
+
+      toast.success(
+        `SEU Official Sync complete: +${addedDepts} new dept(s), +${addedCurr} active-dept course(s), faculty +${addedFac}/~${updatedFac}/-${removedFac}.`
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to sync with SEU official website");
+    } finally {
+      setRunningSeuSync(false);
+    }
   };
 
   const handleToggleDepartmentLive = async (deptCode: string, nextLive: boolean) => {
@@ -6562,7 +6609,16 @@ export default function AdminDashboardPage() {
                   />
                 </div>
 
-                <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
+                <div className="flex flex-wrap items-center gap-2 w-full sm:w-auto justify-end">
+                  <button
+                    onClick={handleRunSeuOfficialSync}
+                    disabled={runningSeuSync}
+                    className="px-4 py-2.5 rounded-2xl font-bold text-xs bg-emerald-600 hover:bg-emerald-500 disabled:opacity-60 text-white flex items-center gap-1.5 transition-all shadow-md shadow-emerald-600/20 shrink-0"
+                    title="Sync official SEU programs, active-department courses, and live faculty rosters"
+                  >
+                    <RefreshCw className={`w-4 h-4 ${runningSeuSync ? "animate-spin" : ""}`} />
+                    <span>{runningSeuSync ? "Syncing SEU..." : "Sync SEU Portal"}</span>
+                  </button>
                   <button
                     onClick={openAddDepartmentModal}
                     className="px-4 py-2.5 rounded-2xl font-bold text-xs bg-blue-600 hover:bg-blue-500 text-white flex items-center gap-1.5 transition-all shadow-md shadow-blue-600/25 shrink-0"
@@ -6572,6 +6628,38 @@ export default function AdminDashboardPage() {
                   </button>
                 </div>
               </div>
+
+              {seuSyncStatus && (
+                <div className="px-4 py-2.5 rounded-2xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200/80 dark:border-slate-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 dark:text-slate-300">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                      SEU Portal Auto-Sync ({seuSyncStatus.intervalDays ?? 30}-day cycle)
+                    </span>
+                    <span className="text-slate-400">•</span>
+                    <span>
+                      Last sync:{" "}
+                      <strong className="text-slate-800 dark:text-slate-100">
+                        {seuSyncStatus.lastSyncAt ? format12HourDateTime(seuSyncStatus.lastSyncAt) : "Pending first run"}
+                      </strong>
+                    </span>
+                    {seuSyncStatus.nextSyncAt && (
+                      <>
+                        <span className="text-slate-400">•</span>
+                        <span>
+                          Next scheduled:{" "}
+                          <strong className="text-slate-800 dark:text-slate-100">
+                            {formatDhakaDate(seuSyncStatus.nextSyncAt)}
+                          </strong>
+                        </span>
+                      </>
+                    )}
+                  </div>
+                  <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                    Courses & faculty sync only for Active departments ({dbDepartments.filter((d) => d?.active !== false).length || 1}/{dynamicDepartments.length}); Coming Soon units stay empty until activated.
+                  </span>
+                </div>
+              )}
 
               {/* Departments Grid */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">

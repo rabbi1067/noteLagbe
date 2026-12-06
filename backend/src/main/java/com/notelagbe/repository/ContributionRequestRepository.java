@@ -26,6 +26,7 @@ public interface ContributionRequestRepository extends JpaRepository<Contributio
     List<ContributionRequest> findByUserIdOrderByCreatedAtDesc(Long userId);
     List<ContributionRequest> findByUploadedResourceId(Long resourceId);
     List<ContributionRequest> findByRequestedCourse1IdOrRequestedCourse2Id(Long courseId1, Long courseId2);
+    List<ContributionRequest> findByRequestedTeacher1IdOrRequestedTeacher2Id(Long teacherId1, Long teacherId2);
     void deleteByUploadedResourceId(Long resourceId);
     void deleteByUserId(Long userId);
 }

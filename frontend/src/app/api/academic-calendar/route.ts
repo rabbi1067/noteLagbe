@@ -586,9 +586,10 @@ export async function GET(request: Request) {
       calendarsDb
     );
 
-    // Keep dynamic moving window of the 4 valid available years (strictly 2026, 2025, 2024, 2023)
+    // Keep dynamic moving window up to next academic year so newly published SEU calendars appear automatically
+    const maxCalendarYear = new Date().getFullYear() + 1;
     const distinctYears = Array.from(new Set([...liveAvailableYears, ...Object.keys(calendarsDb)]))
-      .filter((y) => Number(y) <= 2026 && Number(y) >= 2023)
+      .filter((y) => Number(y) <= maxCalendarYear && Number(y) >= 2023)
       .sort((a, b) => Number(b) - Number(a));
     const last4Years = distinctYears.slice(0, 4);
 

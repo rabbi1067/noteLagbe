@@ -59,6 +59,8 @@ class ProductionAuditHardeningTest {
     @Mock private PricingCampaignService pricingCampaignService;
     @Mock private CacheManager cacheManager;
     @Mock private FileOptimizationService fileOptimizationService;
+    @Mock private DepartmentRepository departmentRepository;
+    @Mock private SystemSettingRepository systemSettingRepository;
 
     static class CapturingEmailService extends EmailService {
         final List<Map<String, Object>> payloads = new ArrayList<>();
@@ -948,5 +950,357 @@ class ProductionAuditHardeningTest {
                 "purgeExpiredContributions", String.class, com.notelagbe.security.CustomUserDetails.class);
         assertEquals("hasRole('SUPER_ADMIN')",
                 purgeMethod.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
+    }
+
+    private static String wrapInertiaPropsHtml(String propsJson) {
+        String payload = "{\"component\":\"Welcome\",\"props\":" + propsJson + "}";
+        String escaped = payload
+                .replace("&", "&amp;")
+                .replace("\"", "&quot;");
+        return "<!DOCTYPE html><html><body><div id=\"app\" data-page=\"" + escaped + "\"></div></body></html>";
+    }
+
+    @Test
+    void seuDepartmentDiscoveryFindsSweAndFutureDepartmentsAsComingSoonWithoutFakeCoursesAndEnforcesSsrf() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        String programsProps = """
+            {
+              "sections": [
+                {
+                  "contents": {
+                    "module_contents": {
+                      "module_items": [
+                        {
+                          "content": {
+                            "title": "BSc in CSE",
+                            "description": "The Department of Computer Science and Engineering offers BSc in CSE."
+                          },
+                          "category": { "name": "School of Engineering (SE)" }
+                        },
+                        {
+                          "content": {
+                            "title": "BSc in Software Engineering",
+                            "description": "The Department of Software Engineering offers B.Sc. in Software Engineering (SWE), a four year bachelor's program."
+                          },
+                          "category": { "name": "School of Engineering (SE)" }
+                        },
+                        {
+                          "content": {
+                            "title": "BSc in Robotics",
+                            "description": "The Department of Robotics (RBT) under the School of Engineering (SE)."
+                          },
+                          "category": { "name": "School of Engineering (SE)" }
+                        }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+            """;
+
+        String homeProps = """
+            {
+              "navbar": {
+                "navbarMenu": [
+                  { "id": 10, "name": "School of Engineering (SE)", "url": "", "parent_id": 0 },
+                  { "id": 11, "name": "Department of Software Engineering", "url": "https://swe.seu.edu.bd", "parent_id": 10 },
+                  { "id": 12, "name": "Department of Robotics", "url": "https://rbt.seu.edu.bd", "parent_id": 10 }
+                ]
+              }
+            }
+            """;
+
+        DepartmentService service = new DepartmentService(mapper) {
+            @Override
+            protected String fetchOfficialSeuHtml(String targetUrl) throws Exception {
+                if ("https://seu.edu.bd/programs".equals(targetUrl)) {
+                    return wrapInertiaPropsHtml(programsProps);
+                }
+                if ("https://seu.edu.bd".equals(targetUrl)) {
+                    return wrapInertiaPropsHtml(homeProps);
+                }
+                // Exercise actual SSRF validation when calling outside seu.edu.bd
+                return super.fetchOfficialSeuHtml(targetUrl);
+            }
+        };
+        ReflectionTestUtils.setField(service, "departmentRepository", departmentRepository);
+        ReflectionTestUtils.setField(service, "courseRepository", courseRepository);
+        ReflectionTestUtils.setField(service, "teacherRepository", teacherRepository);
+        ReflectionTestUtils.setField(service, "liveSyncService", liveSyncService);
+
+        Department cseDept = new Department();
+        cseDept.setId(1L);
+        cseDept.setCode("CSE");
+        cseDept.setName("Department of Computer Science & Engineering");
+        cseDept.setFaculty("School of Engineering (SE)");
+        cseDept.setActive(true);
+        cseDept.setDisplayOrder(1);
+
+        List<Department> dbState = new ArrayList<>(List.of(cseDept));
+        when(departmentRepository.findAllByOrderByDisplayOrderAscIdAsc()).thenAnswer(inv -> new ArrayList<>(dbState));
+        when(departmentRepository.findByCodeIgnoreCase("CSE")).thenReturn(Optional.of(cseDept));
+        when(departmentRepository.findByCodeIgnoreCase("SWE")).thenReturn(Optional.empty());
+        when(departmentRepository.findByCodeIgnoreCase("RBT")).thenReturn(Optional.empty());
+        when(courseRepository.findByDepartmentIgnoreCase(anyString())).thenReturn(Collections.emptyList());
+        when(departmentRepository.save(any(Department.class))).thenAnswer(inv -> {
+            Department d = inv.getArgument(0);
+            dbState.removeIf(x -> x.getCode().equalsIgnoreCase(d.getCode()));
+            dbState.add(d);
+            return d;
+        });
+
+        Map<String, Object> report = service.syncSeuWebsiteProgramsIntoDb();
+
+        assertEquals(2, report.get("addedCount"));
+        @SuppressWarnings("unchecked")
+        List<String> addedCodes = (List<String>) report.get("addedCodes");
+        assertTrue(addedCodes.contains("SWE"));
+        assertTrue(addedCodes.contains("RBT"));
+
+        Department savedSwe = dbState.stream().filter(d -> "SWE".equals(d.getCode())).findFirst().orElseThrow();
+        assertFalse(savedSwe.isActive(), "Newly discovered SWE must remain Coming Soon until CSE-only constraint is lifted");
+        assertEquals("https://swe.seu.edu.bd", savedSwe.getWebsiteUrl());
+
+        Department savedRbt = dbState.stream().filter(d -> "RBT".equals(d.getCode())).findFirst().orElseThrow();
+        assertFalse(savedRbt.isActive(), "Hypothetical future department RBT must also stay Coming Soon cleanly");
+        assertEquals("https://rbt.seu.edu.bd", savedRbt.getWebsiteUrl());
+
+        // Zero fake courses or faculty created by department discovery
+        verify(courseRepository, never()).save(any());
+        verify(courseRepository, never()).saveAll(any());
+        verify(teacherRepository, never()).save(any());
+
+        // Strict SSRF check rejects external domains
+        assertThrows(SecurityException.class, () ->
+                new DepartmentService(mapper).fetchOfficialSeuHtml("https://evil.example.com/programs"));
+    }
+
+    @Test
+    void seuFacultySyncAddsUpdatesAndSafelyRemovesDepartedTeachersOnlyForActiveDepartments() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+        Department cse = new Department();
+        cse.setCode("CSE");
+        cse.setActive(true);
+        cse.setWebsiteUrl("https://cse.seu.edu.bd");
+
+        Department swe = new Department();
+        swe.setCode("SWE");
+        swe.setActive(false);
+        swe.setWebsiteUrl("https://swe.seu.edu.bd");
+
+        String cseFacultyProps = """
+            {
+              "sections": [
+                {
+                  "contents": {
+                    "initial_faculty_list": [
+                      { "name": "Dr. Ahsan Habib", "designation": "Professor", "facultyInitial": "AHB", "room": "501", "email": "ahb@seu.edu.bd", "picture": "ahb.jpg", "onLeave": false },
+                      { "name": "Md. Tariqul Islam", "designation": "Senior Lecturer", "facultyInitial": "MTI", "room": "502", "email": "mti@seu.edu.bd", "picture": "mti.jpg", "onLeave": false },
+                      { "name": "Nusrat Jahan", "designation": "Lecturer", "facultyInitial": "NRJ", "room": "503", "email": "nrj@seu.edu.bd", "picture": "nrj.jpg", "onLeave": false },
+                      { "name": "Farhan Ahmed", "designation": "Lecturer", "facultyInitial": "FHA", "room": "504", "email": "fha@seu.edu.bd", "picture": "fha.jpg", "onLeave": false },
+                      { "name": "Tanjim Mahmud", "designation": "Assistant Professor", "facultyInitial": "TJM", "room": "505", "email": "tjm@seu.edu.bd", "picture": "tjm.jpg", "onLeave": false },
+                      { "name": "Sadia Yasmin", "designation": "Lecturer", "facultyInitial": "SDY", "room": "506", "email": "sdy@seu.edu.bd", "picture": "sdy.jpg", "onLeave": false }
+                    ]
+                  }
+                }
+              ]
+            }
+            """;
+
+        SeuFacultySyncService facultyService = new SeuFacultySyncService(teacherRepository, liveSyncService, mapper) {
+            @Override
+            protected String fetchOfficialSeuHtml(String targetUrl) throws Exception {
+                if (targetUrl.startsWith("https://cse.seu.edu.bd")) {
+                    return wrapInertiaPropsHtml(cseFacultyProps);
+                }
+                throw new IllegalArgumentException("Unexpected URL for inactive department: " + targetUrl);
+            }
+        };
+        ReflectionTestUtils.setField(facultyService, "departmentRepository", departmentRepository);
+        ReflectionTestUtils.setField(facultyService, "resourceRepository", resourceRepository);
+        ReflectionTestUtils.setField(facultyService, "reviewRepository", reviewRepository);
+        ReflectionTestUtils.setField(facultyService, "unlockedCourseRepository", unlockedCourseRepository);
+        ReflectionTestUtils.setField(facultyService, "contributionRequestRepository", contributionRequestRepository);
+        ReflectionTestUtils.setField(facultyService, "teacherCourseRepository", teacherCourseRepository);
+
+        when(departmentRepository.findAllByOrderByDisplayOrderAscIdAsc()).thenReturn(List.of(cse, swe));
+
+        // 1. Inactive SWE is skipped completely; only CSE is included
+        Map<String, String> activeUrls = facultyService.resolveOfficialFacultyPageUrls();
+        assertTrue(activeUrls.containsKey("CSE"));
+        assertFalse(activeUrls.containsKey("SWE"), "Inactive Coming Soon department SWE must not be synced");
+
+        // 2. Existing DB teachers: 1 outdated designation ("Lecturer" -> "Senior Lecturer"), 1 departed ("OLD")
+        Teacher existingTariq = new Teacher();
+        existingTariq.setId(10L);
+        existingTariq.setName("Md. Tariqul Islam");
+        existingTariq.setInitial("MTI");
+        existingTariq.setDesignation("Lecturer");
+        existingTariq.setDepartment("CSE");
+        existingTariq.setCategory(FacultyCategory.FULL_TIME_FACULTY);
+
+        Teacher departed = new Teacher();
+        departed.setId(99L);
+        departed.setName("Former Faculty Member");
+        departed.setInitial("OLD");
+        departed.setDesignation("Lecturer");
+        departed.setDepartment("CSE");
+        departed.setCategory(FacultyCategory.FULL_TIME_FACULTY);
+
+        when(teacherRepository.findAll()).thenReturn(List.of(existingTariq, departed));
+        when(teacherRepository.save(any(Teacher.class))).thenAnswer(inv -> {
+            Teacher t = inv.getArgument(0);
+            if (t.getId() == null) t.setId(500L + Math.abs((t.getInitial() != null ? t.getInitial().hashCode() : 1) % 100));
+            return t;
+        });
+
+        Resource linkedRes = new Resource();
+        linkedRes.setId(301L);
+        linkedRes.setTeacher(departed);
+        when(resourceRepository.findByTeacherId(99L)).thenReturn(List.of(linkedRes));
+
+        Review linkedReview = new Review();
+        linkedReview.setId(401L);
+        linkedReview.setTeacher(departed);
+        when(reviewRepository.findByTeacherId(99L)).thenReturn(List.of(linkedReview));
+
+        when(teacherCourseRepository.findByTeacherId(99L)).thenReturn(Collections.emptyList());
+        when(contributionRequestRepository.findByRequestedTeacher1IdOrRequestedTeacher2Id(99L, 99L))
+                .thenReturn(Collections.emptyList());
+
+        Map<String, Object> syncReport = facultyService.syncAllOfficialDepartments(true);
+
+        assertEquals(5, syncReport.get("added"));
+        assertEquals(1, syncReport.get("updated"));
+        assertEquals(1, syncReport.get("removed"));
+        assertEquals("Senior Lecturer", existingTariq.getDesignation());
+
+        // Departed teacher's linked student materials & reviews were safely unlinked (not deleted)
+        assertNull(linkedRes.getTeacher());
+        assertNull(linkedReview.getTeacher());
+        verify(resourceRepository).saveAll(List.of(linkedRes));
+        verify(reviewRepository).saveAll(List.of(linkedReview));
+        verify(unlockedCourseRepository).deleteByTeacherId(99L);
+        verify(teacherRepository).delete(departed);
+
+        // 3. Flipping SWE to active=true immediately unlocks automatic faculty sync for SWE
+        swe.setActive(true);
+        Map<String, String> activatedUrls = facultyService.resolveOfficialFacultyPageUrls();
+        assertTrue(activatedUrls.containsKey("SWE"));
+    }
+
+    @Test
+    void seuOfficial30DaySchedulerChecksIntervalSkipsComingSoonCurriculumAndProtectsAdminEndpoint() throws Exception {
+        ObjectMapper mapper = new ObjectMapper();
+
+        Department cse = new Department();
+        cse.setCode("CSE");
+        cse.setActive(true);
+        cse.setWebsiteUrl("https://cse.seu.edu.bd");
+
+        Department swe = new Department();
+        swe.setCode("SWE");
+        swe.setActive(false);
+        swe.setWebsiteUrl("https://swe.seu.edu.bd");
+
+        String csePortalProps = """
+            {
+              "sections": [
+                {
+                  "contents": {
+                    "module_contents": {
+                      "navmenu_items": [
+                        { "name": "Curriculum", "url": "/bachelor-curriculum" }
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+            """;
+
+        String cseCurriculumProps = """
+            {
+              "sections": [
+                {
+                  "contents": {
+                    "static_contents": "<h3>1st Semester</h3><table><tr><td>CSE141</td><td>Computer Fundamentals</td><td>Nil</td><td>3</td></tr><tr><td>CSE142</td><td>Computer Fundamentals Lab</td><td>Nil</td><td>1.5</td></tr></table>"
+                  }
+                }
+              ]
+            }
+            """;
+
+        DepartmentService mockDeptSvc = mock(DepartmentService.class);
+        when(mockDeptSvc.syncSeuWebsiteProgramsIntoDb()).thenReturn(Map.of("addedCount", 1, "updatedCount", 0));
+
+        SeuFacultySyncService mockFacSvc = mock(SeuFacultySyncService.class);
+        when(mockFacSvc.syncAllOfficialDepartments(true)).thenReturn(Map.of("added", 2, "updated", 1, "removed", 0));
+
+        SeuOfficialSyncService officialSync = new SeuOfficialSyncService(
+                mockDeptSvc,
+                mockFacSvc,
+                departmentRepository,
+                courseRepository,
+                systemSettingRepository,
+                liveSyncService,
+                mapper
+        ) {
+            @Override
+            protected String fetchOfficialSeuHtml(String targetUrl) throws Exception {
+                if ("https://cse.seu.edu.bd".equals(targetUrl)) {
+                    return wrapInertiaPropsHtml(csePortalProps);
+                }
+                if ("https://cse.seu.edu.bd/bachelor-curriculum".equals(targetUrl)) {
+                    return wrapInertiaPropsHtml(cseCurriculumProps);
+                }
+                if ("https://seu.edu.bd/academic-calendar".equals(targetUrl)) {
+                    return wrapInertiaPropsHtml("{}");
+                }
+                throw new IllegalArgumentException("Unexpected URL: " + targetUrl);
+            }
+        };
+
+        // 1. 30-day cadence checks
+        when(systemSettingRepository.findBySettingKey(SeuOfficialSyncService.LAST_SYNC_AT_KEY))
+                .thenReturn(Optional.empty());
+        assertTrue(officialSync.isMonthlySyncDue(), "Missing timestamp must require sync");
+
+        when(systemSettingRepository.findBySettingKey(SeuOfficialSyncService.LAST_SYNC_AT_KEY))
+                .thenReturn(Optional.of(new SystemSetting(
+                        SeuOfficialSyncService.LAST_SYNC_AT_KEY,
+                        LocalDateTime.now().minusDays(10).toString())));
+        assertFalse(officialSync.isMonthlySyncDue(), "10 days old must not trigger 30-day sync");
+
+        when(systemSettingRepository.findBySettingKey(SeuOfficialSyncService.LAST_SYNC_AT_KEY))
+                .thenReturn(Optional.of(new SystemSetting(
+                        SeuOfficialSyncService.LAST_SYNC_AT_KEY,
+                        LocalDateTime.now().minusDays(31).toString())));
+        assertTrue(officialSync.isMonthlySyncDue(), "31 days old must trigger 30-day sync");
+
+        // 2. Active CSE curriculum syncs while inactive SWE is skipped
+        when(departmentRepository.findAllByOrderByDisplayOrderAscIdAsc()).thenReturn(List.of(cse, swe));
+        when(courseRepository.findAll()).thenReturn(Collections.emptyList());
+
+        Map<String, Object> fullReport = officialSync.syncAllFromSeuOfficial(true);
+        assertEquals(Boolean.TRUE, fullReport.get("success"));
+
+        @SuppressWarnings("unchecked")
+        Map<String, Object> courseReport = (Map<String, Object>) fullReport.get("courses");
+        assertEquals(2, courseReport.get("added"));
+        @SuppressWarnings("unchecked")
+        List<String> syncedDepts = (List<String>) courseReport.get("syncedDepartments");
+        assertEquals(List.of("CSE"), syncedDepts, "Only active CSE curriculum should be synced while SWE is Coming Soon");
+
+        verify(systemSettingRepository, atLeastOnce()).save(argThat(
+                s -> SeuOfficialSyncService.LAST_SYNC_AT_KEY.equals(s.getSettingKey())));
+        verify(liveSyncService).broadcast("department", "synced", "ALL");
+
+        // 3. AdminController POST /api/admin/seu-sync/run requires ADMIN or SUPER_ADMIN
+        var syncRunMethod = com.notelagbe.controller.AdminController.class.getMethod(
+                "runSeuOfficialSync", com.notelagbe.security.CustomUserDetails.class);
+        assertEquals("hasAnyRole('ADMIN', 'SUPER_ADMIN')",
+                syncRunMethod.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
     }
 }

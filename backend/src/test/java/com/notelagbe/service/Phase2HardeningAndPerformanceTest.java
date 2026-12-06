@@ -96,7 +96,7 @@ class Phase2HardeningAndPerformanceTest {
         long elapsedMs = (System.nanoTime() - startNs) / 1_000_000L;
 
         assertNotNull(departments);
-        assertEquals(11, departments.size());
+        assertEquals(12, departments.size());
         assertEquals("CSE", departments.get(0).getCode());
         assertTrue(elapsedMs < 500, "Non-forced department read must return immediately without blocking on HTTP");
     }

@@ -98,9 +98,12 @@ export default function CurriculumPage() {
   };
 
   const departmentTabs = useMemo(() => {
-    return SEU_DEPARTMENTS.map((d) => {
-      const dbMatch = dbDepartments.find((db) => db.code.toUpperCase() === d.code.toUpperCase());
-      const hasCourses = liveDbCourses.some((c) => (c.department || "CSE").toUpperCase() === d.code.toUpperCase());
+    const knownCodes = new Set<string>();
+    const list: DepartmentInfo[] = SEU_DEPARTMENTS.map((d) => {
+      const codeUpper = d.code.toUpperCase();
+      knownCodes.add(codeUpper);
+      const dbMatch = dbDepartments.find((db) => db.code.toUpperCase() === codeUpper);
+      const hasCourses = liveDbCourses.some((c) => (c.department || "CSE").toUpperCase() === codeUpper);
       const isLive = Boolean(dbMatch?.isLive || hasCourses || d.status === "active");
       return {
         ...d,
@@ -110,6 +113,27 @@ export default function CurriculumPage() {
         status: isLive ? ("active" as const) : ("coming_soon" as const),
       };
     });
+
+    // Dynamically include any newly discovered/created SQL departments (e.g. SWE from seu.edu.bd/programs)
+    for (const db of dbDepartments) {
+      const codeUpper = (db.code || "").toUpperCase();
+      if (!codeUpper || knownCodes.has(codeUpper)) continue;
+      knownCodes.add(codeUpper);
+      const hasCourses = liveDbCourses.some((c) => (c.department || "CSE").toUpperCase() === codeUpper);
+      const isLive = Boolean(db.isLive || hasCourses);
+      list.push({
+        id: codeUpper.toLowerCase(),
+        code: codeUpper,
+        name: db.name || `${codeUpper} Department`,
+        faculty: db.faculty || "Southeast University",
+        degreeName: db.degreeName || `B.Sc. / Bachelor in ${db.name || codeUpper}`,
+        headName: "",
+        office: "Southeast University Main Campus, Tejgaon, Dhaka",
+        email: `info@seu.edu.bd`,
+        status: isLive ? "active" : "coming_soon",
+      });
+    }
+    return list;
   }, [dbDepartments, liveDbCourses]);
 
   // Current department info
@@ -829,6 +853,84 @@ export default function CurriculumPage() {
               </div>
             )}
           </>
+        ) : selectedDeptDbCourses.length > 0 ? (
+          /* ================================================================= */
+          /* CASE A2: OTHER ACTIVE DEPARTMENT WITH DATABASE-SYNCED COURSES     */
+          /* ================================================================= */
+          <div className="space-y-4">
+            <div className="p-5 sm:p-6 rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-slate-200/70 dark:border-slate-800">
+                <div>
+                  <span className="inline-flex items-center gap-1.5 text-[10px] font-black px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 uppercase tracking-wider">
+                    <Sparkles className="w-3 h-3" />
+                    Database-Synced Active Curriculum
+                  </span>
+                  <h3 className="text-lg sm:text-xl font-black text-slate-900 dark:text-white mt-1.5">
+                    {currentDept.name} ({currentDept.code})
+                  </h3>
+                </div>
+                <div className="text-xs font-bold text-slate-500 dark:text-slate-400">
+                  {selectedDeptDbCourses.length} Curriculum Courses Active
+                </div>
+              </div>
+
+              <div className="overflow-x-auto">
+                <table className="w-full text-xs border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100 dark:bg-slate-800/70 text-slate-700 dark:text-slate-200 font-bold text-left">
+                      <th className="py-2.5 px-3 border border-slate-200 dark:border-slate-800">Code</th>
+                      <th className="py-2.5 px-3 border border-slate-200 dark:border-slate-800">Course Title</th>
+                      <th className="py-2.5 px-3 border border-slate-200 dark:border-slate-800 text-center">Semester</th>
+                      <th className="py-2.5 px-3 border border-slate-200 dark:border-slate-800 text-center">Credits</th>
+                      <th className="py-2.5 px-3 border border-slate-200 dark:border-slate-800">Prerequisite</th>
+                      <th className="py-2.5 px-3 border border-slate-200 dark:border-slate-800 text-center">Archive</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {selectedDeptDbCourses
+                      .filter((c: any) => {
+                        if (!searchQuery.trim()) return true;
+                        const q = searchQuery.toLowerCase().trim();
+                        return (
+                          (c.code || "").toLowerCase().includes(q) ||
+                          (c.title || "").toLowerCase().includes(q) ||
+                          (c.prerequisite || "").toLowerCase().includes(q)
+                        );
+                      })
+                      .map((c: any) => (
+                        <tr key={c.code} className="hover:bg-slate-50 dark:hover:bg-slate-800/30 transition-colors">
+                          <td className="py-2.5 px-3 border border-slate-200 dark:border-slate-800 font-mono font-bold text-blue-600 dark:text-blue-400">
+                            {c.code}
+                          </td>
+                          <td className="py-2.5 px-3 border border-slate-200 dark:border-slate-800 font-semibold text-slate-800 dark:text-slate-200">
+                            {c.title}
+                          </td>
+                          <td className="py-2.5 px-3 border border-slate-200 dark:border-slate-800 text-center text-slate-500">
+                            Sem {c.semester || 1}
+                          </td>
+                          <td className="py-2.5 px-3 border border-slate-200 dark:border-slate-800 text-center font-bold text-emerald-600 dark:text-emerald-400">
+                            {Number(c.credits || 3).toFixed(1)}
+                          </td>
+                          <td className="py-2.5 px-3 border border-slate-200 dark:border-slate-800 font-mono text-[11px] text-slate-500">
+                            {c.prerequisite || "Nil"}
+                          </td>
+                          <td className="py-2.5 px-3 border border-slate-200 dark:border-slate-800 text-center">
+                            <Link
+                              href={`/courses/${c.code}`}
+                              prefetch={false}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-blue-600/10 hover:bg-blue-600/20 text-blue-600 dark:text-blue-400 font-bold text-[11px]"
+                            >
+                              <span>Notes &amp; Qs</span>
+                              <ArrowRight className="w-3 h-3" />
+                            </Link>
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </div>
         ) : (
           /* ================================================================= */
           /* CASE B: OTHER DEPARTMENTS (COMING SOON STATE)                     */

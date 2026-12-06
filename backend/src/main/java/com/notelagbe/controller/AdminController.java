@@ -68,6 +68,9 @@ public class AdminController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private DepartmentService departmentService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private SeuOfficialSyncService seuOfficialSyncService;
+
     public AdminController(AdminService adminService,
                            PaymentService paymentService,
                            ContributionService contributionService,
@@ -1618,5 +1621,31 @@ public class AdminController {
                 "message", "Department deleted from database successfully",
                 "code", code.trim().toUpperCase()
         ));
+    }
+
+    // ==========================================
+    // Official SEU 30-Day & On-Demand Full Sync
+    // ==========================================
+    @GetMapping("/seu-sync/status")
+    public ResponseEntity<Map<String, Object>> getSeuSyncStatus() {
+        if (seuOfficialSyncService == null) {
+            return ResponseEntity.ok(Map.of("intervalDays", 30, "syncInProgress", false, "dueNow", false));
+        }
+        return ResponseEntity.ok(seuOfficialSyncService.getSyncStatus());
+    }
+
+    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
+    @PostMapping("/seu-sync/run")
+    public ResponseEntity<Map<String, Object>> runSeuOfficialSync(
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        if (seuOfficialSyncService == null) {
+            throw new ApiException("SEU Official Sync service unavailable.", HttpStatus.SERVICE_UNAVAILABLE);
+        }
+        User actor = resolveActor(userDetails);
+        Map<String, Object> report = seuOfficialSyncService.syncAllFromSeuOfficial(true);
+        logAdminAction(actor, "SEU_OFFICIAL_SYNC", "ACADEMIC",
+                formatActorPrefix(actor) + " triggered full live sync from official Southeast University portals (seu.edu.bd/programs, curriculum, faculty, calendar)");
+        evictAnalyticsCache();
+        return ResponseEntity.ok(report);
     }
 }

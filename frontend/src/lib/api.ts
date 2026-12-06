@@ -1198,6 +1198,8 @@ export const api = {
       request<any>(`/admin/departments/${encodeURIComponent(code)}`, { method: "PUT", body: JSON.stringify(data) }),
     deleteDepartment: (code: string) =>
       request<any>(`/admin/departments/${encodeURIComponent(code)}`, { method: "DELETE" }),
+    getSeuSyncStatus: () => request<any>("/admin/seu-sync/status"),
+    runSeuOfficialSync: () => request<any>("/admin/seu-sync/run", { method: "POST" }),
     createCourse: (data: any) =>
       request<any>("/admin/courses", { method: "POST", body: JSON.stringify(data) }),
     updateCourse: (code: string, data: any) =>

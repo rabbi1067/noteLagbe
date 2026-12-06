@@ -37,6 +37,7 @@ public class DepartmentService {
 
     private static final Logger log = LoggerFactory.getLogger(DepartmentService.class);
     private static final String SEU_PROGRAMS_URL = "https://seu.edu.bd/programs";
+    private static final String SEU_HOME_URL = "https://seu.edu.bd";
 
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient;
@@ -80,6 +81,7 @@ public class DepartmentService {
 
     static {
         OFFICIAL_DEPT_META.put("CSE", new DeptMeta("CSE", "Department of Computer Science & Engineering", "কম্পিউটার সায়েন্স অ্যান্ড ইঞ্জিনিয়ারিং বিভাগ", "School of Engineering (SE)", "স্কুল অফ ইঞ্জিনিয়ারিং", List.of("BSc in CSE", "MSc in Computer Science & Engineering (MCSE)")));
+        OFFICIAL_DEPT_META.put("SWE", new DeptMeta("SWE", "Department of Software Engineering", "সফটওয়্যার ইঞ্জিনিয়ারিং বিভাগ", "School of Engineering (SE)", "স্কুল অফ ইঞ্জিনিয়ারিং", List.of("BSc in Software Engineering")));
         OFFICIAL_DEPT_META.put("EEE", new DeptMeta("EEE", "Department of Electrical & Electronic Engineering", "ইলেকট্রিক্যাল অ্যান্ড ইলেকট্রনিক ইঞ্জিনিয়ারিং বিভাগ", "School of Engineering (SE)", "স্কুল অফ ইঞ্জিনিয়ারিং", List.of("BSc in EEE")));
         OFFICIAL_DEPT_META.put("ARCH", new DeptMeta("ARCH", "Department of Architecture", "স্থাপত্য বিভাগ (আর্কিটেকচার)", "School of Engineering (SE)", "স্কুল অফ ইঞ্জিনিয়ারিং", List.of("Bachelor of Architecture")));
         OFFICIAL_DEPT_META.put("TEX", new DeptMeta("TEX", "Department of Textile Engineering", "টেক্সটাইল ইঞ্জিনিয়ারিং বিভাগ", "School of Engineering (SE)", "স্কুল অফ ইঞ্জিনিয়ারিং", List.of("BSc in Textile Engineering")));
@@ -322,37 +324,86 @@ public class DepartmentService {
         broadcastDepartmentChange("deleted", cleanCode);
     }
 
-    private void syncSeuWebsiteProgramsIntoDb() {
+    public Map<String, Object> syncSeuWebsiteProgramsIntoDb() {
+        List<String> addedCodes = new ArrayList<>();
+        List<String> updatedCodes = new ArrayList<>();
+        int totalSynced = 0;
         try {
             List<DepartmentResponseDto> liveList = fetchAndParseFromSeu();
             if (liveList != null && !liveList.isEmpty() && departmentRepository != null) {
+                totalSynced = liveList.size();
                 for (DepartmentResponseDto item : liveList) {
-                    Department dept = departmentRepository.findByCodeIgnoreCase(item.getCode()).orElseGet(Department::new);
+                    Optional<Department> existingOpt = departmentRepository.findByCodeIgnoreCase(item.getCode());
+                    boolean isNew = existingOpt.isEmpty();
+                    Department dept = existingOpt.orElseGet(Department::new);
+                    boolean changed = false;
                     if (dept.getId() == null) {
                         dept.setCode(item.getCode());
                         boolean isCse = "CSE".equalsIgnoreCase(item.getCode());
-                        dept.setActive(isCse);
-                        dept.setNotesActive(isCse);
-                        dept.setTeachersActive(isCse);
+                        boolean hasCourseInDb = courseRepository != null && !courseRepository.findByDepartmentIgnoreCase(item.getCode()).isEmpty();
+                        boolean shouldActivate = isCse || hasCourseInDb;
+                        dept.setActive(shouldActivate);
+                        dept.setNotesActive(shouldActivate);
+                        dept.setTeachersActive(shouldActivate);
                         dept.setDisplayOrder((int) departmentRepository.count() + 1);
+                        changed = true;
                     }
-                    if (dept.getName() == null || dept.getName().isBlank()) dept.setName(item.getName());
-                    if (dept.getNameBn() == null || dept.getNameBn().isBlank()) dept.setNameBn(item.getNameBn());
-                    if (dept.getFaculty() == null || dept.getFaculty().isBlank()) dept.setFaculty(item.getFaculty());
-                    if (dept.getFacultyBn() == null || dept.getFacultyBn().isBlank()) dept.setFacultyBn(item.getFacultyBn());
+                    if (dept.getName() == null || dept.getName().isBlank()) {
+                        dept.setName(item.getName());
+                        changed = true;
+                    }
+                    if ((dept.getNameBn() == null || dept.getNameBn().isBlank()) && item.getNameBn() != null) {
+                        dept.setNameBn(item.getNameBn());
+                        changed = true;
+                    }
+                    if ((dept.getFaculty() == null || dept.getFaculty().isBlank()) && item.getFaculty() != null) {
+                        dept.setFaculty(item.getFaculty());
+                        changed = true;
+                    }
+                    if ((dept.getFacultyBn() == null || dept.getFacultyBn().isBlank()) && item.getFacultyBn() != null) {
+                        dept.setFacultyBn(item.getFacultyBn());
+                        changed = true;
+                    }
+                    if (item.getWebsiteUrl() != null && !item.getWebsiteUrl().isBlank() && !Objects.equals(dept.getWebsiteUrl(), item.getWebsiteUrl())) {
+                        dept.setWebsiteUrl(item.getWebsiteUrl());
+                        changed = true;
+                    }
                     if (item.getPrograms() != null && !item.getPrograms().isEmpty()) {
-                        dept.setProgramsJson(writeProgramsJson(item.getPrograms()));
+                        String nextProgsJson = writeProgramsJson(item.getPrograms());
+                        if (!Objects.equals(dept.getProgramsJson(), nextProgsJson)) {
+                            dept.setProgramsJson(nextProgsJson);
+                            changed = true;
+                        }
                     }
-                    dept.setUpdatedAt(LocalDateTime.now());
-                    departmentRepository.save(dept);
+                    if (changed) {
+                        dept.setUpdatedAt(LocalDateTime.now());
+                        departmentRepository.save(dept);
+                        if (isNew) {
+                            addedCodes.add(item.getCode());
+                        } else {
+                            updatedCodes.add(item.getCode());
+                        }
+                    }
                 }
                 this.lastSource = "live_sync_seu_website";
-                log.info("Synced {} official departments from seu.edu.bd/programs into SQL database.", liveList.size());
+                log.info("Synced {} official departments from seu.edu.bd/programs into SQL database (added={}, updated={}).",
+                        liveList.size(), addedCodes, updatedCodes);
+                if (!addedCodes.isEmpty() || !updatedCodes.isEmpty()) {
+                    broadcastDepartmentChange("synced", String.join(",", addedCodes.isEmpty() ? updatedCodes : addedCodes));
+                }
             }
         } catch (Exception e) {
             log.warn("Could not fetch live departments from {}: {}. Serving persisted database records.", SEU_PROGRAMS_URL, e.getMessage());
             this.lastSource = "database";
         }
+        Map<String, Object> report = new LinkedHashMap<>();
+        report.put("source", this.lastSource);
+        report.put("totalOfficial", totalSynced);
+        report.put("addedCount", addedCodes.size());
+        report.put("addedCodes", addedCodes);
+        report.put("updatedCount", updatedCodes.size());
+        report.put("updatedCodes", updatedCodes);
+        return report;
     }
 
     private void broadcastDepartmentChange(String action, String code) {
@@ -366,7 +417,7 @@ public class DepartmentService {
     private DepartmentResponseDto toDto(Department d) {
         boolean active = d.isActive();
         List<String> programs = parseProgramsJson(d.getProgramsJson());
-        return new DepartmentResponseDto(
+        DepartmentResponseDto dto = new DepartmentResponseDto(
                 d.getCode() != null ? d.getCode().toLowerCase(Locale.ROOT) : "",
                 d.getCode(),
                 d.getName(),
@@ -379,6 +430,8 @@ public class DepartmentService {
                 d.isTeachersActive() ? "active" : "coming_soon",
                 programs
         );
+        dto.setWebsiteUrl(d.getWebsiteUrl());
+        return dto;
     }
 
     private String writeProgramsJson(List<String> programs) {
@@ -402,68 +455,133 @@ public class DepartmentService {
         return lastSource;
     }
 
-    private List<DepartmentResponseDto> fetchAndParseFromSeu() throws Exception {
+    protected String fetchOfficialSeuHtml(String targetUrl) throws Exception {
+        URI uri = URI.create(targetUrl);
+        String scheme = uri.getScheme() != null ? uri.getScheme().toLowerCase(Locale.ROOT) : "";
+        String host = uri.getHost() != null ? uri.getHost().toLowerCase(Locale.ROOT) : "";
+        if (!"https".equals(scheme) || !(host.equals("seu.edu.bd") || host.endsWith(".seu.edu.bd"))) {
+            throw new SecurityException("Blocked non-official SEU URL during sync: " + targetUrl);
+        }
         HttpRequest request = HttpRequest.newBuilder()
-                .uri(URI.create(SEU_PROGRAMS_URL))
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
+                .uri(uri)
+                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36")
                 .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                 .timeout(Duration.ofSeconds(15))
                 .build();
-
         HttpResponse<String> response = httpClient.send(request, HttpResponse.BodyHandlers.ofString());
         if (response.statusCode() != 200) {
-            throw new IllegalStateException("SEU returned HTTP status " + response.statusCode());
+            throw new IllegalStateException("SEU returned HTTP status " + response.statusCode() + " for " + targetUrl);
         }
+        return response.body();
+    }
 
-        String html = response.body();
+    private JsonNode extractInertiaPageProps(String html) throws Exception {
         Pattern pattern = Pattern.compile("data-page=([\"'])(.*?)\\1", Pattern.DOTALL);
         Matcher matcher = pattern.matcher(html);
         if (!matcher.find()) {
             throw new IllegalStateException("data-page attribute not found in HTML response");
         }
-
         String rawJson = matcher.group(2)
                 .replace("&quot;", "\"")
                 .replace("&amp;", "&")
                 .replace("&lt;", "<")
                 .replace("&gt;", ">")
-                .replace("&#039;", "'");
+                .replace("&#039;", "'")
+                .replace("&#39;", "'");
+        return objectMapper.readTree(rawJson).path("props");
+    }
 
-        JsonNode root = objectMapper.readTree(rawJson);
-        JsonNode sections = root.path("props").path("sections");
+    protected List<DepartmentResponseDto> fetchAndParseFromSeu() throws Exception {
+        String programsHtml = fetchOfficialSeuHtml(SEU_PROGRAMS_URL);
+        JsonNode programsProps = extractInertiaPageProps(programsHtml);
+        JsonNode sections = programsProps.path("sections");
 
+        Map<String, DeptMeta> discoveredMeta = new LinkedHashMap<>();
         Map<String, List<String>> deptProgramsMap = new LinkedHashMap<>();
-        for (String code : OFFICIAL_DEPT_META.keySet()) {
-            deptProgramsMap.put(code, new ArrayList<>());
-        }
+        Map<String, String> deptWebsiteMap = new LinkedHashMap<>();
 
+        // Seed discovered map with canonical Bangla translations & school hints ONLY when matched on live page
+        // 1. Parse https://seu.edu.bd/programs dynamic program cards (discovers CSE, SWE, EEE, & any brand-new dept!)
         for (JsonNode sec : sections) {
             JsonNode items = sec.path("contents").path("module_contents").path("module_items");
-            if (items.isArray()) {
-                for (JsonNode it : items) {
-                    String title = it.path("content").path("title").asText("");
-                    String school = it.path("category").path("name").asText("");
-                    String code = matchDeptCode(title, school);
-                    if (code != null) {
-                        deptProgramsMap.computeIfAbsent(code, k -> new ArrayList<>()).add(title.trim());
-                    }
+            if (!items.isArray()) continue;
+            for (JsonNode it : items) {
+                String title = cleanPlainText(it.path("content").path("title").asText(""));
+                String description = cleanPlainText(it.path("content").path("description").asText(""));
+                String school = cleanPlainText(it.path("category").path("name").asText(""));
+                if (title.isBlank()) continue;
+
+                String code = resolveOrExtractDeptCode(title, description, null);
+                if (code == null || code.isBlank()) continue;
+
+                deptProgramsMap.computeIfAbsent(code, k -> new ArrayList<>());
+                if (!deptProgramsMap.get(code).contains(title)) {
+                    deptProgramsMap.get(code).add(title);
                 }
+
+                discoveredMeta.computeIfAbsent(code, k -> {
+                    DeptMeta known = OFFICIAL_DEPT_META.get(k);
+                    if (known != null) {
+                        return new DeptMeta(k, known.name, known.nameBn,
+                                !school.isBlank() ? school : known.faculty, known.facultyBn, new ArrayList<>());
+                    }
+                    String extractedDeptName = extractDepartmentNameFromText(title, description, k);
+                    String resolvedFaculty = !school.isBlank() ? school : "Southeast University";
+                    return new DeptMeta(k, extractedDeptName, extractedDeptName, resolvedFaculty, "সাউথইস্ট ইউনিভার্সিটি", new ArrayList<>());
+                });
             }
         }
 
+        // 2. Enrich & discover departments and official portal URLs from seu.edu.bd navbar (e.g. https://swe.seu.edu.bd)
+        try {
+            String homeHtml = fetchOfficialSeuHtml(SEU_HOME_URL);
+            JsonNode homeProps = extractInertiaPageProps(homeHtml);
+            JsonNode navMenu = homeProps.path("navbar").path("navbarMenu");
+            if (navMenu.isArray()) {
+                Map<Integer, String> idToName = new HashMap<>();
+                for (JsonNode n : navMenu) {
+                    idToName.put(n.path("id").asInt(), cleanPlainText(n.path("name").asText("")));
+                }
+                for (JsonNode n : navMenu) {
+                    String itemName = cleanPlainText(n.path("name").asText(""));
+                    String itemUrl = n.path("url").asText("").trim();
+                    if (!itemName.toLowerCase(Locale.ROOT).startsWith("department of") && !itemName.toLowerCase(Locale.ROOT).contains("business school")) {
+                        continue;
+                    }
+                    String code = resolveOrExtractDeptCode(itemName, "", itemUrl);
+                    if (code == null || code.isBlank()) continue;
+
+                    if (itemUrl.startsWith("https://") && itemUrl.contains(".seu.edu.bd")) {
+                        deptWebsiteMap.putIfAbsent(code, itemUrl);
+                    }
+                    int parentId = n.path("parent_id").asInt(0);
+                    String parentSchool = parentId > 0 ? idToName.getOrDefault(parentId, "") : "";
+                    deptProgramsMap.computeIfAbsent(code, k -> new ArrayList<>());
+                    discoveredMeta.computeIfAbsent(code, k -> {
+                        DeptMeta known = OFFICIAL_DEPT_META.get(k);
+                        if (known != null) {
+                            return new DeptMeta(k, known.name, known.nameBn,
+                                    !parentSchool.isBlank() ? parentSchool : known.faculty, known.facultyBn, new ArrayList<>());
+                        }
+                        return new DeptMeta(k, itemName, itemName, !parentSchool.isBlank() ? parentSchool : "Southeast University",
+                                "সাউথইস্ট ইউনিভার্সিটি", new ArrayList<>());
+                    });
+                }
+            }
+        } catch (Exception navEx) {
+            log.debug("Optional SEU navbar department enrichment skipped: {}", navEx.getMessage());
+        }
+
         List<DepartmentResponseDto> result = new ArrayList<>();
-        for (Map.Entry<String, DeptMeta> entry : OFFICIAL_DEPT_META.entrySet()) {
+        for (Map.Entry<String, DeptMeta> entry : discoveredMeta.entrySet()) {
             String code = entry.getKey();
             DeptMeta meta = entry.getValue();
             List<String> progs = deptProgramsMap.getOrDefault(code, Collections.emptyList());
 
             boolean isCse = "CSE".equalsIgnoreCase(code);
             String status = isCse ? "active" : "coming_soon";
-            String notesStatus = isCse ? "active" : "coming_soon";
-            String teachersStatus = isCse ? "active" : "coming_soon";
-
-            result.add(new DepartmentResponseDto(
-                    code.toLowerCase(),
+            DepartmentResponseDto dto = new DepartmentResponseDto(
+                    code.toLowerCase(Locale.ROOT),
                     code,
                     meta.name,
                     meta.nameBn,
@@ -471,29 +589,97 @@ public class DepartmentService {
                     meta.facultyBn,
                     isCse,
                     status,
-                    notesStatus,
-                    teachersStatus,
+                    status,
+                    status,
                     progs
-            ));
+            );
+            String wUrl = deptWebsiteMap.get(code);
+            if (wUrl == null && isSafeSubdomainCandidate(code)) {
+                wUrl = deriveDefaultPortalUrl(code);
+            }
+            dto.setWebsiteUrl(wUrl);
+            result.add(dto);
         }
 
         return result;
     }
 
-    private String matchDeptCode(String title, String school) {
-        String t = (title != null ? title.toLowerCase() : "");
-        if (t.contains("cse") || t.contains("computer science")) return "CSE";
-        if (t.contains("eee") || t.contains("electrical")) return "EEE";
-        if (t.contains("architecture") || t.contains("barch")) return "ARCH";
-        if (t.contains("textile")) return "TEX";
-        if (t.contains("pharm")) return "PHR";
-        if (t.contains("business") || t.contains("bba") || t.contains("mba")) return "BBA";
-        if (t.contains("law") || t.contains("llb") || t.contains("llm")) return "LAW";
-        if (t.contains("english")) return "ENG";
-        if (t.contains("bangla")) return "BNG";
-        if (t.contains("economics") || t.contains("development studies") || t.contains("mds")) return "ECO";
-        if (t.contains("information & communication") || t.contains("ict")) return "ICT";
+    private boolean isSafeSubdomainCandidate(String code) {
+        return code != null && code.matches("^[A-Z0-9]{2,12}$");
+    }
+
+    private String deriveDefaultPortalUrl(String code) {
+        return switch (code.toUpperCase(Locale.ROOT)) {
+            case "ARCH" -> "https://architecture.seu.edu.bd";
+            case "TEX" -> "https://textile.seu.edu.bd";
+            case "PHR" -> "https://pharmacy.seu.edu.bd";
+            case "ENG" -> "https://english.seu.edu.bd";
+            case "BNG" -> "https://bangla.seu.edu.bd";
+            case "ECO" -> "https://economics.seu.edu.bd/economics";
+            case "LAW" -> "https://law.seu.edu.bd/law";
+            case "BBA" -> "https://seu.edu.bd/bba";
+            default -> "https://" + code.toLowerCase(Locale.ROOT) + ".seu.edu.bd";
+        };
+    }
+
+    private String cleanPlainText(String htmlOrText) {
+        if (htmlOrText == null) return "";
+        return htmlOrText.replaceAll("<[^>]+>", " ")
+                .replace("&amp;", "&")
+                .replace("&nbsp;", " ")
+                .replace("&quot;", "\"")
+                .replace("&#039;", "'")
+                .replaceAll("\\s+", " ")
+                .trim();
+    }
+
+    private String resolveOrExtractDeptCode(String title, String description, String url) {
+        String combined = ((title != null ? title : "") + " " + (description != null ? description : "")).toLowerCase(Locale.ROOT);
+        if (combined.contains("software engineering") || combined.contains("(swe)") || (url != null && url.contains("swe.seu.edu.bd"))) return "SWE";
+        if (combined.contains("computer science") || combined.contains("(cse)") || combined.contains("bsc in cse")) return "CSE";
+        if (combined.contains("electrical") || combined.contains("(eee)") || combined.contains("bsc in eee")) return "EEE";
+        if (combined.contains("architecture") || combined.contains("b.arch") || combined.contains("barch")) return "ARCH";
+        if (combined.contains("textile")) return "TEX";
+        if (combined.contains("pharm")) return "PHR";
+        if (combined.contains("business") || combined.contains("(bba)") || combined.contains("mba")) return "BBA";
+        if (combined.contains("law") || combined.contains("llb") || combined.contains("llm")) return "LAW";
+        if (combined.contains("english")) return "ENG";
+        if (combined.contains("bangla")) return "BNG";
+        if (combined.contains("economics") || combined.contains("development studies") || combined.contains("(mds)")) return "ECO";
+        if (combined.contains("information & communication") || combined.contains("information and communication") || combined.contains("(ict)")) return "ICT";
+
+        // Dynamic code extraction for any brand-new future SEU department e.g. "Department of Robotics (RBT)"
+        String fullText = (title != null ? title : "") + " " + (description != null ? description : "");
+        Matcher parenMatcher = Pattern.compile("\\(([A-Z]{2,8})\\)").matcher(fullText);
+        if (parenMatcher.find()) {
+            String candidate = parenMatcher.group(1).trim().toUpperCase(Locale.ROOT);
+            if (!Set.of("SE", "SS", "SBS", "SASS", "SL", "SIT", "OBE", "SEU", "BSC", "MSC", "MDS", "MBA", "LLB", "LLM").contains(candidate)) {
+                return candidate;
+            }
+        }
+        if (url != null && url.contains(".seu.edu.bd")) {
+            try {
+                String host = URI.create(url).getHost();
+                if (host != null && host.endsWith(".seu.edu.bd")) {
+                    String sub = host.substring(0, host.indexOf('.')).toUpperCase(Locale.ROOT);
+                    if (sub.matches("^[A-Z]{2,8}$")) return sub;
+                }
+            } catch (Exception ignored) {}
+        }
         return null;
+    }
+
+    private String extractDepartmentNameFromText(String title, String description, String code) {
+        if (description != null) {
+            Matcher m = Pattern.compile("(?:The\\s+)?(Department of [A-Za-z &,-]+?)(?:\\s+offers|\\.|,)").matcher(description);
+            if (m.find()) {
+                return m.group(1).trim();
+            }
+        }
+        if (title != null && title.toLowerCase(Locale.ROOT).startsWith("department of")) {
+            return title.trim();
+        }
+        return "Department of " + (title != null && !title.isBlank() ? title.trim() : code);
     }
 
     private List<DepartmentResponseDto> getVerifiedFallbackDepartments() {

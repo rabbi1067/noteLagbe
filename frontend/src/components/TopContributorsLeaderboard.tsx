@@ -22,6 +22,7 @@ import confetti from "canvas-confetti";
 import { api } from "@/lib/api";
 import { useLanguage } from "@/context/LanguageContext";
 import { useDataSync } from "@/lib/sync";
+import { useSeuDepartments } from "@/lib/seuDepartments";
 
 export interface ContributorItem {
   rank: number;
@@ -361,6 +362,7 @@ function FormalHonorCard({ contributor, rank, language }: FormalHonorCardProps) 
 // =========================================================================
 export default function TopContributorsLeaderboard() {
   const { language } = useLanguage();
+  const { departments: dbDepartments } = useSeuDepartments();
   const [contributors, setContributors] = useState<ContributorItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState("");
@@ -424,8 +426,11 @@ export default function TopContributorsLeaderboard() {
   const directoryContributors = filteredContributors;
   const displayedDirectory = showAll ? directoryContributors : directoryContributors.slice(0, 10);
 
-  // Unique departments for filter
-  const departmentsList = ["ALL", "CSE", "EEE", "ARCH", "TEX", "PHR", "BBA", "LAW", "ENG", "BNG", "ECO", "ICT"];
+  // Dynamic unique departments strictly from SQL database (/api/departments)
+  const departmentsList = useMemo(() => {
+    const codes = dbDepartments.map((d) => d.code.toUpperCase()).filter(Boolean);
+    return ["ALL", ...(codes.length > 0 ? codes : ["CSE"])];
+  }, [dbDepartments]);
 
   return (
     <section id="leaderboard" className="space-y-8 pt-8 border-t border-slate-200 dark:border-slate-800/80 scroll-mt-24 relative">
