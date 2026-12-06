@@ -1334,16 +1334,21 @@ class ProductionAuditHardeningTest {
         assertEquals(Boolean.FALSE, unconfiguredStatus.get("configured"));
         assertEquals("info.notelagbe@gmail.com", unconfiguredStatus.get("contactEmail"));
 
-        // 2. Fallback AI-ready caption supports both English ("en") & Bengali ("bn") and includes required links
-        Map<String, Object> cap = fbService.generateAiCaption(88L, "professional", "en", "https://note-lagbe-sandy.vercel.app");
+        // 2. Fallback AI-ready caption supports EN/BN and Links ON/OFF (organic reach mode)
+        Map<String, Object> cap = fbService.generateAiCaption(88L, "professional", "en", true, "https://note-lagbe-sandy.vercel.app");
         String captionText = String.valueOf(cap.get("caption"));
         assertTrue(captionText.contains("https://note-lagbe-sandy.vercel.app/courses/CSE241"));
         assertTrue(captionText.contains("info.notelagbe@gmail.com"));
         assertTrue(captionText.contains("https://www.facebook.com/profile.php?id=61596670302773"));
 
-        Map<String, Object> capBn = fbService.generateAiCaption(88L, "exam", "bn", "https://note-lagbe-sandy.vercel.app");
+        Map<String, Object> capBn = fbService.generateAiCaption(88L, "exam", "bn", true, "https://note-lagbe-sandy.vercel.app");
         assertEquals("bn", capBn.get("language"));
         assertTrue(String.valueOf(capBn.get("caption")).contains("https://note-lagbe-sandy.vercel.app/courses/CSE241"));
+
+        Map<String, Object> capNoLinks = fbService.generateAiCaption(88L, "professional", "en", false, "https://note-lagbe-sandy.vercel.app");
+        String noLinkText = String.valueOf(capNoLinks.get("caption"));
+        assertFalse(noLinkText.contains("https://"), "Links OFF mode must strip all external URLs");
+        assertTrue(noLinkText.contains("info.notelagbe@gmail.com"), "Links OFF mode must keep contact email");
 
         // 3. Publish rejects cleanly with BAD_REQUEST if FACEBOOK_PAGE_ID / TOKEN env vars are missing
         ApiException missingCredsErr = assertThrows(ApiException.class,

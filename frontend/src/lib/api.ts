@@ -1211,7 +1211,7 @@ export const api = {
       }>("/admin/facebook/status"),
     generateFacebookCaption: (
       resourceId: number,
-      data: { tone?: string; language?: "en" | "bn"; siteBaseUrl?: string }
+      data: { tone?: string; language?: "en" | "bn"; includeLinks?: boolean; siteBaseUrl?: string }
     ) =>
       request<{
         caption: string;

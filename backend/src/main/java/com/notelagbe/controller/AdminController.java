@@ -1674,8 +1674,9 @@ public class AdminController {
         }
         String tone = body != null && body.get("tone") != null ? String.valueOf(body.get("tone")) : "professional";
         String language = body != null && body.get("language") != null ? String.valueOf(body.get("language")) : "en";
+        boolean includeLinks = body == null || body.get("includeLinks") == null || Boolean.parseBoolean(String.valueOf(body.get("includeLinks")));
         String siteBaseUrl = body != null && body.get("siteBaseUrl") != null ? String.valueOf(body.get("siteBaseUrl")) : null;
-        return ResponseEntity.ok(facebookPostService.generateAiCaption(id, tone, language, siteBaseUrl));
+        return ResponseEntity.ok(facebookPostService.generateAiCaption(id, tone, language, includeLinks, siteBaseUrl));
     }
 
     @PreAuthorize("hasRole('SUPER_ADMIN')")

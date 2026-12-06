@@ -15,6 +15,8 @@ import {
   CheckCircle2,
   AlertTriangle,
   Share2,
+  Link2,
+  Link2Off,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
@@ -176,7 +178,8 @@ function wrapCanvasLines(
 function buildInstantFallbackCaption(
   resource: any,
   tone: string,
-  lang: "en" | "bn" = "en"
+  lang: "en" | "bn" = "en",
+  includeLinks = true
 ): string {
   const code = (resource?.course?.code || resource?.courseCode || "SEU").toUpperCase();
   const title = resource?.course?.title || resource?.title || "Course Archive";
@@ -189,16 +192,64 @@ function buildInstantFallbackCaption(
   const courseLink = `${SITE_URL}/courses/${encodeURIComponent(code)}`;
 
   if (lang === "bn") {
+    const footerBn = includeLinks
+      ? `সরাসরি কোর্স দেখতে ভিজিট করুন:\n${courseLink}\n\nযোগাযোগ: ${CONTACT_EMAIL}\nফেসবুক পেজ: ${FB_PAGE_URL}\n\n`
+      : `যোগাযোগ: ${CONTACT_EMAIL}\n\n`;
     if (tone === "exam") {
-      return `পরীক্ষার সেরা প্রস্তুতি — ${code} (${title})!\n\n${typeLabel} (${sem}) — ${resource?.title || title}\nশিক্ষক: ${faculty}\n\nসরাসরি নোট ও প্রশ্ন দেখতে ভিজিট করুন:\n${courseLink}\n\nযোগাযোগ: ${CONTACT_EMAIL}\nফেসবুক পেজ: ${FB_PAGE_URL}\n\n#NoteLagbe #SEUExamPrep #${code} #${dept} #SoutheastUniversity`;
+      return `পরীক্ষার সেরা প্রস্তুতি — ${code} (${title})!\n\n${typeLabel} (${sem}) — ${resource?.title || title}\nশিক্ষক: ${faculty}\n\n${footerBn}#NoteLagbe #SEUExamPrep #${code} #${dept} #SoutheastUniversity`;
     }
-    return `NoteLagbe-তে নতুন একাডেমিক রিসোর্স যুক্ত হয়েছে!\n\nকোর্স: ${code} — ${title}\nম্যাটেরিয়াল: ${resource?.title || title} (${typeLabel} • ${sem})\nশিক্ষক: ${faculty}\n\nসরাসরি কোর্স দেখতে ভিজিট করুন:\n${courseLink}\n\nযোগাযোগ: ${CONTACT_EMAIL}\nফেসবুক পেজ: ${FB_PAGE_URL}\n\n#NoteLagbe #SEU #${code} #${dept} #SoutheastUniversity`;
+    return `NoteLagbe-তে নতুন একাডেমিক রিসোর্স যুক্ত হয়েছে!\n\nকোর্স: ${code} — ${title}\nম্যাটেরিয়াল: ${resource?.title || title} (${typeLabel} • ${sem})\nশিক্ষক: ${faculty}\n\n${footerBn}#NoteLagbe #SEU #${code} #${dept} #SoutheastUniversity`;
   }
 
+  const footerEn = includeLinks
+    ? `Access directly:\n${courseLink}\n\nContact: ${CONTACT_EMAIL}\nFacebook Page: ${FB_PAGE_URL}\n\n`
+    : `Contact: ${CONTACT_EMAIL}\n\n`;
+
   if (tone === "exam") {
-    return `Exam Prep Alert for ${code}!\n\n${typeLabel} (${sem}) — ${resource?.title || title}\nCourse: ${code} (${title})\nFaculty: ${faculty}\n\nOpen directly on NoteLagbe:\n${courseLink}\n\nContact: ${CONTACT_EMAIL}\nFacebook: ${FB_PAGE_URL}\n\n#NoteLagbe #SEUExamPrep #${code} #${dept} #SoutheastUniversity`;
+    return `Exam Prep Alert for ${code}!\n\n${typeLabel} (${sem}) — ${resource?.title || title}\nCourse: ${code} (${title})\nFaculty: ${faculty}\n\n${footerEn}#NoteLagbe #SEUExamPrep #${code} #${dept} #SoutheastUniversity`;
   }
-  return `New Academic Resource Added on NoteLagbe\n\nCourse: ${code} — ${title}\nResource: ${resource?.title || title} (${typeLabel} • ${sem})\nInstructor: ${faculty}\n\nAccess directly:\n${courseLink}\n\nContact: ${CONTACT_EMAIL}\nFacebook Page: ${FB_PAGE_URL}\n\n#NoteLagbe #SEU #${code} #${dept} #SoutheastUniversity`;
+  return `New Academic Resource Added on NoteLagbe\n\nCourse: ${code} — ${title}\nResource: ${resource?.title || title} (${typeLabel} • ${sem})\nInstructor: ${faculty}\n\n${footerEn}#NoteLagbe #SEU #${code} #${dept} #SoutheastUniversity`;
+}
+
+function toggleLinksInExistingCaption(
+  currentText: string,
+  resource: any,
+  lang: "en" | "bn",
+  nextIncludeLinks: boolean
+): string {
+  const code = (resource?.course?.code || resource?.courseCode || "SEU").toUpperCase();
+  const courseLink = `${SITE_URL}/courses/${encodeURIComponent(code)}`;
+
+  if (!nextIncludeLinks) {
+    // Strip Access directly / Facebook Page / raw URLs while preserving the AI caption above & contact email
+    const lines = currentText.split(/\r?\n/);
+    const filtered = lines.filter((line) => {
+      const l = line.trim().toLowerCase();
+      if (l.startsWith("access directly:") || l.startsWith("open directly") || l.startsWith("direct link:")) return false;
+      if (l.startsWith("facebook page:") || l.startsWith("facebook:") || l.startsWith("ফেসবুক পেজ:")) return false;
+      if (l.startsWith("সরাসরি নোট") || l.startsWith("সরাসরি কোর্স")) return false;
+      if (/^https?:\/\//i.test(l)) return false;
+      return true;
+    });
+    let result = filtered.join("\n").replace(/https?:\/\/\S+/gi, "").replace(/\n{3,}/g, "\n\n").trim();
+    if (!result.includes(CONTACT_EMAIL)) {
+      result = `${result}\n\n${lang === "bn" ? "যোগাযোগ" : "Contact"}: ${CONTACT_EMAIL}`;
+    }
+    return result;
+  }
+
+  // Restore Access directly & Facebook Page links cleanly above hashtags/contact
+  if (currentText.includes(courseLink)) return currentText;
+  const linkBlock =
+    lang === "bn"
+      ? `সরাসরি কোর্স দেখতে ভিজিট করুন:\n${courseLink}\n\nযোগাযোগ: ${CONTACT_EMAIL}\nফেসবুক পেজ: ${FB_PAGE_URL}`
+      : `Access directly:\n${courseLink}\n\nContact: ${CONTACT_EMAIL}\nFacebook Page: ${FB_PAGE_URL}`;
+
+  const contactRegex = lang === "bn" ? /যোগাযোগ:\s*info\.notelagbe@gmail\.com/i : /Contact:\s*info\.notelagbe@gmail\.com/i;
+  if (contactRegex.test(currentText)) {
+    return currentText.replace(contactRegex, linkBlock);
+  }
+  return `${currentText.trim()}\n\n${linkBlock}`;
 }
 
 export default function FacebookShareModal({
@@ -210,6 +261,7 @@ export default function FacebookShareModal({
   const [styleIndex, setStyleIndex] = useState<number>(0);
   const [tone, setTone] = useState<"professional" | "exam" | "friendly">("professional");
   const [captionLang, setCaptionLang] = useState<"en" | "bn">("en");
+  const [includeLinks, setIncludeLinks] = useState<boolean>(true);
   const [caption, setCaption] = useState<string>("");
   const [captionSource, setCaptionSource] = useState<string>("smart_template");
   const [generatingAi, setGeneratingAi] = useState<boolean>(false);
@@ -400,6 +452,7 @@ export default function FacebookShareModal({
     async (
       selectedTone: "professional" | "exam" | "friendly",
       selectedLang: "en" | "bn",
+      withLinks: boolean,
       manualTrigger = false
     ) => {
       if (!resource?.id) return;
@@ -408,6 +461,7 @@ export default function FacebookShareModal({
         const res = await api.admin.generateFacebookCaption(resource.id, {
           tone: selectedTone,
           language: selectedLang,
+          includeLinks: withLinks,
           siteBaseUrl: SITE_URL,
         });
         if (res?.caption) {
@@ -432,7 +486,7 @@ export default function FacebookShareModal({
           }
         }
       } catch (err: any) {
-        setCaption(buildInstantFallbackCaption(resource, selectedTone, selectedLang));
+        setCaption(buildInstantFallbackCaption(resource, selectedTone, selectedLang, withLinks));
         setCaptionSource("smart_template");
         if (manualTrigger) {
           toast.error(err?.message || "Could not reach Gemini AI endpoint — using smart template");
@@ -449,10 +503,11 @@ export default function FacebookShareModal({
     setStyleIndex(Math.floor(Math.random() * TOTAL_STYLES));
     setCaptionLang("en");
     setTone("professional");
-    setCaption(buildInstantFallbackCaption(resource, "professional", "en"));
+    setIncludeLinks(true);
+    setCaption(buildInstantFallbackCaption(resource, "professional", "en", true));
     setCaptionSource("smart_template");
     setPublishMode("now");
-    void requestAiCaption("professional", "en", false);
+    void requestAiCaption("professional", "en", true, false);
     api.admin
       .getFacebookStatus()
       .then((res) => setFbConfig(res))
@@ -642,8 +697,8 @@ export default function FacebookShareModal({
                       type="button"
                       onClick={() => {
                         setCaptionLang("en");
-                        setCaption(buildInstantFallbackCaption(resource, tone, "en"));
-                        void requestAiCaption(tone, "en", false);
+                        setCaption(buildInstantFallbackCaption(resource, tone, "en", includeLinks));
+                        void requestAiCaption(tone, "en", includeLinks, false);
                       }}
                       className={`px-2 py-0.5 rounded-md transition-all cursor-pointer ${
                         captionLang === "en"
@@ -657,8 +712,8 @@ export default function FacebookShareModal({
                       type="button"
                       onClick={() => {
                         setCaptionLang("bn");
-                        setCaption(buildInstantFallbackCaption(resource, tone, "bn"));
-                        void requestAiCaption(tone, "bn", false);
+                        setCaption(buildInstantFallbackCaption(resource, tone, "bn", includeLinks));
+                        void requestAiCaption(tone, "bn", includeLinks, false);
                       }}
                       className={`px-2 py-0.5 rounded-md transition-all cursor-pointer ${
                         captionLang === "bn"
@@ -671,14 +726,14 @@ export default function FacebookShareModal({
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center gap-1.5 flex-wrap">
                   <select
                     value={tone}
                     onChange={(e) => {
                       const nextTone = e.target.value as "professional" | "exam" | "friendly";
                       setTone(nextTone);
-                      setCaption(buildInstantFallbackCaption(resource, nextTone, captionLang));
-                      void requestAiCaption(nextTone, captionLang, false);
+                      setCaption(buildInstantFallbackCaption(resource, nextTone, captionLang, includeLinks));
+                      void requestAiCaption(nextTone, captionLang, includeLinks, false);
                     }}
                     className="px-2.5 py-1.5 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-semibold text-slate-800 dark:text-slate-200"
                   >
@@ -688,13 +743,34 @@ export default function FacebookShareModal({
                   </select>
                   <button
                     type="button"
-                    onClick={() => void requestAiCaption(tone, captionLang, true)}
+                    onClick={() => void requestAiCaption(tone, captionLang, includeLinks, true)}
                     disabled={generatingAi}
                     className="px-2.5 py-1.5 rounded-xl bg-purple-600 hover:bg-purple-500 disabled:opacity-60 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
                     title="Regenerate caption using Gemini AI"
                   >
                     <Sparkles className={`w-3.5 h-3.5 ${generatingAi ? "animate-spin" : ""}`} />
                     <span>{generatingAi ? "AI..." : "AI Rewrite"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextLinks = !includeLinks;
+                      setIncludeLinks(nextLinks);
+                      setCaption((prev) => toggleLinksInExistingCaption(prev, resource, captionLang, nextLinks));
+                    }}
+                    className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1 transition-all cursor-pointer ${
+                      includeLinks
+                        ? "bg-emerald-500/15 border-emerald-500/40 text-emerald-500 hover:bg-emerald-500/25"
+                        : "bg-slate-200/70 dark:bg-slate-800 border-slate-300 dark:border-slate-700 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                    }`}
+                    title={
+                      includeLinks
+                        ? "Links ON: Course URL & Facebook Page link included (Click to hide for higher organic reach)"
+                        : "Links OFF: Links removed for higher organic reach — Contact email only"
+                    }
+                  >
+                    {includeLinks ? <Link2 className="w-3.5 h-3.5" /> : <Link2Off className="w-3.5 h-3.5" />}
+                    <span>{includeLinks ? "Links: ON" : "Links: OFF"}</span>
                   </button>
                 </div>
               </div>

@@ -80,7 +80,7 @@ public class FacebookPostService {
         return status;
     }
 
-    public Map<String, Object> generateAiCaption(Long resourceId, String tone, String language, String siteBaseUrl) {
+    public Map<String, Object> generateAiCaption(Long resourceId, String tone, String language, boolean includeLinks, String siteBaseUrl) {
         Resource resource = resourceRepository.findById(resourceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Resource not found: " + resourceId));
 
@@ -111,7 +111,7 @@ public class FacebookPostService {
         String courseUrl = cleanBase + "/courses/" + URLEncoder.encode(courseCode, StandardCharsets.UTF_8);
 
         String fallbackCaption = buildFallbackCaption(
-                cleanTone, cleanLang, courseCode, courseTitle, resource.getTitle(), typeLabel, facultyLabel, semester, dept, contributorName, courseUrl);
+                cleanTone, cleanLang, includeLinks, courseCode, courseTitle, resource.getTitle(), typeLabel, facultyLabel, semester, dept, contributorName, courseUrl);
 
         String apiKey = resolveGeminiKey();
         String finalCaption = fallbackCaption;
@@ -120,9 +120,9 @@ public class FacebookPostService {
 
         if (!apiKey.isBlank()) {
             String aiGenerated = callGeminiForCaption(
-                    apiKey, cleanTone, cleanLang, courseCode, courseTitle, resource.getTitle(), typeLabel, facultyLabel, semester, dept, contributorName, courseUrl, aiErrorOut);
+                    apiKey, cleanTone, cleanLang, includeLinks, courseCode, courseTitle, resource.getTitle(), typeLabel, facultyLabel, semester, dept, contributorName, courseUrl, aiErrorOut);
             if (aiGenerated != null && !aiGenerated.isBlank()) {
-                finalCaption = ensureMandatoryFooterLinks(aiGenerated, courseUrl);
+                finalCaption = ensureMandatoryFooterLinks(aiGenerated, courseUrl, includeLinks);
                 source = "gemini_ai";
             }
         } else {
@@ -136,6 +136,7 @@ public class FacebookPostService {
         result.put("aiError", "gemini_ai".equals(source) ? null : aiErrorOut[0]);
         result.put("tone", cleanTone);
         result.put("language", cleanLang);
+        result.put("includeLinks", includeLinks);
         result.put("courseCode", courseCode);
         result.put("courseUrl", courseUrl);
         return result;
@@ -229,6 +230,7 @@ public class FacebookPostService {
             String apiKey,
             String tone,
             String language,
+            boolean includeLinks,
             String courseCode,
             String courseTitle,
             String materialTitle,
@@ -246,8 +248,16 @@ public class FacebookPostService {
         };
 
         String langInstruction = "bn".equals(language)
-                ? "LANGUAGE REQUIREMENT: Write the entire caption in natural, polished Bengali (বাংলা) script (keep course codes like " + courseCode + ", technical terms, and URLs in English)."
+                ? "LANGUAGE REQUIREMENT: Write the entire caption in natural, polished Bengali (বাংলা) script (keep course codes like " + courseCode + ", technical terms, and email in English)."
                 : "LANGUAGE REQUIREMENT: Write the entire caption strictly in natural, polished English.";
+
+        String linkRules = includeLinks
+                ? "3. MUST include this exact Course Link: " + courseUrl + "\n"
+                        + "4. MUST include Contact Email: " + CONTACT_EMAIL + "\n"
+                        + "5. MUST include Facebook Page: " + DEFAULT_FB_PAGE_URL + "\n"
+                : "3. DO NOT include ANY website URLs or http/https links (for maximum Facebook organic reach).\n"
+                        + "4. MUST include ONLY Contact Email: " + CONTACT_EMAIL + "\n"
+                        + "5. Keep the caption clean and professional above the contact email.\n";
 
         String contributorLine = contributorName != null && !contributorName.isBlank()
                 ? "\nContributor Credit: " + contributorName
@@ -259,9 +269,7 @@ public class FacebookPostService {
                 + "STRICT RULES:\n"
                 + "1. Use ONLY the verified metadata below. Never invent topics, years, or claims.\n"
                 + "2. Keep it crisp, scannable (4-7 short lines), with 2-4 tasteful emojis max.\n"
-                + "3. MUST include this exact Course Link: " + courseUrl + "\n"
-                + "4. MUST include Contact Email: " + CONTACT_EMAIL + "\n"
-                + "5. MUST include Facebook Page: " + DEFAULT_FB_PAGE_URL + "\n"
+                + linkRules
                 + "6. End with hashtags: #NoteLagbe #SEU #" + courseCode + " #" + dept + " #SoutheastUniversity\n"
                 + "Variation seed: " + UUID.randomUUID().toString().substring(0, 8) + "\n\n"
                 + "Verified Metadata:\n"
@@ -343,6 +351,7 @@ public class FacebookPostService {
     private String buildFallbackCaption(
             String tone,
             String language,
+            boolean includeLinks,
             String courseCode,
             String courseTitle,
             String materialTitle,
@@ -356,45 +365,47 @@ public class FacebookPostService {
             String creditBn = contributorName != null && !contributorName.isBlank()
                     ? "\nকন্ট্রিবিউটর: " + contributorName
                     : "";
+            String footerBn = includeLinks
+                    ? "সরাসরি কোর্স দেখতে ভিজিট করুন:\n" + courseUrl + "\n\n"
+                            + "যোগাযোগ: " + CONTACT_EMAIL + "\n"
+                            + "ফেসবুক পেজ: " + DEFAULT_FB_PAGE_URL + "\n\n"
+                    : "যোগাযোগ: " + CONTACT_EMAIL + "\n\n";
             if ("exam".equals(tone)) {
                 return "পরীক্ষার সেরা প্রস্তুতি — " + courseCode + " (" + courseTitle + ")!\n\n"
                         + typeLabel + " (" + semester + ") — " + materialTitle + "\n"
                         + "শিক্ষক: " + facultyLabel + creditBn + "\n\n"
-                        + "সরাসরি নোট ও প্রশ্ন দেখতে ভিজিট করুন:\n" + courseUrl + "\n\n"
-                        + "যোগাযোগ: " + CONTACT_EMAIL + "\n"
-                        + "ফেসবুক পেজ: " + DEFAULT_FB_PAGE_URL + "\n\n"
+                        + footerBn
                         + "#NoteLagbe #SEUExamPrep #" + courseCode + " #" + dept + " #SoutheastUniversity";
             }
             return "NoteLagbe-তে নতুন একাডেমিক রিসোর্স যুক্ত হয়েছে!\n\n"
                     + "কোর্স: " + courseCode + " — " + courseTitle + "\n"
                     + "ম্যাটেরিয়াল: " + materialTitle + " (" + typeLabel + " • " + semester + ")\n"
                     + "শিক্ষক: " + facultyLabel + creditBn + "\n\n"
-                    + "সরাসরি কোর্স দেখতে ভিজিট করুন:\n" + courseUrl + "\n\n"
-                    + "যোগাযোগ: " + CONTACT_EMAIL + "\n"
-                    + "ফেসবুক পেজ: " + DEFAULT_FB_PAGE_URL + "\n\n"
+                    + footerBn
                     + "#NoteLagbe #SEU #" + courseCode + " #" + dept + " #SoutheastUniversity";
         }
 
         String credit = contributorName != null && !contributorName.isBlank()
                 ? "\nContributor: " + contributorName
                 : "";
+        String footerEn = includeLinks
+                ? "Access directly:\n" + courseUrl + "\n\n"
+                        + "Contact: " + CONTACT_EMAIL + "\n"
+                        + "Facebook Page: " + DEFAULT_FB_PAGE_URL + "\n\n"
+                : "Contact: " + CONTACT_EMAIL + "\n\n";
         if ("exam".equals(tone)) {
             return "Exam Prep Alert for " + courseCode + "!\n\n"
                     + typeLabel + " (" + semester + ") — " + materialTitle + "\n"
                     + "Course: " + codeOrTitle(courseCode, courseTitle) + "\n"
                     + "Faculty: " + facultyLabel + credit + "\n\n"
-                    + "Open directly on NoteLagbe:\n" + courseUrl + "\n\n"
-                    + "Contact: " + CONTACT_EMAIL + "\n"
-                    + "Facebook: " + DEFAULT_FB_PAGE_URL + "\n\n"
+                    + footerEn
                     + "#NoteLagbe #SEUExamPrep #" + courseCode + " #" + dept + " #SoutheastUniversity";
         }
         return "New Academic Resource Added on NoteLagbe\n\n"
                 + "Course: " + courseCode + " — " + courseTitle + "\n"
                 + "Resource: " + materialTitle + " (" + typeLabel + " • " + semester + ")\n"
                 + "Instructor: " + facultyLabel + credit + "\n\n"
-                + "Access directly:\n" + courseUrl + "\n\n"
-                + "Contact: " + CONTACT_EMAIL + "\n"
-                + "Facebook Page: " + DEFAULT_FB_PAGE_URL + "\n\n"
+                + footerEn
                 + "#NoteLagbe #SEU #" + courseCode + " #" + dept + " #SoutheastUniversity";
     }
 
@@ -402,12 +413,24 @@ public class FacebookPostService {
         return courseCode + " (" + courseTitle + ")";
     }
 
-    private String ensureMandatoryFooterLinks(String caption, String courseUrl) {
-        StringBuilder sb = new StringBuilder(caption.trim());
-        if (!caption.contains(courseUrl)) {
+    private String ensureMandatoryFooterLinks(String caption, String courseUrl, boolean includeLinks) {
+        String cleaned = caption.trim();
+        if (!includeLinks) {
+            cleaned = cleaned
+                    .replaceAll("(?im)^.*(access directly|open directly|direct link|facebook page|facebook:|সরাসরি .*ভিজিট|ফেসবুক পেজ).*\\R?", "")
+                    .replaceAll("https?://\\S+", "")
+                    .replaceAll("\\n{3,}", "\n\n")
+                    .trim();
+            if (!cleaned.contains(CONTACT_EMAIL)) {
+                cleaned = cleaned + "\n\nContact: " + CONTACT_EMAIL;
+            }
+            return cleaned;
+        }
+        StringBuilder sb = new StringBuilder(cleaned);
+        if (!cleaned.contains(courseUrl)) {
             sb.append("\n\nDirect Link: ").append(courseUrl);
         }
-        if (!caption.contains(CONTACT_EMAIL)) {
+        if (!cleaned.contains(CONTACT_EMAIL)) {
             sb.append("\nContact: ").append(CONTACT_EMAIL);
         }
         return sb.toString();
