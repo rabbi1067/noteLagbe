@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useState } from "react";
 import {
   Lock,
   CreditCard,
@@ -29,6 +29,8 @@ import {
   Loader2,
   ExternalLink,
   Check,
+  History,
+  ShieldAlert,
 } from "lucide-react";
 import { formatDhakaDate } from "@/lib/dateTime";
 import TablePagination from "@/components/admin/AdminTablePagination";
@@ -53,10 +55,13 @@ interface AdminPaymentsTabProps {
   totalApprovedRevenue: number;
   payments: any[];
   activeSubscribers: any[];
+  inactiveSubscribers: any[];
   filteredSubscribers: any[];
   paginatedSubscribers: any[];
-  paymentStatusFilter: "PENDING" | "APPROVED" | "REJECTED" | "ALL" | "SUBSCRIBERS" | "CAMPAIGNS";
-  setPaymentStatusFilter: React.Dispatch<React.SetStateAction<"PENDING" | "APPROVED" | "REJECTED" | "ALL" | "SUBSCRIBERS" | "CAMPAIGNS">>;
+  filteredInactiveSubscribers: any[];
+  paginatedInactiveSubscribers: any[];
+  paymentStatusFilter: "PENDING" | "APPROVED" | "REJECTED" | "ALL" | "SUBSCRIBERS" | "INACTIVE_SUBSCRIBERS" | "CAMPAIGNS";
+  setPaymentStatusFilter: React.Dispatch<React.SetStateAction<"PENDING" | "APPROVED" | "REJECTED" | "ALL" | "SUBSCRIBERS" | "INACTIVE_SUBSCRIBERS" | "CAMPAIGNS">>;
   paymentPage: number;
   setPaymentPage: React.Dispatch<React.SetStateAction<number>>;
   totalPaymentPages: number;
@@ -72,6 +77,8 @@ interface AdminPaymentsTabProps {
   processingQueueKeys: Record<string, boolean>;
   handleOpenPaymentApproveModal: (p: any) => void;
   handleOpenRejectPaymentModal: (p: any) => void;
+  handleDeletePayment: (paymentId: number) => Promise<void>;
+  handleDeleteSubscription: (subId: number) => Promise<void>;
 }
 
 export default function AdminPaymentsTab({
@@ -94,8 +101,11 @@ export default function AdminPaymentsTab({
   totalApprovedRevenue,
   payments,
   activeSubscribers,
+  inactiveSubscribers,
   filteredSubscribers,
   paginatedSubscribers,
+  filteredInactiveSubscribers,
+  paginatedInactiveSubscribers,
   paymentStatusFilter,
   setPaymentStatusFilter,
   paymentPage,
@@ -113,7 +123,53 @@ export default function AdminPaymentsTab({
   processingQueueKeys,
   handleOpenPaymentApproveModal,
   handleOpenRejectPaymentModal,
+  handleDeletePayment,
+  handleDeleteSubscription,
 }: AdminPaymentsTabProps) {
+  const [deleteTarget, setDeleteTarget] = useState<{
+    kind: "payment" | "subscription";
+    id: number;
+    title: string;
+    subtitle: string;
+    badge: string;
+  } | null>(null);
+  const [deleteConfirmInput, setDeleteConfirmInput] = useState("");
+  const [isDeletingRecord, setIsDeletingRecord] = useState(false);
+
+  const openTypedDeleteModal = (target: {
+    kind: "payment" | "subscription";
+    id: number;
+    title: string;
+    subtitle: string;
+    badge: string;
+  }) => {
+    if (!isSuperAdmin) return;
+    setDeleteTarget(target);
+    setDeleteConfirmInput("");
+  };
+
+  const normalizedDeleteInput = deleteConfirmInput.trim();
+  const isDeleteConfirmReady =
+    normalizedDeleteInput.toUpperCase() === "DELETE" || normalizedDeleteInput === "ডিলিট";
+
+  const handleConfirmTypedDelete = async () => {
+    if (!isSuperAdmin || !deleteTarget || !isDeleteConfirmReady || isDeletingRecord) return;
+    setIsDeletingRecord(true);
+    try {
+      if (deleteTarget.kind === "payment") {
+        await handleDeletePayment(deleteTarget.id);
+      } else {
+        await handleDeleteSubscription(deleteTarget.id);
+      }
+      setDeleteTarget(null);
+      setDeleteConfirmInput("");
+    } catch {
+      // Error toast displayed by parent handler
+    } finally {
+      setIsDeletingRecord(false);
+    }
+  };
+
   if (!isSuperAdmin) {
     return (
       <div className="p-16 text-center rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 space-y-3">
@@ -159,7 +215,7 @@ export default function AdminPaymentsTab({
             {pendingPaymentsCount} Pending Action
           </span>
           <span className="text-xs font-bold text-emerald-500 bg-emerald-500/10 px-3 py-1 rounded-full border border-emerald-500/20">
-            {activeSubscribers.length} Active Subscribers
+            {activeSubscribers.length} Active • {inactiveSubscribers.length} Inactive
           </span>
         </div>
       </div>
@@ -172,7 +228,7 @@ export default function AdminPaymentsTab({
           <div>
             <p className="text-[11px] font-bold text-slate-400">Active Subscribers</p>
             <p className="text-lg font-black text-slate-900 dark:text-white">{activeSubscribers.length}</p>
-            <p className="text-[10px] text-slate-500">Currently using Premium</p>
+            <p className="text-[10px] text-slate-500">{inactiveSubscribers.length} inactive / expired</p>
           </div>
         </div>
 
@@ -296,6 +352,23 @@ export default function AdminPaymentsTab({
           <button
             type="button"
             onClick={() => {
+              setPaymentStatusFilter("INACTIVE_SUBSCRIBERS");
+              setPaymentPage(1);
+            }}
+            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer shrink-0 flex items-center gap-1.5 ${
+              paymentStatusFilter === "INACTIVE_SUBSCRIBERS"
+                ? "bg-rose-600 text-white shadow-sm shadow-rose-600/25"
+                : "bg-slate-100 dark:bg-slate-800/60 text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+            }`}
+          >
+            <History className="w-3.5 h-3.5 text-rose-400" />
+            <span>{language === "bn" ? "ইনঅ্যাক্টিভ / মেয়াদোত্তীর্ণ" : "Inactive / Expired"}</span>
+            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-white/20">{inactiveSubscribers.length}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
               setPaymentStatusFilter("CAMPAIGNS");
               setPaymentPage(1);
               loadPricingCampaigns();
@@ -326,7 +399,7 @@ export default function AdminPaymentsTab({
                 ? language === "bn"
                   ? "ক্যাম্পেইনের নাম, ব্যাজ বা বিবরণ খুঁজুন..."
                   : "Search campaign title, badge text, note..."
-                : paymentStatusFilter === "SUBSCRIBERS"
+                : paymentStatusFilter === "SUBSCRIBERS" || paymentStatusFilter === "INACTIVE_SUBSCRIBERS"
                 ? language === "bn"
                   ? "সাবস্ক্রাইবারের নাম, ইমেইল, আইডি..."
                   : "Search subscriber name, email, ID..."
@@ -671,13 +744,18 @@ export default function AdminPaymentsTab({
             </div>
           )}
         </div>
-      ) : paymentStatusFilter === "SUBSCRIBERS" ? (
-        paginatedSubscribers.length > 0 ? (
+      ) : paymentStatusFilter === "SUBSCRIBERS" || paymentStatusFilter === "INACTIVE_SUBSCRIBERS" ? (
+        (() => {
+          const isInactiveView = paymentStatusFilter === "INACTIVE_SUBSCRIBERS";
+          const currentSubs = isInactiveView ? paginatedInactiveSubscribers : paginatedSubscribers;
+          const totalFilteredSubCount = isInactiveView ? filteredInactiveSubscribers.length : filteredSubscribers.length;
+
+          return currentSubs.length > 0 ? (
           <div className="space-y-3">
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-              {paginatedSubscribers.map((sub: any) => {
+              {currentSubs.map((sub: any) => {
                 const daysLeft = sub.endDate && renderNowMs > 0 ? Math.max(0, Math.ceil((new Date(sub.endDate).getTime() - renderNowMs) / (1000 * 60 * 60 * 24))) : 0;
-                const isExpiringSoon = daysLeft <= 7;
+                const isExpiringSoon = !isInactiveView && daysLeft <= 7;
                 const senderPhone = sub.senderPhone || sub.paymentRequest?.senderPhone || sub.user?.phone || "N/A";
                 const trxId = sub.transactionId || sub.paymentRequest?.transactionId || "N/A";
                 const paymentMethod = sub.paymentMethod || sub.paymentRequest?.paymentMethod || "bKash";
@@ -697,7 +775,11 @@ export default function AdminPaymentsTab({
                   <div
                     key={sub.id}
                     className={`p-5 rounded-2xl bg-white dark:bg-[#0d1527] border space-y-3 relative overflow-hidden group transition-all shadow-xs ${
-                      isPaused ? "border-amber-500/50 bg-amber-500/5" : "border-slate-200 dark:border-slate-800 hover:border-purple-500/40"
+                      isInactiveView
+                        ? "border-rose-500/30 bg-rose-500/[0.03] hover:border-rose-500/50"
+                        : isPaused
+                        ? "border-amber-500/50 bg-amber-500/5"
+                        : "border-slate-200 dark:border-slate-800 hover:border-purple-500/40"
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -707,7 +789,7 @@ export default function AdminPaymentsTab({
                             <Crown className="w-3 h-3 text-amber-400" />
                             <span>{sub.planType || "PREMIUM_6_COURSES"}</span>
                           </span>
-                          {isPaused && (
+                          {!isInactiveView && isPaused && (
                             <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-500/15 text-rose-500 border border-rose-500/30 animate-pulse">
                               <Pause className="w-2.5 h-2.5" />
                               <span>Paused</span>
@@ -718,9 +800,15 @@ export default function AdminPaymentsTab({
                         <p className="text-xs text-slate-500 dark:text-slate-400">{sub.user?.email}</p>
                       </div>
 
-                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${isExpiringSoon ? "bg-amber-500/10 text-amber-400 border border-amber-500/20" : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"}`}>
-                        {daysLeft} days left
-                      </span>
+                      {isInactiveView ? (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 bg-rose-500/15 text-rose-400 border border-rose-500/30">
+                          {language === "bn" ? "মেয়াদোত্তীর্ণ" : "Inactive / Expired"}
+                        </span>
+                      ) : (
+                        <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${isExpiringSoon ? "bg-amber-500/10 text-amber-400 border border-amber-500/20" : "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"}`}>
+                          {daysLeft} days left
+                        </span>
+                      )}
                     </div>
 
                     <div className="p-3 rounded-xl bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-xs space-y-1.5">
@@ -763,7 +851,7 @@ export default function AdminPaymentsTab({
                         </div>
                       )}
                       <div className="flex items-center justify-between text-[11px]">
-                        <span className="text-slate-500 dark:text-slate-400">Valid Until:</span>
+                        <span className="text-slate-500 dark:text-slate-400">{isInactiveView ? "Ended On:" : "Valid Until:"}</span>
                         <strong className="font-mono text-slate-900 dark:text-white">{sub.endDateIso || sub.endDate ? formatDhakaDate(sub.endDateIso || sub.endDate) : "N/A"}</strong>
                       </div>
                       <div className="flex items-center justify-between text-[11px]">
@@ -791,7 +879,11 @@ export default function AdminPaymentsTab({
 
                     <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2">
                       <div className="text-[11px]">
-                        {isPaused ? (
+                        {isInactiveView ? (
+                          <span className="text-rose-500 dark:text-rose-400 font-bold flex items-center gap-1">
+                            <Ban className="w-3 h-3" /> Expired / Inactive
+                          </span>
+                        ) : isPaused ? (
                           <span className="text-rose-500 dark:text-rose-400 font-bold flex items-center gap-1">
                             <Pause className="w-3 h-3" /> Quota Paused
                           </span>
@@ -802,30 +894,55 @@ export default function AdminPaymentsTab({
                         )}
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => handleToggleSubscriptionPause(sub.id, !isPaused)}
-                        disabled={pausingSubId === sub.id}
-                        className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
-                          isPaused
-                            ? "bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 shadow-xs"
-                            : "bg-amber-600/15 hover:bg-amber-600/25 text-amber-600 dark:text-amber-400 border border-amber-500/30 shadow-xs"
-                        }`}
-                      >
-                        {pausingSubId === sub.id ? (
-                          <Loader2 className="w-3 h-3 animate-spin" />
-                        ) : isPaused ? (
-                          <>
-                            <Play className="w-3 h-3 fill-current" />
-                            <span>{language === "bn" ? "রিজিউম করুন" : "Resume Premium"}</span>
-                          </>
-                        ) : (
-                          <>
-                            <Pause className="w-3 h-3" />
-                            <span>{language === "bn" ? "পজ করুন" : "Pause Premium"}</span>
-                          </>
+                      <div className="flex items-center gap-1.5">
+                        {!isInactiveView && (
+                          <button
+                            type="button"
+                            onClick={() => handleToggleSubscriptionPause(sub.id, !isPaused)}
+                            disabled={pausingSubId === sub.id}
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50 ${
+                              isPaused
+                                ? "bg-emerald-600/15 hover:bg-emerald-600/25 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 shadow-xs"
+                                : "bg-amber-600/15 hover:bg-amber-600/25 text-amber-600 dark:text-amber-400 border border-amber-500/30 shadow-xs"
+                            }`}
+                          >
+                            {pausingSubId === sub.id ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : isPaused ? (
+                              <>
+                                <Play className="w-3 h-3 fill-current" />
+                                <span>{language === "bn" ? "রিজিউম করুন" : "Resume Premium"}</span>
+                              </>
+                            ) : (
+                              <>
+                                <Pause className="w-3 h-3" />
+                                <span>{language === "bn" ? "পজ করুন" : "Pause Premium"}</span>
+                              </>
+                            )}
+                          </button>
                         )}
-                      </button>
+
+                        {isSuperAdmin && (
+                          <button
+                            type="button"
+                            disabled={Boolean(processingQueueKeys[`sub-delete-${sub.id}`])}
+                            onClick={() =>
+                              openTypedDeleteModal({
+                                kind: "subscription",
+                                id: sub.id,
+                                title: sub.user?.name || "Student User",
+                                subtitle: `${sub.user?.email || ""} • ${sub.planType || "SUBSCRIPTION"} • TrxID: ${trxId}`,
+                                badge: isInactiveView ? "Inactive / Expired Subscription" : "Active Subscription",
+                              })
+                            }
+                            className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-500/15 hover:bg-rose-500/25 text-rose-500 border border-rose-500/30 flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50"
+                            title={language === "bn" ? "স্থায়ীভাবে ডিলিট করুন" : "Delete subscription history"}
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>{language === "bn" ? "ডিলিট" : "Delete"}</span>
+                          </button>
+                        )}
+                      </div>
                     </div>
                   </div>
                 );
@@ -835,17 +952,24 @@ export default function AdminPaymentsTab({
             <TablePagination
               currentPage={paymentPage}
               totalPages={totalPaymentPages}
-              totalItems={filteredSubscribers.length}
+              totalItems={totalFilteredSubCount}
               itemsPerPage={PAYMENT_PAGE_SIZE}
               onPageChange={setPaymentPage}
-              itemName="subscribers"
+              itemName={isInactiveView ? "inactive subscribers" : "subscribers"}
             />
           </div>
         ) : (
           <div className="p-16 text-center rounded-3xl bg-white dark:bg-[#0d1527] border border-slate-200 dark:border-slate-800 text-slate-500 text-xs">
-            {paymentSearch ? "No active subscribers match your search." : "No active premium subscribers found."}
+            {paymentSearch
+              ? isInactiveView
+                ? "No inactive or expired subscribers match your search."
+                : "No active subscribers match your search."
+              : isInactiveView
+              ? "No inactive or expired subscriber history records found."
+              : "No active premium subscribers found."}
           </div>
-        )
+        );
+        })()
       ) : paginatedPayments.length > 0 ? (
         <div className="space-y-3">
           {paginatedPayments.map((p) => {
@@ -946,15 +1070,58 @@ export default function AdminPaymentsTab({
                       </button>
                     </>
                   ) : isApproved ? (
-                    <span className="text-xs font-bold text-emerald-500 bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20 flex items-center gap-1">
-                      <Check className="w-3.5 h-3.5" />
-                      <span>Approved</span>
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-emerald-500 bg-emerald-500/10 px-3 py-1.5 rounded-xl border border-emerald-500/20 flex items-center gap-1">
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Approved</span>
+                      </span>
+                      {isSuperAdmin && (
+                        <button
+                          type="button"
+                          disabled={Boolean(processingQueueKeys[`payment-delete-${p.id}`])}
+                          onClick={() =>
+                            openTypedDeleteModal({
+                              kind: "payment",
+                              id: p.id,
+                              title: `${p.paymentMethod || ""} • ৳${p.amount} • ${p.planType || ""}`,
+                              subtitle: `${p.user?.name || "Student"} (${p.user?.email || ""}) • TrxID: ${p.transactionId || "N/A"}`,
+                              badge: "Approved Payment History",
+                            })
+                          }
+                          className="p-2 rounded-xl text-xs font-bold bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/25 transition-all cursor-pointer disabled:opacity-50"
+                          title={language === "bn" ? "পেমেন্ট রেকর্ড ডিলিট করুন" : "Delete payment history"}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
                   ) : (
-                    <span className="text-xs font-bold text-rose-400 bg-rose-500/10 px-3 py-1.5 rounded-xl border border-rose-500/20 flex items-center gap-1">
-                      <X className="w-3.5 h-3.5" />
-                      <span>Declined</span>
-                    </span>
+                    <div className="flex items-center gap-2">
+                      <span className="text-xs font-bold text-rose-400 bg-rose-500/10 px-3 py-1.5 rounded-xl border border-rose-500/20 flex items-center gap-1">
+                        <X className="w-3.5 h-3.5" />
+                        <span>Declined</span>
+                      </span>
+                      {isSuperAdmin && (
+                        <button
+                          type="button"
+                          disabled={Boolean(processingQueueKeys[`payment-delete-${p.id}`])}
+                          onClick={() =>
+                            openTypedDeleteModal({
+                              kind: "payment",
+                              id: p.id,
+                              title: `${p.paymentMethod || ""} • ৳${p.amount} • ${p.planType || ""}`,
+                              subtitle: `${p.user?.name || "Student"} (${p.user?.email || ""}) • TrxID: ${p.transactionId || "N/A"}`,
+                              badge: "Declined Payment History",
+                            })
+                          }
+                          className="px-3 py-1.5 rounded-xl text-xs font-bold bg-rose-600/15 hover:bg-rose-600/25 text-rose-400 border border-rose-500/35 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                          title={language === "bn" ? "ডিক্লাইন্ড হিস্ট্রি ডিলিট করুন" : "Delete declined history"}
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>{language === "bn" ? "ডিলিট" : "Delete"}</span>
+                        </button>
+                      )}
+                    </div>
                   )}
                 </div>
               </div>
@@ -977,6 +1144,118 @@ export default function AdminPaymentsTab({
             : paymentStatusFilter === "PENDING"
             ? "No pending subscription requests at this time."
             : "No payment records found in this category."}
+        </div>
+      )}
+
+      {isSuperAdmin && deleteTarget && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-md animate-in fade-in duration-150"
+          onClick={() => {
+            if (!isDeletingRecord) {
+              setDeleteTarget(null);
+              setDeleteConfirmInput("");
+            }
+          }}
+        >
+          <div
+            className="w-full max-w-md rounded-3xl bg-[#0d1527] border border-rose-500/30 shadow-2xl shadow-rose-950/50 p-6 space-y-5"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-11 h-11 rounded-2xl bg-rose-500/15 border border-rose-500/30 text-rose-400 flex items-center justify-center shrink-0">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+                <div>
+                  <span className="inline-block text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-rose-500/15 text-rose-400 border border-rose-500/25 mb-1">
+                    {deleteTarget.badge}
+                  </span>
+                  <h3 className="text-base font-black text-white">
+                    {language === "bn" ? "স্থায়ীভাবে ডিলিট নিশ্চিত করুন" : "Confirm Permanent Deletion"}
+                  </h3>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isDeletingRecord}
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteConfirmInput("");
+                }}
+                className="p-1.5 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/80 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-slate-900/80 border border-slate-800 space-y-1">
+              <p className="text-sm font-black text-white">{deleteTarget.title}</p>
+              <p className="text-xs text-slate-400 break-words">{deleteTarget.subtitle}</p>
+            </div>
+
+            <div className="space-y-2">
+              <label className="block text-xs font-bold text-slate-300">
+                {language === "bn" ? (
+                  <>
+                    ডিলিট সম্পন্ন করতে নিচের বক্সে{" "}
+                    <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono font-black">DELETE</span>{" "}
+                    লিখুন:
+                  </>
+                ) : (
+                  <>
+                    Type{" "}
+                    <span className="px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-300 font-mono font-black">DELETE</span>{" "}
+                    below to permanently remove this record from the database:
+                  </>
+                )}
+              </label>
+              <input
+                type="text"
+                autoFocus
+                value={deleteConfirmInput}
+                disabled={isDeletingRecord}
+                onChange={(e) => setDeleteConfirmInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && isDeleteConfirmReady && !isDeletingRecord) {
+                    void handleConfirmTypedDelete();
+                  } else if (e.key === "Escape" && !isDeletingRecord) {
+                    setDeleteTarget(null);
+                    setDeleteConfirmInput("");
+                  }
+                }}
+                placeholder="DELETE"
+                className="w-full px-3.5 py-2.5 rounded-xl bg-slate-950 border border-rose-500/40 text-sm font-mono font-bold text-white placeholder-slate-600 focus:outline-none focus:ring-2 focus:ring-rose-500"
+              />
+              <p className="text-[11px] text-rose-400/90">
+                {language === "bn"
+                  ? "সতর্কতা: এটি ডাটাবেজ থেকে স্থায়ীভাবে মুছে যাবে এবং ফিরিয়ে আনা যাবে না।"
+                  : "Warning: This action permanently deletes the record from the database and cannot be undone."}
+              </p>
+            </div>
+
+            <div className="flex items-center justify-end gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={isDeletingRecord}
+                onClick={() => {
+                  setDeleteTarget(null);
+                  setDeleteConfirmInput("");
+                }}
+                className="px-4 py-2 rounded-xl text-xs font-bold bg-slate-800 hover:bg-slate-700 text-slate-300 transition-colors cursor-pointer disabled:opacity-50"
+              >
+                {language === "bn" ? "বাতিল" : "Cancel"}
+              </button>
+              <button
+                type="button"
+                disabled={!isDeleteConfirmReady || isDeletingRecord}
+                onClick={() => void handleConfirmTypedDelete()}
+                className="px-4 py-2 rounded-xl text-xs font-black bg-rose-600 hover:bg-rose-500 disabled:bg-rose-950/60 disabled:text-rose-400/40 disabled:cursor-not-allowed text-white shadow-lg shadow-rose-600/25 flex items-center gap-1.5 transition-all cursor-pointer"
+              >
+                {isDeletingRecord ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Trash2 className="w-3.5 h-3.5" />}
+                <span>{isDeletingRecord ? "Deleting..." : language === "bn" ? "কনফার্ম ডিলিট" : "Confirm Delete"}</span>
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

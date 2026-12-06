@@ -23,10 +23,18 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
     @Query("UPDATE Subscription s SET s.pausedBy = null WHERE s.pausedBy.id = :userId")
     int clearPausedByUserId(@Param("userId") Long userId);
 
+    @Modifying
+    @Query("UPDATE Subscription s SET s.paymentRequest = null WHERE s.paymentRequest.id = :paymentRequestId")
+    int clearPaymentRequestId(@Param("paymentRequestId") Long paymentRequestId);
+
     @EntityGraph(attributePaths = {"user", "paymentRequest"})
     List<Subscription> findAllByOrderByStartDateDesc();
     @EntityGraph(attributePaths = {"user", "paymentRequest"})
+    List<Subscription> findAllByOrderByStartDateDescIdDesc();
+    @EntityGraph(attributePaths = {"user", "paymentRequest"})
     List<Subscription> findByActiveTrueOrderByStartDateDesc();
+    @EntityGraph(attributePaths = {"user", "paymentRequest"})
+    List<Subscription> findByActiveTrueOrderByStartDateDescIdDesc();
     @EntityGraph(attributePaths = {"user", "paymentRequest"})
     List<Subscription> findByUserIdOrderByStartDateDesc(Long userId);
     @EntityGraph(attributePaths = {"user"})

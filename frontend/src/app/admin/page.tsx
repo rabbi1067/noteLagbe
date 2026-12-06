@@ -464,10 +464,12 @@ export default function AdminDashboardPage() {
   const [teacherCategoryFilter, setTeacherCategoryFilter] = useState("ALL");
   const [reviewStatusFilter, setReviewStatusFilter] = useState<"ALL" | "PENDING" | "APPROVED" | "REJECTED">("PENDING");
 
-  // Subscription Payments & Active Subscribers States
-  const [paymentStatusFilter, setPaymentStatusFilter] = useState<"PENDING" | "APPROVED" | "REJECTED" | "ALL" | "SUBSCRIBERS" | "CAMPAIGNS">("PENDING");
+  // Subscription Payments & Active / Inactive Subscribers States
+  const [paymentStatusFilter, setPaymentStatusFilter] = useState<
+    "PENDING" | "APPROVED" | "REJECTED" | "ALL" | "SUBSCRIBERS" | "INACTIVE_SUBSCRIBERS" | "CAMPAIGNS"
+  >("PENDING");
   const [paymentSearch, setPaymentSearch] = useState("");
-  const [activeSubscribers, setActiveSubscribers] = useState<any[]>([]);
+  const [allSubscriptions, setAllSubscriptions] = useState<any[]>([]);
 
   // Flash Pricing Campaigns States (Super Admin)
   const [showCampaignModal, setShowCampaignModal] = useState(false);
@@ -1014,13 +1016,13 @@ export default function AdminDashboardPage() {
     setPausingSubId(id);
 
     // Optimistic UI update (0ms delay)
-    setActiveSubscribers((prev) =>
+    setAllSubscriptions((prev) =>
       prev.map((s) => (s.id === id ? { ...s, paused: nextPaused } : s))
     );
 
     try {
       const updated = await api.admin.toggleSubscriptionPause(id);
-      setActiveSubscribers((prev) =>
+      setAllSubscriptions((prev) =>
         prev.map((s) => (s.id === id ? { ...s, ...updated } : s))
       );
       toast.success(
@@ -1035,7 +1037,7 @@ export default function AdminDashboardPage() {
       notifyDataChanged("subscription", nextPaused ? "paused" : "resumed", id);
     } catch (err: any) {
       // Rollback on failure
-      setActiveSubscribers((prev) =>
+      setAllSubscriptions((prev) =>
         prev.map((s) => (s.id === id ? { ...s, paused: !nextPaused } : s))
       );
       toast.error(err.message || "Failed to update subscription pause status on server");
@@ -1599,12 +1601,12 @@ export default function AdminDashboardPage() {
             if (!isSuperAdmin) return;
             const [pData, subs, camps] = await Promise.all([
               api.admin.getPayments().catch(() => null),
-              api.admin.getSubscriptions(true).catch(() => null),
+              api.admin.getSubscriptions().catch(() => null),
               api.admin.getPricingCampaigns().catch(() => null),
             ]);
             if (Array.isArray(pData)) setPayments(pData);
             else loadedOk = false;
-            if (Array.isArray(subs)) setActiveSubscribers(subs);
+            if (Array.isArray(subs)) setAllSubscriptions(subs);
             if (Array.isArray(camps)) setPricingCampaigns(camps);
           } else if (groupKey === "contributions") {
             const cData = await api.admin.getContributions().catch(() => null);
@@ -1881,7 +1883,7 @@ export default function AdminDashboardPage() {
           shouldRefreshWaivers ? api.admin.getWaivers().catch(() => null) : Promise.resolve(null),
           api.admin.getReviews().catch(() => null),
           includeResources ? api.admin.getResources().catch(() => null) : Promise.resolve(null),
-          includeSubscribers && shouldRefreshPayments ? api.admin.getSubscriptions(true).catch(() => null) : Promise.resolve(null),
+          includeSubscribers && shouldRefreshPayments ? api.admin.getSubscriptions().catch(() => null) : Promise.resolve(null),
           shouldRefreshPayments ? api.admin.getPricingCampaigns().catch(() => null) : Promise.resolve(null),
         ]);
 
@@ -1895,7 +1897,7 @@ export default function AdminDashboardPage() {
         if (Array.isArray(wData)) setWaivers(wData);
         if (Array.isArray(revData)) setAdminReviews(revData);
         if (Array.isArray(resData)) setResources(resData);
-        if (Array.isArray(subData)) setActiveSubscribers(subData);
+        if (Array.isArray(subData)) setAllSubscriptions(subData);
         if (Array.isArray(campData)) setPricingCampaigns(campData);
       } finally {
         isRefreshingQueuesRef.current = false;
@@ -3551,6 +3553,9 @@ export default function AdminDashboardPage() {
       const updated = await api.admin.approvePayment(id, notes);
       applyStatusUpdate(setPayments, id, updated, "APPROVED");
       clearClientApiCache();
+      void api.admin.getSubscriptions().then((subs) => {
+        if (Array.isArray(subs)) setAllSubscriptions(subs);
+      }).catch(() => {});
       notifyDataChanged("payment", "approved", id);
       confetti({ particleCount: 75, spread: 80, origin: { y: 0.6 } });
       toast.success(
@@ -3575,6 +3580,54 @@ export default function AdminDashboardPage() {
       handleOpenRejectPaymentModal(found);
     } else {
       handleOpenRejectPaymentModal({ id });
+    }
+  };
+
+  const handleDeletePaymentRecord = async (paymentId: number) => {
+    if (!isSuperAdmin) return;
+    const actionKey = `payment-delete-${paymentId}`;
+    if (processingQueueKeysRef.current[actionKey]) return;
+    markSelfQueueMutation();
+    setQueueKeyBusy(actionKey, true);
+    try {
+      await api.admin.deletePayment(paymentId);
+      setPayments((prev) => prev.filter((p) => p.id !== paymentId));
+      clearClientApiCache();
+      notifyDataChanged("payment", "deleted", paymentId);
+      toast.success(
+        language === "bn"
+          ? "পেমেন্ট রেকর্ডটি ডাটাবেজ থেকে স্থায়ীভাবে ডিলিট করা হয়েছে।"
+          : "Payment history record permanently deleted from database."
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete payment record.");
+      throw err;
+    } finally {
+      setQueueKeyBusy(actionKey, false);
+    }
+  };
+
+  const handleDeleteSubscriptionRecord = async (subId: number) => {
+    if (!isSuperAdmin) return;
+    const actionKey = `sub-delete-${subId}`;
+    if (processingQueueKeysRef.current[actionKey]) return;
+    markSelfQueueMutation();
+    setQueueKeyBusy(actionKey, true);
+    try {
+      await api.admin.deleteSubscription(subId);
+      setAllSubscriptions((prev) => prev.filter((s) => s.id !== subId));
+      clearClientApiCache();
+      notifyDataChanged("subscription", "deleted", subId);
+      toast.success(
+        language === "bn"
+          ? "সাবস্ক্রিপশন রেকর্ডটি ডাটাবেজ থেকে স্থায়ীভাবে ডিলিট করা হয়েছে।"
+          : "Subscription record permanently deleted from database."
+      );
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to delete subscription record.");
+      throw err;
+    } finally {
+      setQueueKeyBusy(actionKey, false);
     }
   };
 
@@ -3707,7 +3760,7 @@ export default function AdminDashboardPage() {
       );
       confetti({ particleCount: 70, spread: 80, origin: { y: 0.6 } });
       toast.success("Financial waiver approved! Student granted 1-Semester 6 Course Unlocks.");
-      void api.admin.getSubscriptions(false).then((subs) => setActiveSubscribers(subs || [])).catch(() => {});
+      void api.admin.getSubscriptions().then((subs) => setAllSubscriptions(subs || [])).catch(() => {});
       notifyDataChanged("waiver", "approved", id);
     } catch (err: any) {
       setWaivers((prev) => prev.map((w) => (w.id === id ? targetItem : w)));
@@ -4569,10 +4622,71 @@ export default function AdminDashboardPage() {
   const approvedWaiversCount = useMemo(() => waivers.filter((w) => w.status === "APPROVED").length, [waivers]);
   const rejectedWaiversCount = useMemo(() => waivers.filter((w) => w.status === "REJECTED").length, [waivers]);
 
-  // Filtered Payments
+  const isSubscriptionActiveNow = (s: any, nowMs: number) => {
+    if (!s || s.active === false || s.expired === true) return false;
+    const endRaw = s.endDateIso || s.endDate;
+    if (endRaw) {
+      const endMs = new Date(endRaw).getTime();
+      if (!Number.isNaN(endMs) && endMs <= nowMs) return false;
+    }
+    return true;
+  };
+
+  const sortByDateAndIdDesc = (list: any[], primaryField: "createdAt" | "startDate") => {
+    const isoField = primaryField === "createdAt" ? "createdAtIso" : "startDateIso";
+    return [...list].sort((a, b) => {
+      const tA = new Date(a?.[isoField] || a?.[primaryField] || 0).getTime() || 0;
+      const tB = new Date(b?.[isoField] || b?.[primaryField] || 0).getTime() || 0;
+      if (tB !== tA) return tB - tA;
+      return (Number(b?.id) || 0) - (Number(a?.id) || 0);
+    });
+  };
+
+  const activeSubscribers = useMemo(() => {
+    const nowMs = renderNowMs > 0 ? renderNowMs : Date.now();
+    return sortByDateAndIdDesc(
+      allSubscriptions.filter((s) => isSubscriptionActiveNow(s, nowMs)),
+      "startDate"
+    );
+  }, [allSubscriptions, renderNowMs]);
+
+  const inactiveSubscribers = useMemo(() => {
+    const nowMs = renderNowMs > 0 ? renderNowMs : Date.now();
+    return sortByDateAndIdDesc(
+      allSubscriptions.filter((s) => !isSubscriptionActiveNow(s, nowMs)),
+      "startDate"
+    );
+  }, [allSubscriptions, renderNowMs]);
+
+  const matchesSubscriberSearch = (s: any, qRaw: string) => {
+    if (!qRaw.trim()) return true;
+    const q = qRaw.toLowerCase().trim();
+    const name = (s.user?.name || "").toLowerCase();
+    const email = (s.user?.email || "").toLowerCase();
+    const studentId = (s.user?.studentId || "").toLowerCase();
+    const phone = (s.senderPhone || s.paymentRequest?.senderPhone || s.user?.phone || "").toLowerCase();
+    const trx = (s.transactionId || s.paymentRequest?.transactionId || "").toLowerCase();
+    const plan = (s.planType || "").toLowerCase();
+    return (
+      name.includes(q) ||
+      email.includes(q) ||
+      studentId.includes(q) ||
+      phone.includes(q) ||
+      trx.includes(q) ||
+      plan.includes(q)
+    );
+  };
+
+  // Filtered Payments (strictly newest first DESC)
   const filteredPayments = useMemo(() => {
-    if (paymentStatusFilter === "SUBSCRIBERS" || (paymentStatusFilter as string) === "CAMPAIGNS") return [];
-    return payments.filter((p) => {
+    if (
+      paymentStatusFilter === "SUBSCRIBERS" ||
+      paymentStatusFilter === "INACTIVE_SUBSCRIBERS" ||
+      (paymentStatusFilter as string) === "CAMPAIGNS"
+    ) {
+      return [];
+    }
+    const matching = payments.filter((p) => {
       if (paymentStatusFilter !== "ALL") {
         if (p.status !== paymentStatusFilter) return false;
       }
@@ -4591,21 +4705,18 @@ export default function AdminDashboardPage() {
       }
       return true;
     });
+    return sortByDateAndIdDesc(matching, "createdAt");
   }, [payments, paymentStatusFilter, paymentSearch]);
 
-  // Filtered Active Subscribers
+  // Filtered Active Subscribers (strictly newest first DESC)
   const filteredSubscribers = useMemo(() => {
-    return activeSubscribers.filter((s) => {
-      if (!paymentSearch.trim()) return true;
-      const q = paymentSearch.toLowerCase().trim();
-      const name = (s.user?.name || "").toLowerCase();
-      const email = (s.user?.email || "").toLowerCase();
-      const studentId = (s.user?.studentId || "").toLowerCase();
-      const phone = (s.user?.phone || "").toLowerCase();
-      const plan = (s.planType || "").toLowerCase();
-      return name.includes(q) || email.includes(q) || studentId.includes(q) || phone.includes(q) || plan.includes(q);
-    });
+    return activeSubscribers.filter((s) => matchesSubscriberSearch(s, paymentSearch));
   }, [activeSubscribers, paymentSearch]);
+
+  // Filtered Inactive / Expired Subscribers (strictly newest first DESC)
+  const filteredInactiveSubscribers = useMemo(() => {
+    return inactiveSubscribers.filter((s) => matchesSubscriberSearch(s, paymentSearch));
+  }, [inactiveSubscribers, paymentSearch]);
 
   // Filtered Flash Campaigns
   const filteredCampaigns = useMemo(() => {
@@ -4626,6 +4737,8 @@ export default function AdminDashboardPage() {
         ? filteredCampaigns.length
         : paymentStatusFilter === "SUBSCRIBERS"
         ? filteredSubscribers.length
+        : paymentStatusFilter === "INACTIVE_SUBSCRIBERS"
+        ? filteredInactiveSubscribers.length
         : filteredPayments.length) / PAYMENT_PAGE_SIZE
     )
   );
@@ -4636,6 +4749,11 @@ export default function AdminDashboardPage() {
   );
 
   const paginatedSubscribers = filteredSubscribers.slice(
+    (paymentPage - 1) * PAYMENT_PAGE_SIZE,
+    paymentPage * PAYMENT_PAGE_SIZE
+  );
+
+  const paginatedInactiveSubscribers = filteredInactiveSubscribers.slice(
     (paymentPage - 1) * PAYMENT_PAGE_SIZE,
     paymentPage * PAYMENT_PAGE_SIZE
   );
@@ -7335,8 +7453,11 @@ export default function AdminDashboardPage() {
               totalApprovedRevenue={totalApprovedRevenue}
               payments={payments}
               activeSubscribers={activeSubscribers}
+              inactiveSubscribers={inactiveSubscribers}
               filteredSubscribers={filteredSubscribers}
               paginatedSubscribers={paginatedSubscribers}
+              filteredInactiveSubscribers={filteredInactiveSubscribers}
+              paginatedInactiveSubscribers={paginatedInactiveSubscribers}
               paymentStatusFilter={paymentStatusFilter}
               setPaymentStatusFilter={setPaymentStatusFilter}
               paymentPage={paymentPage}
@@ -7354,6 +7475,8 @@ export default function AdminDashboardPage() {
               processingQueueKeys={processingQueueKeys}
               handleOpenPaymentApproveModal={handleOpenPaymentApproveModal}
               handleOpenRejectPaymentModal={handleOpenRejectPaymentModal}
+              handleDeletePayment={handleDeletePaymentRecord}
+              handleDeleteSubscription={handleDeleteSubscriptionRecord}
             />
           )}
 

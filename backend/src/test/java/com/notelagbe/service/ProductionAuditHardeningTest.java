@@ -477,4 +477,95 @@ class ProductionAuditHardeningTest {
         inOrder.verify(subscriptionRepository).deleteByUserId(30L);
         inOrder.verify(userRepository).delete(targetAdmin);
     }
+
+    @Test
+    void superAdminDeletePaymentAndSubscriptionPreserveHistoryAndEnforceSecurity() throws Exception {
+        PaymentService paymentService = new PaymentService(
+                paymentRequestRepository,
+                subscriptionRepository,
+                unlockedCourseRepository,
+                courseRepository,
+                new ObjectMapper(),
+                notificationService,
+                createConfiguredEmailService(),
+                liveSyncService,
+                inputSanitizationService,
+                pricingCampaignService
+        );
+        ReflectionTestUtils.setField(paymentService, "cacheManager", cacheManager);
+
+        // 1. Delete rejected/approved payment clears subscription FK first then deletes
+        User student = new User();
+        student.setId(99L);
+        student.setEmail("student99@seu.edu.bd");
+        PaymentRequest rejectedPayment = new PaymentRequest();
+        rejectedPayment.setId(501L);
+        rejectedPayment.setUser(student);
+        rejectedPayment.setStatus(PaymentStatus.REJECTED);
+        rejectedPayment.setPlanType(PlanType.SEMESTER_1);
+        rejectedPayment.setAmount(99.0);
+        when(paymentRequestRepository.findByIdForUpdate(501L)).thenReturn(Optional.of(rejectedPayment));
+
+        PaymentRequest deletedPayment = paymentService.deletePaymentRequest(501L);
+        assertEquals(501L, deletedPayment.getId());
+        InOrder paymentDeleteOrder = inOrder(subscriptionRepository, paymentRequestRepository);
+        paymentDeleteOrder.verify(subscriptionRepository).clearPaymentRequestId(501L);
+        paymentDeleteOrder.verify(paymentRequestRepository).delete(rejectedPayment);
+        verify(liveSyncService).broadcast("payment", "deleted", 501L);
+
+        // 2. Deleting an inactive/expired subscription does not revoke active unlocks
+        Subscription expiredSub = new Subscription(student, PlanType.SEMESTER_1);
+        expiredSub.setId(701L);
+        expiredSub.setActive(false);
+        expiredSub.setEndDate(LocalDateTime.now().minusDays(2));
+        when(subscriptionRepository.findByIdForUpdate(701L)).thenReturn(Optional.of(expiredSub));
+
+        paymentService.deleteSubscription(701L);
+        verify(subscriptionRepository).delete(expiredSub);
+        verify(unlockedCourseRepository, never()).deleteByUserIdAndSourceIn(anyLong(), anyCollection());
+        verify(liveSyncService).broadcast("subscription", "deleted", 701L);
+
+        // 3. Deleting an active subscription revokes quota unlocks when no other active sub exists
+        Subscription activeSub = new Subscription(student, PlanType.SEMESTER_1);
+        activeSub.setId(702L);
+        activeSub.setActive(true);
+        activeSub.setEndDate(LocalDateTime.now().plusDays(45));
+        when(subscriptionRepository.findByIdForUpdate(702L)).thenReturn(Optional.of(activeSub));
+        when(subscriptionRepository.findByUserIdAndActiveTrueAndEndDateAfter(eq(99L), any(LocalDateTime.class)))
+                .thenReturn(List.of(activeSub));
+
+        paymentService.deleteSubscription(702L);
+        verify(unlockedCourseRepository).deleteByUserIdAndSourceIn(
+                eq(99L),
+                argThat(sources -> sources.contains(UnlockSource.PURCHASED_QUOTA)
+                        && sources.contains(UnlockSource.YEAR_UNLIMITED))
+        );
+        verify(subscriptionRepository).delete(activeSub);
+        verify(liveSyncService).broadcast("subscription", "deleted", 702L);
+
+        // 4. All subscriptions query preserves inactive + active in strict DESC order
+        when(subscriptionRepository.findAllByOrderByStartDateDescIdDesc()).thenReturn(List.of(activeSub, expiredSub));
+        when(unlockedCourseRepository.findByUserIdIn(anyCollection())).thenReturn(Collections.emptyList());
+        List<Subscription> allSubs = paymentService.getSubscriptions(false);
+        assertEquals(2, allSubs.size());
+        verify(subscriptionRepository).findAllByOrderByStartDateDescIdDesc();
+
+        // 5. Controller endpoints strictly enforce ROLE_SUPER_ADMIN
+        var delPayMethod = com.notelagbe.controller.AdminController.class.getMethod(
+                "deletePaymentRequest",
+                Long.class,
+                com.notelagbe.security.CustomUserDetails.class
+        );
+        var delSubMethod = com.notelagbe.controller.AdminController.class.getMethod(
+                "deleteSubscription",
+                Long.class,
+                com.notelagbe.security.CustomUserDetails.class
+        );
+        var payAuth = delPayMethod.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        var subAuth = delSubMethod.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class);
+        assertNotNull(payAuth);
+        assertNotNull(subAuth);
+        assertEquals("hasRole('SUPER_ADMIN')", payAuth.value());
+        assertEquals("hasRole('SUPER_ADMIN')", subAuth.value());
+    }
 }

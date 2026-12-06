@@ -852,6 +852,46 @@ public class AdminController {
         return ResponseEntity.ok(p);
     }
 
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @DeleteMapping("/payments/{id}")
+    public ResponseEntity<Map<String, Object>> deletePaymentRequest(
+            @PathVariable Long id,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        User actor = resolveActor(userDetails);
+        PaymentRequest deleted = paymentService.deletePaymentRequest(id);
+        String planLabel = deleted.getPlanType() != null ? deleted.getPlanType().name() : "PLAN";
+        String trxLabel = deleted.getTransactionId() != null ? deleted.getTransactionId() : "N/A";
+        String statusLabel = deleted.getStatus() != null ? deleted.getStatus().name() : "UNKNOWN";
+        logAdminAction(actor, "PAYMENT_DELETE", "BILLING",
+                formatActorPrefix(actor) + " permanently deleted " + statusLabel + " Payment #" + id
+                        + " [" + planLabel + " • ৳" + Math.round(deleted.getAmount())
+                        + " • Trx: " + trxLabel + "] for " + formatStudentLabel(deleted.getUser()));
+        evictAnalyticsCache();
+        return ResponseEntity.ok(Map.of(
+                "message", "Payment record deleted permanently",
+                "id", id
+        ));
+    }
+
+    @PreAuthorize("hasRole('SUPER_ADMIN')")
+    @DeleteMapping("/subscriptions/{id}")
+    public ResponseEntity<Map<String, Object>> deleteSubscription(
+            @PathVariable Long id,
+            @AuthenticationPrincipal CustomUserDetails userDetails) {
+        User actor = resolveActor(userDetails);
+        Subscription deleted = paymentService.deleteSubscription(id);
+        String planLabel = deleted.getPlanType() != null ? deleted.getPlanType().name() : "PLAN";
+        String stateLabel = (deleted.isActive() && !deleted.isExpired()) ? "ACTIVE" : "INACTIVE/EXPIRED";
+        logAdminAction(actor, "SUBSCRIPTION_DELETE", "BILLING",
+                formatActorPrefix(actor) + " permanently deleted " + stateLabel + " Subscription #" + id
+                        + " [" + planLabel + "] for " + formatStudentLabel(deleted.getUser()));
+        evictAnalyticsCache();
+        return ResponseEntity.ok(Map.of(
+                "message", "Subscription record deleted permanently",
+                "id", id
+        ));
+    }
+
     // ==========================================
     // Pricing Flash Campaigns Management (Admin & Super Admin)
     // ==========================================

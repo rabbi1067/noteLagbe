@@ -160,9 +160,9 @@ public class PaymentService {
 
     public List<PaymentRequest> getPayments(PaymentStatus status) {
         if (status != null) {
-            return paymentRequestRepository.findByStatusOrderByCreatedAtDesc(status);
+            return paymentRequestRepository.findByStatusOrderByCreatedAtDescIdDesc(status);
         }
-        return paymentRequestRepository.findAllByOrderByCreatedAtDesc();
+        return paymentRequestRepository.findAllByOrderByCreatedAtDescIdDesc();
     }
 
     public List<PaymentRequest> getUserPayments(Long userId) {
@@ -171,10 +171,10 @@ public class PaymentService {
 
     public List<Subscription> getSubscriptions(Boolean activeOnly) {
         List<Subscription> filtered = Boolean.TRUE.equals(activeOnly)
-                ? subscriptionRepository.findByActiveTrueOrderByStartDateDesc().stream()
+                ? subscriptionRepository.findByActiveTrueOrderByStartDateDescIdDesc().stream()
                         .filter(s -> s.isActive() && !s.isExpired())
                         .toList()
-                : subscriptionRepository.findAllByOrderByStartDateDesc();
+                : subscriptionRepository.findAllByOrderByStartDateDescIdDesc();
 
         if (filtered.isEmpty()) {
             return filtered;
@@ -450,5 +450,47 @@ public class PaymentService {
 
         liveSyncService.broadcast("payment", "rejected", saved.getId());
         return saved;
+    }
+
+    /**
+     * Permanently deletes a payment request record (Super Admin action).
+     * Unlinks any referencing Subscription FK first so approved or rejected payment history can be pruned cleanly.
+     */
+    @Transactional
+    public PaymentRequest deletePaymentRequest(Long paymentId) {
+        PaymentRequest payment = paymentRequestRepository.findByIdForUpdate(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment request not found"));
+        subscriptionRepository.clearPaymentRequestId(paymentId);
+        paymentRequestRepository.delete(payment);
+        evictPaymentCaches();
+        liveSyncService.broadcast("payment", "deleted", paymentId);
+        return payment;
+    }
+
+    /**
+     * Permanently deletes a subscription record (Super Admin action).
+     * If deleting a currently active subscription, cleans up quota-based course unlocks unless another active subscription covers the student.
+     */
+    @Transactional
+    public Subscription deleteSubscription(Long subscriptionId) {
+        Subscription sub = subscriptionRepository.findByIdForUpdate(subscriptionId)
+                .orElseThrow(() -> new ResourceNotFoundException("Subscription not found"));
+        if (sub.isActive() && !sub.isExpired() && sub.getUser() != null) {
+            LocalDateTime now = LocalDateTime.now();
+            boolean hasOtherActiveSub = subscriptionRepository
+                    .findByUserIdAndActiveTrueAndEndDateAfter(sub.getUser().getId(), now)
+                    .stream()
+                    .anyMatch(other -> !other.getId().equals(subscriptionId));
+            if (!hasOtherActiveSub) {
+                unlockedCourseRepository.deleteByUserIdAndSourceIn(
+                        sub.getUser().getId(),
+                        List.of(UnlockSource.PURCHASED_QUOTA, UnlockSource.YEAR_UNLIMITED)
+                );
+            }
+        }
+        subscriptionRepository.delete(sub);
+        evictPaymentCaches();
+        liveSyncService.broadcast("subscription", "deleted", subscriptionId);
+        return sub;
     }
 }

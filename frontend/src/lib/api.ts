@@ -1255,10 +1255,14 @@ export const api = {
       request<any>(`/admin/payments/${id}/approve`, { method: "POST", body: JSON.stringify({ notes }) }),
     rejectPayment: (id: number, notes?: string) =>
       request<any>(`/admin/payments/${id}/reject`, { method: "POST", body: JSON.stringify({ notes }) }),
+    deletePayment: (id: number) =>
+      request<any>(`/admin/payments/${id}`, { method: "DELETE" }),
     getSubscriptions: (active?: boolean) =>
       request<any[]>(`/admin/subscriptions${active !== undefined ? `?active=${active}` : ""}`),
     toggleSubscriptionPause: (id: number) =>
       request<any>(`/admin/subscriptions/${id}/toggle-pause`, { method: "POST" }),
+    deleteSubscription: (id: number) =>
+      request<any>(`/admin/subscriptions/${id}`, { method: "DELETE" }),
 
     // Pricing Flash Campaigns (Super Admin)
     getPricingCampaigns: () => request<any[]>("/admin/pricing/campaigns"),
