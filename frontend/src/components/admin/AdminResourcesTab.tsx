@@ -650,7 +650,7 @@ export default function AdminResourcesTab({
                           <button type="button" onClick={() => openCourseVideoModal(r.teacher?.id, r.course?.code)} className="p-2 rounded-xl text-slate-500 hover:text-red-600 hover:bg-red-500/10 dark:text-slate-400 dark:hover:text-red-400 dark:hover:bg-red-950/40 transition-colors cursor-pointer" title={`Manage Video Lecture for ${r.course?.code || "Course"} (${r.teacher?.name || "Faculty"})`}>
                             <Video className="w-4 h-4" />
                           </button>
-                          {isSuperAdmin && onOpenFacebookShare && (
+                          {isSuperAdmin && onOpenFacebookShare ? (
                             <button
                               type="button"
                               onClick={() => onOpenFacebookShare(r)}
@@ -668,6 +668,12 @@ export default function AdminResourcesTab({
                                 <span className="absolute top-1 right-1 w-1.5 h-1.5 rounded-full bg-emerald-500" />
                               )}
                             </button>
+                          ) : (
+                            (r.fileUrl || r.id) && (
+                              <button type="button" onClick={() => setViewingResource(r)} className="p-2 rounded-xl text-slate-500 hover:text-blue-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-blue-400 dark:hover:bg-slate-800 transition-colors cursor-pointer" title="View, Rotate & Fix Orientation">
+                                <Eye className="w-4 h-4" />
+                              </button>
+                            )
                           )}
                           <button onClick={() => openEditResourceModal(r)} className="p-2 rounded-xl text-slate-500 hover:text-amber-600 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-amber-400 dark:hover:bg-slate-800 transition-colors" title="Edit Material">
                             <Edit3 className="w-4 h-4" />

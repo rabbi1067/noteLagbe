@@ -64,9 +64,11 @@ public class Resource {
 
     private LocalDateTime createdAt = LocalDateTime.now();
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     @Column(length = 128)
     private String fbPostId;
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private LocalDateTime fbPostedAt;
 
     public Resource() {}
@@ -135,11 +137,29 @@ public class Resource {
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public String getFbPostId() { return fbPostId; }
     public void setFbPostId(String fbPostId) { this.fbPostId = fbPostId; }
 
+    @com.fasterxml.jackson.annotation.JsonIgnore
     public LocalDateTime getFbPostedAt() { return fbPostedAt; }
     public void setFbPostedAt(LocalDateTime fbPostedAt) { this.fbPostedAt = fbPostedAt; }
+
+    private static boolean isCurrentUserSuperAdmin() {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (auth == null || auth.getAuthorities() == null) return false;
+        return auth.getAuthorities().stream().anyMatch(a -> "ROLE_SUPER_ADMIN".equals(a.getAuthority()));
+    }
+
+    @com.fasterxml.jackson.annotation.JsonProperty("fbPostId")
+    public String getVisibleFbPostId() {
+        return isCurrentUserSuperAdmin() ? fbPostId : null;
+    }
+
+    @com.fasterxml.jackson.annotation.JsonProperty("fbPostedAt")
+    public LocalDateTime getVisibleFbPostedAt() {
+        return isCurrentUserSuperAdmin() ? fbPostedAt : null;
+    }
 
     @com.fasterxml.jackson.annotation.JsonProperty("contributorName")
     public String getContributorName() {
