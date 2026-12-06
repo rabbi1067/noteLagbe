@@ -4,3 +4,17 @@ tools/
 .idea
 target/
 node_modules/
+.env
+.env.*
+*.env
+backend/uploads/
+uploads/
+application-*.properties
+*.yml
+*.yaml
+*.pem
+*.key
+*.p12
+*.log
+*.mv.db
+*.trace.db
