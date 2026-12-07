@@ -39,7 +39,7 @@ export default function AdminAdvisingManager() {
   const { language } = useLanguage();
   const [semester, setSemester] = useState<string>(() => getCurrentAcademicSemester());
   const [availableSemesters, setAvailableSemesters] = useState<string[]>(() =>
-    getLatestAcademicSemesters()
+    getLatestAcademicSemesters(new Date(), 3)
   );
   const [loading, setLoading] = useState<boolean>(true);
   const [uploading, setUploading] = useState<boolean>(false);
@@ -86,9 +86,9 @@ export default function AdminAdvisingManager() {
       if (res) {
         setData(res);
         if (res.availableSemesters && res.availableSemesters.length > 0) {
-          const merged = Array.from(new Set([...getLatestAcademicSemesters(), ...res.availableSemesters]))
+          const merged = Array.from(new Set([...getLatestAcademicSemesters(new Date(), 3), ...res.availableSemesters]))
             .sort((a, b) => getAcademicSemesterRank(b) - getAcademicSemesterRank(a))
-            .slice(0, 6);
+            .slice(0, 3);
           setAvailableSemesters(merged);
         }
       }
@@ -133,9 +133,9 @@ export default function AdminAdvisingManager() {
               const r = getAcademicSemesterRank(s);
               return r >= 0 && r <= currentRank;
             });
-            return Array.from(new Set([...getLatestAcademicSemesters(), ...validCal, ...prev]))
+            return Array.from(new Set([...getLatestAcademicSemesters(new Date(), 3), ...validCal, ...prev]))
               .sort((a, b) => getAcademicSemesterRank(b) - getAcademicSemesterRank(a))
-              .slice(0, 6);
+              .slice(0, 3);
           });
         }
       })

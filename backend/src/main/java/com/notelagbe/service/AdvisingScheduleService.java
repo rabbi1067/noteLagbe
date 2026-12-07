@@ -67,18 +67,19 @@ public class AdvisingScheduleService {
     }
 
     /**
-     * Returns the latest 6 semesters (2-year rolling window) ending at the current semester,
-     * newest first (e.g. Fall 2026 -> Spring 2025; shifts forward automatically every semester).
+     * Returns the latest 3 semesters (1-year rolling window) ending at the current semester,
+     * newest first (e.g. Fall 2026 -> [Fall 2026, Summer 2026, Spring 2026];
+     * in Spring 2027 -> [Spring 2027, Fall 2026, Summer 2026]).
      */
-    public static List<String> getLatestSixSemesters() {
+    public static List<String> getLatestOneYearSemesters() {
         String current = getCurrentAcademicSemester();
         String[] parts = current.split("\\s+");
         String[] seasons = {"Spring", "Summer", "Fall"};
         int seasonIdx = "Spring".equalsIgnoreCase(parts[0]) ? 0 : ("Summer".equalsIgnoreCase(parts[0]) ? 1 : 2);
         int year = Integer.parseInt(parts[1]);
 
-        List<String> list = new ArrayList<>(6);
-        for (int i = 0; i < 6; i++) {
+        List<String> list = new ArrayList<>(3);
+        for (int i = 0; i < 3; i++) {
             list.add(seasons[seasonIdx] + " " + year);
             seasonIdx--;
             if (seasonIdx < 0) {
@@ -107,20 +108,20 @@ public class AdvisingScheduleService {
     }
 
     /**
-     * Automatically removes sections belonging to semesters older than the latest 6-semester (2-year) rolling window.
+     * Automatically removes sections belonging to semesters older than the latest 3-semester (1-year) rolling window.
      */
     @Transactional
     public void pruneExpiredSemesters() {
         try {
-            List<String> latestSix = getLatestSixSemesters();
-            int minAllowedRank = getSemesterRank(latestSix.get(latestSix.size() - 1));
+            List<String> latestThree = getLatestOneYearSemesters();
+            int minAllowedRank = getSemesterRank(latestThree.get(latestThree.size() - 1));
             List<String> dbSemesters = sectionRepository.findDistinctSemesters();
             for (String sem : dbSemesters) {
                 int rank = getSemesterRank(sem);
                 if (rank >= 0 && rank < minAllowedRank) {
                     int deleted = sectionRepository.deleteBySemester(sem);
                     if (deleted > 0) {
-                        log.info("Auto-purged {} sections for expired semester {} (outside 6-semester 2-year window)", deleted, sem);
+                        log.info("Auto-purged {} sections for expired semester {} (outside 3-semester 1-year window)", deleted, sem);
                     }
                 }
             }
@@ -130,11 +131,11 @@ public class AdvisingScheduleService {
     }
 
     /**
-     * Builds the ordered list of the 6 latest semesters (2-year window) for UI selectors.
+     * Builds the ordered list of the 3 latest semesters (1-year window) for UI selectors.
      */
     private List<String> resolveAvailableSemesters() {
-        List<String> latestSix = getLatestSixSemesters();
-        Set<String> combined = new LinkedHashSet<>(latestSix);
+        List<String> latestThree = getLatestOneYearSemesters();
+        Set<String> combined = new LinkedHashSet<>(latestThree);
         int currentRank = getSemesterRank(getCurrentAcademicSemester());
         for (String sem : sectionRepository.findDistinctSemesters()) {
             int rank = getSemesterRank(sem);
@@ -144,7 +145,7 @@ public class AdvisingScheduleService {
         }
         return combined.stream()
                 .sorted((a, b) -> Integer.compare(getSemesterRank(b), getSemesterRank(a)))
-                .limit(6)
+                .limit(3)
                 .collect(Collectors.toList());
     }
 
@@ -338,8 +339,9 @@ public class AdvisingScheduleService {
     /**
      * Admin: Retrieves the official Master Table catalog with available semesters and metadata
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public Map<String, Object> getAdminMasterCatalog(String semester) {
+        pruneExpiredSemesters();
         String currentSem = getCurrentAcademicSemester();
         String targetSemester = (semester != null && !semester.trim().isEmpty()) ? semester.trim() : currentSem;
         List<OfferedSection> list = sectionRepository.findBySemesterOrderByCourseCodeAscSectionNumberAsc(targetSemester);
@@ -375,8 +377,9 @@ public class AdvisingScheduleService {
     /**
      * Retrieves all active offered sections grouped by course code
      */
-    @Transactional(readOnly = true)
+    @Transactional
     public Map<String, Object> getSectionsCatalog(String semester) {
+        pruneExpiredSemesters();
         String currentSem = getCurrentAcademicSemester();
         String targetSemester = (semester != null && !semester.trim().isEmpty()) ? semester.trim() : currentSem;
         List<OfferedSection> list = sectionRepository.findBySemesterOrderByCourseCodeAscSectionNumberAsc(targetSemester);
