@@ -1370,4 +1370,31 @@ class ProductionAuditHardeningTest {
         assertEquals("hasRole('SUPER_ADMIN')",
                 fbPubMethod.getAnnotation(org.springframework.security.access.prepost.PreAuthorize.class).value());
     }
+
+    @Test
+    void advisingCatalogDefaultsToActiveAcademicSemesterAndStaysEmptyWithoutAutoSeedingSpringData() {
+        String activeSem = AdvisingScheduleService.getCurrentAcademicSemester();
+        assertNotNull(activeSem);
+        assertTrue(activeSem.matches("^(Spring|Summer|Fall)\\s+20\\d{2}$"));
+
+        AdvisingScheduleService svc = new AdvisingScheduleService(offeredSectionRepository, new ObjectMapper());
+
+        // Startup init must NOT seed past Spring 2026 sections
+        svc.initDefaultAdvisingData();
+        verify(offeredSectionRepository, never()).save(any());
+        verify(offeredSectionRepository, never()).saveAll(any());
+
+        // When no sections are uploaded for active semester, catalog returns 0 sections / 0 courses
+        when(offeredSectionRepository.findBySemesterOrderByCourseCodeAscSectionNumberAsc(activeSem))
+                .thenReturn(Collections.emptyList());
+        when(offeredSectionRepository.findDistinctSemesters()).thenReturn(List.of("Spring 2026"));
+
+        Map<String, Object> adminCatalog = svc.getAdminMasterCatalog(null);
+        assertEquals(activeSem, adminCatalog.get("semester"));
+        assertEquals(0, adminCatalog.get("totalSections"));
+        assertEquals(0, adminCatalog.get("totalCourses"));
+
+        // Legacy Spring 2026 seed reset cannot pollute Fall 2026 or future semesters
+        assertThrows(IllegalArgumentException.class, () -> svc.resetToDefaultCatalog("Fall 2026"));
+    }
 }

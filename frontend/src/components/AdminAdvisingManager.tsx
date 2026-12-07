@@ -5,6 +5,7 @@ import { api } from "@/lib/api";
 import { useLanguage } from "@/context/LanguageContext";
 import { formatTime12 } from "@/components/SmartAdvisingRoutineTool";
 import { getSeuCourseTitle } from "@/data/seuCourseTitles";
+import { getCurrentAcademicSemester, getRollingAcademicSemesters } from "@/lib/academicSemester";
 import {
   Upload,
   Calendar,
@@ -32,12 +33,10 @@ import { toast } from "sonner";
 
 export default function AdminAdvisingManager() {
   const { language } = useLanguage();
-  const [semester, setSemester] = useState<string>("Spring 2026");
-  const [availableSemesters, setAvailableSemesters] = useState<string[]>([
-    "Spring 2026",
-    "Summer 2026",
-    "Fall 2026",
-  ]);
+  const [semester, setSemester] = useState<string>(() => getCurrentAcademicSemester());
+  const [availableSemesters, setAvailableSemesters] = useState<string[]>(() =>
+    getRollingAcademicSemesters()
+  );
   const [loading, setLoading] = useState<boolean>(true);
   const [uploading, setUploading] = useState<boolean>(false);
   const [purging, setPurging] = useState<boolean>(false);
@@ -51,7 +50,7 @@ export default function AdminAdvisingManager() {
   const [newSemesterInput, setNewSemesterInput] = useState<string>("");
 
   // Upload modal inputs (Dual-mode: File or Direct Text/HTML Paste)
-  const [uploadSemester, setUploadSemester] = useState<string>("Spring 2026");
+  const [uploadSemester, setUploadSemester] = useState<string>(() => getCurrentAcademicSemester());
   const [replaceExisting, setReplaceExisting] = useState<boolean>(true);
   const [uploadTab, setUploadTab] = useState<"file" | "paste">("file");
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -66,7 +65,7 @@ export default function AdminAdvisingManager() {
     sections?: any[];
     faculties: string[];
   }>({
-    semester: "Spring 2026",
+    semester: getCurrentAcademicSemester(),
     totalSections: 0,
     totalCourses: 0,
     courses: {},
@@ -83,7 +82,7 @@ export default function AdminAdvisingManager() {
       if (res) {
         setData(res);
         if (res.availableSemesters && res.availableSemesters.length > 0) {
-          const merged = Array.from(new Set([...res.availableSemesters, "Spring 2026", "Summer 2026", "Fall 2026"]));
+          const merged = Array.from(new Set([...getRollingAcademicSemesters(), ...res.availableSemesters]));
           setAvailableSemesters(merged);
         }
       }
@@ -104,6 +103,34 @@ export default function AdminAdvisingManager() {
     fetchCatalog();
     setUploadSemester(semester);
   }, [semester]);
+
+  // Auto-sync semester options from Student Tools Academic Calendar API (/api/academic-calendar)
+  useEffect(() => {
+    let active = true;
+    fetch("/api/academic-calendar", { cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((cal) => {
+        if (!active || !cal) return;
+        const calSemesters: string[] = [];
+        if (Array.isArray(cal.semesters)) {
+          for (const s of cal.semesters) {
+            const label = typeof s === "string" ? s : s?.name || s?.semester;
+            if (label && /^(Spring|Summer|Fall)\s+20\d{2}$/i.test(String(label).trim())) {
+              calSemesters.push(String(label).trim());
+            }
+          }
+        }
+        if (calSemesters.length > 0) {
+          setAvailableSemesters((prev) =>
+            Array.from(new Set([...getRollingAcademicSemesters(), ...calSemesters, ...prev]))
+          );
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
 
   // Handle Complete Master Catalog Purge (Remove all sections for current semester)
   const handlePurgeSemesterCatalog = async () => {
@@ -388,16 +415,18 @@ export default function AdminAdvisingManager() {
               <span>{purging ? "Purging..." : `Clear ${semester} Catalog`}</span>
             </button>
 
-            {/* Reset to Default 62 SEU Sections */}
-            <button
-              onClick={handleResetDefault}
-              disabled={resetting}
-              className="px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
-              title="Restore official 62 Spring 2026 sections from seed data"
-            >
-              <RotateCcw className={`w-3.5 h-3.5 ${resetting ? "animate-spin" : ""}`} />
-              <span>Restore Default 62</span>
-            </button>
+            {/* Reset to Default 62 SEU Sections (Legacy Spring 2026 only) */}
+            {semester === "Spring 2026" && (
+              <button
+                onClick={handleResetDefault}
+                disabled={resetting}
+                className="px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                title="Restore official 62 Spring 2026 sections from seed data"
+              >
+                <RotateCcw className={`w-3.5 h-3.5 ${resetting ? "animate-spin" : ""}`} />
+                <span>Restore Default 62</span>
+              </button>
+            )}
 
             {/* Refresh Button */}
             <button

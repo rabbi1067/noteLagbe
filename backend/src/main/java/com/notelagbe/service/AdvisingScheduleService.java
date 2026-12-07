@@ -15,6 +15,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.time.ZoneId;
+import java.time.ZonedDateTime;
 import java.util.*;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -24,7 +26,19 @@ import java.util.stream.Collectors;
 public class AdvisingScheduleService {
 
     private static final Logger log = LoggerFactory.getLogger(AdvisingScheduleService.class);
-    private static final String DEFAULT_SEMESTER = "Spring 2026";
+
+    public static String getCurrentAcademicSemester() {
+        ZonedDateTime now = ZonedDateTime.now(ZoneId.of("Asia/Dhaka"));
+        int year = now.getYear();
+        int month = now.getMonthValue(); // 1-12
+        if (month <= 4) {
+            return "Spring " + year;
+        } else if (month <= 8) {
+            return "Summer " + year;
+        } else {
+            return "Fall " + year;
+        }
+    }
 
     private final OfferedSectionRepository sectionRepository;
     private final ObjectMapper objectMapper;
@@ -36,15 +50,9 @@ public class AdvisingScheduleService {
 
     @PostConstruct
     public void initDefaultAdvisingData() {
-        try {
-            long count = sectionRepository.countBySemester(DEFAULT_SEMESTER);
-            if (count < 60) {
-                log.info("Offered sections count is {} (< 60), seeding verified Southeast University advising catalog...", count);
-                seedDefaultSections();
-            }
-        } catch (Exception e) {
-            log.warn("Advising catalog pre-seeding skipped: {}", e.getMessage());
-        }
+        // Intentionally do NOT auto-seed past-semester sections into a new/empty academic semester.
+        // Active semester defaults to getCurrentAcademicSemester() and remains empty until an admin uploads its UMS .html table.
+        log.info("Advising catalog initialized for current academic semester: {}", getCurrentAcademicSemester());
     }
 
     /**
@@ -74,7 +82,7 @@ public class AdvisingScheduleService {
             throw new IllegalArgumentException("HTML content cannot be empty.");
         }
 
-        String targetSemester = (semester != null && !semester.trim().isEmpty()) ? semester.trim() : DEFAULT_SEMESTER;
+        String targetSemester = (semester != null && !semester.trim().isEmpty()) ? semester.trim() : getCurrentAcademicSemester();
         boolean isAdmin = uploader != null && (uploader.getRole().name().contains("ADMIN") || uploader.getRole().name().contains("MANAGER"));
 
         if (isAdmin) {
@@ -111,7 +119,7 @@ public class AdvisingScheduleService {
             throw new IllegalArgumentException("HTML content cannot be empty.");
         }
 
-        String targetSemester = (semester != null && !semester.trim().isEmpty()) ? semester.trim() : DEFAULT_SEMESTER;
+        String targetSemester = (semester != null && !semester.trim().isEmpty()) ? semester.trim() : getCurrentAcademicSemester();
         Long uploaderId = adminUser != null ? adminUser.getId() : null;
 
         if (replaceExisting) {
@@ -187,7 +195,7 @@ public class AdvisingScheduleService {
      */
     @Transactional
     public Map<String, Object> purgeMasterCatalog(String semester) {
-        String targetSemester = (semester != null && !semester.trim().isEmpty()) ? semester.trim() : DEFAULT_SEMESTER;
+        String targetSemester = (semester != null && !semester.trim().isEmpty()) ? semester.trim() : getCurrentAcademicSemester();
         int deleted = sectionRepository.deleteMasterSectionsBySemester(targetSemester);
         log.info("Admin purged {} master advising sections for semester {}", deleted, targetSemester);
         Map<String, Object> res = new HashMap<>();
@@ -218,7 +226,10 @@ public class AdvisingScheduleService {
      */
     @Transactional
     public Map<String, Object> resetToDefaultCatalog(String semester) {
-        String targetSemester = DEFAULT_SEMESTER;
+        String targetSemester = (semester != null && !semester.trim().isEmpty()) ? semester.trim() : "Spring 2026";
+        if (!"Spring 2026".equalsIgnoreCase(targetSemester)) {
+            throw new IllegalArgumentException("Legacy seed catalog is only available for Spring 2026.");
+        }
         sectionRepository.deleteMasterSectionsBySemester(targetSemester);
         seedDefaultSections();
         long count = sectionRepository.countMasterSectionsBySemester(targetSemester);
@@ -234,7 +245,8 @@ public class AdvisingScheduleService {
      */
     @Transactional(readOnly = true)
     public Map<String, Object> getAdminMasterCatalog(String semester) {
-        String targetSemester = (semester != null && !semester.trim().isEmpty()) ? semester.trim() : DEFAULT_SEMESTER;
+        String currentSem = getCurrentAcademicSemester();
+        String targetSemester = (semester != null && !semester.trim().isEmpty()) ? semester.trim() : currentSem;
         List<OfferedSection> list = sectionRepository.findBySemesterOrderByCourseCodeAscSectionNumberAsc(targetSemester);
 
         // Strictly filter to official master sections (ADMIN or SYSTEM)
@@ -252,9 +264,9 @@ public class AdvisingScheduleService {
                 .sorted()
                 .collect(Collectors.toList());
 
-        List<String> distinctSemesters = sectionRepository.findDistinctSemesters();
-        if (distinctSemesters.isEmpty()) {
-            distinctSemesters = List.of(DEFAULT_SEMESTER);
+        List<String> distinctSemesters = new ArrayList<>(sectionRepository.findDistinctSemesters());
+        if (!distinctSemesters.contains(currentSem)) {
+            distinctSemesters.add(0, currentSem);
         }
 
         Map<String, Object> response = new HashMap<>();
@@ -273,7 +285,8 @@ public class AdvisingScheduleService {
      */
     @Transactional(readOnly = true)
     public Map<String, Object> getSectionsCatalog(String semester) {
-        String targetSemester = (semester != null && !semester.trim().isEmpty()) ? semester.trim() : DEFAULT_SEMESTER;
+        String currentSem = getCurrentAcademicSemester();
+        String targetSemester = (semester != null && !semester.trim().isEmpty()) ? semester.trim() : currentSem;
         List<OfferedSection> list = sectionRepository.findBySemesterOrderByCourseCodeAscSectionNumberAsc(targetSemester);
 
         Map<String, List<OfferedSection>> grouped = list.stream()
@@ -281,9 +294,9 @@ public class AdvisingScheduleService {
 
         List<String> distinctFaculties = sectionRepository.findDistinctFacultyInitialsBySemester(targetSemester);
 
-        List<String> distinctSemesters = sectionRepository.findDistinctSemesters();
-        if (distinctSemesters.isEmpty()) {
-            distinctSemesters = List.of(DEFAULT_SEMESTER);
+        List<String> distinctSemesters = new ArrayList<>(sectionRepository.findDistinctSemesters());
+        if (!distinctSemesters.contains(currentSem)) {
+            distinctSemesters.add(0, currentSem);
         }
 
         Map<String, Object> response = new HashMap<>();
@@ -308,7 +321,7 @@ public class AdvisingScheduleService {
             Map<String, List<String>> facultyPreferences,
             String semester) {
 
-        String targetSemester = (semester != null && !semester.trim().isEmpty()) ? semester.trim() : DEFAULT_SEMESTER;
+        String targetSemester = (semester != null && !semester.trim().isEmpty()) ? semester.trim() : getCurrentAcademicSemester();
 
         if (selectedCourses == null || selectedCourses.isEmpty()) {
             throw new IllegalArgumentException("Please select at least 1 course to generate routines.");
@@ -1126,7 +1139,7 @@ public class AdvisingScheduleService {
                     String scheduleJson = objectMapper.writeValueAsString(slots);
 
                     Optional<OfferedSection> existingOpt = sectionRepository
-                            .findByCourseCodeIgnoreCaseAndSectionNumberAndSemester(courseCode, sectionNumber, DEFAULT_SEMESTER);
+                            .findByCourseCodeIgnoreCaseAndSectionNumberAndSemester(courseCode, sectionNumber, "Spring 2026");
 
                     if (existingOpt.isPresent()) {
                         OfferedSection existing = existingOpt.get();
@@ -1141,7 +1154,7 @@ public class AdvisingScheduleService {
                         OfferedSection os = new OfferedSection(
                                 courseCode, sectionNumber, courseTitle, credits,
                                 facultyInitial, facultyName, 40, scheduleText,
-                                scheduleJson, DEFAULT_SEMESTER, null, "SYSTEM", null
+                                scheduleJson, "Spring 2026", null, "SYSTEM", null
                         );
                         sectionRepository.save(os);
                     }

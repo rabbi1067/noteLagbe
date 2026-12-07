@@ -202,7 +202,7 @@ public class AdvisingScheduleController {
 
         @SuppressWarnings("unchecked")
         Map<String, List<String>> facultyPreferences = (Map<String, List<String>>) payload.getOrDefault("facultyPreferences", Collections.emptyMap());
-        String semester = (String) payload.getOrDefault("semester", "Spring 2026");
+        String semester = (String) payload.getOrDefault("semester", AdvisingScheduleService.getCurrentAcademicSemester());
 
         try {
             Map<String, Object> routines = advisingScheduleService.generateRoutines(
