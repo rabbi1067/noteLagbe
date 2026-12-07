@@ -196,6 +196,9 @@ export default function ContributePage() {
   const [selectedDepartment, setSelectedDepartment] = useState("CSE");
   const [courses, setCourses] = useState<any[]>([]);
   const [myContributions, setMyContributions] = useState<any[]>([]);
+  const SUBMISSION_PAGE_SIZE = 10;
+  const [submissionPage, setSubmissionPage] = useState(1);
+  const [showAllSubmissions, setShowAllSubmissions] = useState(false);
   const [loading, setLoading] = useState(false);
   const [formStep, setFormStep] = useState<1 | 2>(1);
   const [rewardOption, setRewardOption] = useState<"instant_2_courses" | "wallet_10_credits">("instant_2_courses");
@@ -2812,26 +2815,59 @@ export default function ContributePage() {
       <TopContributorsLeaderboard />
 
       {/* 4. Student's Contribution History */}
-      {isAuthenticated && (
+      {isAuthenticated && (() => {
+        const totalSubmissionPages = Math.max(1, Math.ceil(myContributions.length / SUBMISSION_PAGE_SIZE));
+        const safeSubmissionPage = Math.min(submissionPage, totalSubmissionPages);
+        const startIdx = (safeSubmissionPage - 1) * SUBMISSION_PAGE_SIZE;
+        const displayedContributions = showAllSubmissions
+          ? myContributions
+          : myContributions.slice(startIdx, startIdx + SUBMISSION_PAGE_SIZE);
+
+        return (
         <div className="space-y-4" id="my-submissions-section">
-          <div className="flex items-center justify-between">
-            <h3 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
-              <span>{language === "bn" ? "আমার জমাদান ইতিহাস" : "My Submission History"}</span>
-              <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
-                {myContributions.length}
-              </span>
-            </h3>
-            <button
-              onClick={loadMyContributions}
-              className="text-xs font-semibold text-blue-500 hover:underline flex items-center gap-1 cursor-pointer"
-            >
-              <RefreshCw className="w-3 h-3" /> {language === "bn" ? "রিফ্রেশ" : "Refresh"}
-            </button>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h3 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
+                <span>{language === "bn" ? "আমার জমাদান ইতিহাস" : "My Submission History"}</span>
+                <span className="text-xs font-bold px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
+                  {myContributions.length}
+                </span>
+              </h3>
+              {myContributions.length > SUBMISSION_PAGE_SIZE && (
+                <span className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                  {showAllSubmissions
+                    ? (language === "bn" ? `সব ${myContributions.length}টি দেখানো হচ্ছে` : `Showing all ${myContributions.length}`)
+                    : (language === "bn"
+                        ? `${startIdx + 1}–${Math.min(startIdx + SUBMISSION_PAGE_SIZE, myContributions.length)} / ${myContributions.length}`
+                        : `Showing ${startIdx + 1}–${Math.min(startIdx + SUBMISSION_PAGE_SIZE, myContributions.length)} of ${myContributions.length}`)}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-3">
+              {myContributions.length > SUBMISSION_PAGE_SIZE && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllSubmissions((prev) => !prev)}
+                  className="text-xs font-bold px-3 py-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:border-blue-500/50 hover:text-blue-600 dark:hover:text-blue-400 transition-colors cursor-pointer"
+                >
+                  {showAllSubmissions
+                    ? (language === "bn" ? "কম দেখুন (১০টি)" : "Show Less (10/page)")
+                    : (language === "bn" ? `সব দেখুন (${myContributions.length})` : `Show All (${myContributions.length})`)}
+                </button>
+              )}
+              <button
+                onClick={loadMyContributions}
+                className="text-xs font-semibold text-blue-500 hover:underline flex items-center gap-1 cursor-pointer"
+              >
+                <RefreshCw className="w-3 h-3" /> {language === "bn" ? "রিফ্রেশ" : "Refresh"}
+              </button>
+            </div>
           </div>
 
           {myContributions.length > 0 ? (
             <div className="space-y-3">
-              {myContributions.map((item) => {
+              {displayedContributions.map((item) => {
                 const isJustSubmitted = submissionSuccessData && String(item.id) === String(submissionSuccessData.id);
                 return (
                   <div
@@ -2907,6 +2943,61 @@ export default function ContributePage() {
                   </div>
                 );
               })}
+
+              {myContributions.length > SUBMISSION_PAGE_SIZE && (
+                <div className="pt-2 flex flex-wrap items-center justify-between gap-3">
+                  {!showAllSubmissions ? (
+                    <>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          disabled={safeSubmissionPage <= 1}
+                          onClick={() => setSubmissionPage(Math.max(1, safeSubmissionPage - 1))}
+                          className="px-3.5 py-1.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                        >
+                          {language === "bn" ? "← পূর্ববর্তী" : "← Prev"}
+                        </button>
+                        <span className="text-xs font-mono font-bold text-slate-600 dark:text-slate-300 px-2">
+                          {language === "bn"
+                            ? `পৃষ্ঠা ${safeSubmissionPage} / ${totalSubmissionPages}`
+                            : `Page ${safeSubmissionPage} / ${totalSubmissionPages}`}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={safeSubmissionPage >= totalSubmissionPages}
+                          onClick={() => setSubmissionPage(Math.min(totalSubmissionPages, safeSubmissionPage + 1))}
+                          className="px-3.5 py-1.5 rounded-xl text-xs font-bold border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-45 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                        >
+                          {language === "bn" ? "পরবর্তী →" : "Next →"}
+                        </button>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => setShowAllSubmissions(true)}
+                        className="px-4 py-1.5 rounded-xl text-xs font-bold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/50 border border-blue-200 dark:border-blue-800/60 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors cursor-pointer"
+                      >
+                        {language === "bn"
+                          ? `সব ${myContributions.length}টি একসাথে দেখুন`
+                          : `Show All (${myContributions.length})`}
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAllSubmissions(false);
+                        setSubmissionPage(1);
+                        document.getElementById("my-submissions-section")?.scrollIntoView({ behavior: "smooth" });
+                      }}
+                      className="mx-auto px-5 py-2 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 hover:border-blue-500/50 transition-colors cursor-pointer"
+                    >
+                      {language === "bn"
+                        ? "কম দেখুন (প্রতি পৃষ্ঠায় ১০টি)"
+                        : "Show Less (10 per page)"}
+                    </button>
+                  )}
+                </div>
+              )}
             </div>
           ) : (
             <div className="p-8 text-center rounded-2xl bg-slate-50 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 text-xs text-slate-500">
@@ -2916,7 +3007,8 @@ export default function ContributePage() {
             </div>
           )}
         </div>
-      )}
+        );
+      })()}
 
       {/* 4. Google Drive Restricted / Private Link Popup Modal */}
       <GoogleDrivePublicGuideModal
