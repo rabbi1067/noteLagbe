@@ -40,6 +40,55 @@ public class AdvisingScheduleService {
         }
     }
 
+    /**
+     * Converts "Spring 2026" / "Summer 2026" / "Fall 2026" into a monotonic integer rank
+     * for chronological comparison and retention pruning. Returns -1 if unrecognized.
+     */
+    public static int getSemesterRank(String semester) {
+        if (semester == null) return -1;
+        String[] parts = semester.trim().split("\\s+");
+        if (parts.length != 2) return -1;
+        int seasonIdx;
+        if ("Spring".equalsIgnoreCase(parts[0])) {
+            seasonIdx = 0;
+        } else if ("Summer".equalsIgnoreCase(parts[0])) {
+            seasonIdx = 1;
+        } else if ("Fall".equalsIgnoreCase(parts[0])) {
+            seasonIdx = 2;
+        } else {
+            return -1;
+        }
+        try {
+            int year = Integer.parseInt(parts[1]);
+            return year * 3 + seasonIdx;
+        } catch (NumberFormatException e) {
+            return -1;
+        }
+    }
+
+    /**
+     * Returns the latest 6 semesters (2-year rolling window) ending at the current semester,
+     * newest first (e.g. Fall 2026 -> Spring 2025; shifts forward automatically every semester).
+     */
+    public static List<String> getLatestSixSemesters() {
+        String current = getCurrentAcademicSemester();
+        String[] parts = current.split("\\s+");
+        String[] seasons = {"Spring", "Summer", "Fall"};
+        int seasonIdx = "Spring".equalsIgnoreCase(parts[0]) ? 0 : ("Summer".equalsIgnoreCase(parts[0]) ? 1 : 2);
+        int year = Integer.parseInt(parts[1]);
+
+        List<String> list = new ArrayList<>(6);
+        for (int i = 0; i < 6; i++) {
+            list.add(seasons[seasonIdx] + " " + year);
+            seasonIdx--;
+            if (seasonIdx < 0) {
+                seasonIdx = 2;
+                year--;
+            }
+        }
+        return list;
+    }
+
     private final OfferedSectionRepository sectionRepository;
     private final ObjectMapper objectMapper;
 
@@ -49,10 +98,54 @@ public class AdvisingScheduleService {
     }
 
     @PostConstruct
+    @Transactional
     public void initDefaultAdvisingData() {
         // Intentionally do NOT auto-seed past-semester sections into a new/empty academic semester.
         // Active semester defaults to getCurrentAcademicSemester() and remains empty until an admin uploads its UMS .html table.
+        pruneExpiredSemesters();
         log.info("Advising catalog initialized for current academic semester: {}", getCurrentAcademicSemester());
+    }
+
+    /**
+     * Automatically removes sections belonging to semesters older than the latest 6-semester (2-year) rolling window.
+     */
+    @Transactional
+    public void pruneExpiredSemesters() {
+        try {
+            List<String> latestSix = getLatestSixSemesters();
+            int minAllowedRank = getSemesterRank(latestSix.get(latestSix.size() - 1));
+            List<String> dbSemesters = sectionRepository.findDistinctSemesters();
+            for (String sem : dbSemesters) {
+                int rank = getSemesterRank(sem);
+                if (rank >= 0 && rank < minAllowedRank) {
+                    int deleted = sectionRepository.deleteBySemester(sem);
+                    if (deleted > 0) {
+                        log.info("Auto-purged {} sections for expired semester {} (outside 6-semester 2-year window)", deleted, sem);
+                    }
+                }
+            }
+        } catch (Exception e) {
+            log.warn("Failed to prune expired semesters: {}", e.getMessage());
+        }
+    }
+
+    /**
+     * Builds the ordered list of the 6 latest semesters (2-year window) for UI selectors.
+     */
+    private List<String> resolveAvailableSemesters() {
+        List<String> latestSix = getLatestSixSemesters();
+        Set<String> combined = new LinkedHashSet<>(latestSix);
+        int currentRank = getSemesterRank(getCurrentAcademicSemester());
+        for (String sem : sectionRepository.findDistinctSemesters()) {
+            int rank = getSemesterRank(sem);
+            if (rank > currentRank) {
+                combined.add(sem);
+            }
+        }
+        return combined.stream()
+                .sorted((a, b) -> Integer.compare(getSemesterRank(b), getSemesterRank(a)))
+                .limit(6)
+                .collect(Collectors.toList());
     }
 
     /**
@@ -66,6 +159,7 @@ public class AdvisingScheduleService {
             if (deleted > 0) {
                 log.info("Auto-purged {} expired student-uploaded advising sections (10-day retention policy)", deleted);
             }
+            pruneExpiredSemesters();
         } catch (Exception e) {
             log.warn("Scheduled advising purge failed: {}", e.getMessage());
         }
@@ -179,6 +273,7 @@ public class AdvisingScheduleService {
 
         log.info("Admin Master Advising HTML saved for {}: {} created, {} updated",
                 targetSemester, createdCount, updatedCount);
+        pruneExpiredSemesters();
 
         Map<String, Object> result = new HashMap<>();
         result.put("success", true);
@@ -264,10 +359,7 @@ public class AdvisingScheduleService {
                 .sorted()
                 .collect(Collectors.toList());
 
-        List<String> distinctSemesters = new ArrayList<>(sectionRepository.findDistinctSemesters());
-        if (!distinctSemesters.contains(currentSem)) {
-            distinctSemesters.add(0, currentSem);
-        }
+        List<String> distinctSemesters = resolveAvailableSemesters();
 
         Map<String, Object> response = new HashMap<>();
         response.put("semester", targetSemester);
@@ -294,10 +386,7 @@ public class AdvisingScheduleService {
 
         List<String> distinctFaculties = sectionRepository.findDistinctFacultyInitialsBySemester(targetSemester);
 
-        List<String> distinctSemesters = new ArrayList<>(sectionRepository.findDistinctSemesters());
-        if (!distinctSemesters.contains(currentSem)) {
-            distinctSemesters.add(0, currentSem);
-        }
+        List<String> distinctSemesters = resolveAvailableSemesters();
 
         Map<String, Object> response = new HashMap<>();
         response.put("semester", targetSemester);

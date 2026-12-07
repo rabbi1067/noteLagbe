@@ -10,6 +10,7 @@ import {
   TimeSlot,
 } from "@/types/advising";
 import { getSeuCourseTitle } from "@/data/seuCourseTitles";
+import { getCurrentAcademicSemester } from "@/lib/academicSemester";
 import {
   Calendar,
   Clock,
@@ -244,7 +245,7 @@ export default function SmartAdvisingRoutineTool() {
   const [sections, setSections] = useState<OfferedSectionItem[]>([]);
   const [officialSections, setOfficialSections] = useState<OfferedSectionItem[]>([]);
   const [isLoadingCatalog, setIsLoadingCatalog] = useState<boolean>(true);
-  const [semester, setSemester] = useState<string>("Spring 2026");
+  const [semester, setSemester] = useState<string>(() => getCurrentAcademicSemester());
 
   // Selection
   const [selectedCourses, setSelectedCourses] = useState<string[]>([]);
@@ -299,13 +300,53 @@ export default function SmartAdvisingRoutineTool() {
 
   // Export Timetable Ref
   const routineContainerRef = useRef<HTMLDivElement>(null);
+  const wasAuthenticatedRef = useRef<boolean>(isAuthenticated);
+
+  // Clean up any legacy localStorage custom advising keys on mount
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    try {
+      const keysToRemove: string[] = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const key = localStorage.key(i);
+        if (key && key.startsWith("notelagbe_custom_advising_")) {
+          keysToRemove.push(key);
+        }
+      }
+      keysToRemove.forEach((k) => localStorage.removeItem(k));
+    } catch {}
+  }, []);
+
+  // Automatically clear user's temporary uploaded advising data on logout
+  useEffect(() => {
+    if (wasAuthenticatedRef.current && !isAuthenticated) {
+      setIsCustomUpload(false);
+      setCustomUploadName("");
+      setSelectedCourses([]);
+      setRoutines([]);
+      fetchBackendSections();
+    }
+    wasAuthenticatedRef.current = isAuthenticated;
+  }, [isAuthenticated]);
 
   // Load official sections from backend on mount or semester change
   // Note: Student custom uploads are session-only and NOT saved to localStorage or backend.
-  // Refreshing always restores whatever official catalog is published in the Admin Backend.
+  // Refreshing or logging out always clears custom uploads and restores whatever official catalog is published in the Admin Backend.
   useEffect(() => {
     fetchBackendSections();
   }, [semester]);
+
+  // Re-sync with backend when user returns to this tab (unless actively using a custom upload)
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const handleFocus = () => {
+      if (!isCustomUpload) {
+        fetchBackendSections();
+      }
+    };
+    window.addEventListener("focus", handleFocus);
+    return () => window.removeEventListener("focus", handleFocus);
+  }, [semester, isCustomUpload]);
 
   const fetchBackendSections = async () => {
     setIsLoadingCatalog(true);

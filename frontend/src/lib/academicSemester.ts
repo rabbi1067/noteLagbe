@@ -106,6 +106,45 @@ export function getTwoQuickSemesters(date: Date = new Date()): [string, string] 
 }
 
 /**
+ * Converts "Spring 2026" / "Summer 2026" / "Fall 2026" into a monotonic integer rank
+ * for chronological sorting. Returns -1 if unrecognized.
+ */
+export function getAcademicSemesterRank(semester: string): number {
+  const parts = String(semester || "").trim().split(/\s+/);
+  if (parts.length !== 2) return -1;
+  const season = parts[0].toLowerCase();
+  const seasonIdx = season === "spring" ? 0 : season === "summer" ? 1 : season === "fall" ? 2 : -1;
+  const year = parseInt(parts[1], 10);
+  if (seasonIdx === -1 || isNaN(year)) return -1;
+  return year * 3 + seasonIdx;
+}
+
+/**
+ * Returns the latest N (default 6 = 2 years) academic semesters ending at the current semester,
+ * newest first (e.g. in Fall 2026 -> Fall 2026, Summer 2026, Spring 2026, Fall 2025, Summer 2025, Spring 2025).
+ * Automatically shifts forward by 1 semester each term and drops the oldest semester.
+ */
+export function getLatestAcademicSemesters(date: Date = new Date(), count: number = 6): string[] {
+  const current = getCurrentAcademicSemester(date);
+  const [currentSeason, currentYearStr] = current.split(" ");
+  let year = parseInt(currentYearStr, 10) || date.getFullYear();
+  const seasons: Season[] = ["Spring", "Summer", "Fall"];
+  let sIdx = seasons.indexOf(currentSeason as Season);
+  if (sIdx === -1) sIdx = 2;
+
+  const list: string[] = [];
+  for (let i = 0; i < count; i++) {
+    list.push(`${seasons[sIdx]} ${year}`);
+    sIdx--;
+    if (sIdx < 0) {
+      sIdx = 2;
+      year--;
+    }
+  }
+  return list;
+}
+
+/**
  * Returns a rolling list of academic semesters spanning the past 2 years plus upcoming semester:
  * Automatically advances year by year (e.g. 2026, 2027, 2028...) without any hardcoded dates.
  */

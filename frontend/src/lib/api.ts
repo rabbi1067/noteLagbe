@@ -1664,7 +1664,9 @@ export const api = {
         totalCourses: number;
         courses: Record<string, any[]>;
         faculties: string[];
-      }>(`/advising/sections${semester ? `?semester=${encodeURIComponent(semester)}` : ""}`),
+      }>(`/advising/sections${semester ? `?semester=${encodeURIComponent(semester)}` : ""}`, {
+        cache: "no-store",
+      }),
 
     getAdminCatalog: (semester?: string) =>
       request<{
@@ -1675,7 +1677,9 @@ export const api = {
         courses: Record<string, any[]>;
         sections: any[];
         faculties: string[];
-      }>(`/advising/admin/catalog${semester ? `?semester=${encodeURIComponent(semester)}` : ""}`),
+      }>(`/advising/admin/catalog${semester ? `?semester=${encodeURIComponent(semester)}` : ""}`, {
+        cache: "no-store",
+      }),
 
     uploadAdminMasterTable: async (fileOrHtml: File | string, semester?: string, replaceExisting = true) => {
       const token = getToken();

@@ -5,7 +5,11 @@ import { api } from "@/lib/api";
 import { useLanguage } from "@/context/LanguageContext";
 import { formatTime12 } from "@/components/SmartAdvisingRoutineTool";
 import { getSeuCourseTitle } from "@/data/seuCourseTitles";
-import { getCurrentAcademicSemester, getRollingAcademicSemesters } from "@/lib/academicSemester";
+import {
+  getAcademicSemesterRank,
+  getCurrentAcademicSemester,
+  getLatestAcademicSemesters,
+} from "@/lib/academicSemester";
 import {
   Upload,
   Calendar,
@@ -35,7 +39,7 @@ export default function AdminAdvisingManager() {
   const { language } = useLanguage();
   const [semester, setSemester] = useState<string>(() => getCurrentAcademicSemester());
   const [availableSemesters, setAvailableSemesters] = useState<string[]>(() =>
-    getRollingAcademicSemesters()
+    getLatestAcademicSemesters()
   );
   const [loading, setLoading] = useState<boolean>(true);
   const [uploading, setUploading] = useState<boolean>(false);
@@ -82,7 +86,9 @@ export default function AdminAdvisingManager() {
       if (res) {
         setData(res);
         if (res.availableSemesters && res.availableSemesters.length > 0) {
-          const merged = Array.from(new Set([...getRollingAcademicSemesters(), ...res.availableSemesters]));
+          const merged = Array.from(new Set([...getLatestAcademicSemesters(), ...res.availableSemesters]))
+            .sort((a, b) => getAcademicSemesterRank(b) - getAcademicSemesterRank(a))
+            .slice(0, 6);
           setAvailableSemesters(merged);
         }
       }
@@ -121,9 +127,16 @@ export default function AdminAdvisingManager() {
           }
         }
         if (calSemesters.length > 0) {
-          setAvailableSemesters((prev) =>
-            Array.from(new Set([...getRollingAcademicSemesters(), ...calSemesters, ...prev]))
-          );
+          setAvailableSemesters((prev) => {
+            const currentRank = getAcademicSemesterRank(getCurrentAcademicSemester());
+            const validCal = calSemesters.filter((s) => {
+              const r = getAcademicSemesterRank(s);
+              return r >= 0 && r <= currentRank;
+            });
+            return Array.from(new Set([...getLatestAcademicSemesters(), ...validCal, ...prev]))
+              .sort((a, b) => getAcademicSemesterRank(b) - getAcademicSemesterRank(a))
+              .slice(0, 6);
+          });
         }
       })
       .catch(() => {});

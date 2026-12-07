@@ -27,6 +27,7 @@ import {
   ParsedOfferedSection,
   SAMPLE_SEU_RAW_ADVISING_TEXT,
 } from "@/lib/seuAdvisingAutoParser";
+import { getCurrentAcademicSemester } from "@/lib/academicSemester";
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
 
@@ -45,7 +46,7 @@ export default function AdvisingDataModal({
   onClose,
   currentSections,
   onSaveCatalog,
-  semester = "Spring 2026",
+  semester = getCurrentAcademicSemester(),
   language = "en",
 }: AdvisingDataModalProps) {
   // Tabs: html (Highlighted default), paste, sections, add
