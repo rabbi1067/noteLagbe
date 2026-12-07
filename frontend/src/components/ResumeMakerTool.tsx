@@ -129,7 +129,7 @@ export default function ResumeMakerTool({ language = "en" }: ResumeMakerToolProp
     return true;
   };
 
-  const [data, setData] = useState<ResumeData>(() => createEmptyResume());
+  const [data, setData] = useState<ResumeData>(() => createSampleStudentResume());
 
   useEffect(() => {
     if (!user) return;
