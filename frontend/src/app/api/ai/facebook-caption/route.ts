@@ -66,15 +66,15 @@ ${langInstruction}
 STRICT RULES:
 1. Use ONLY the verified metadata below. Never invent topics, years, or claims.
 2. Keep it crisp, scannable (4-7 short lines), with 2-4 tasteful emojis max.
+3. Format the Resource and Semester cleanly on separate lines (for example: "Resource: ${materialType}" and "Semester: ${semester}") without duplicating the course code or type.
 ${linkRules}6. End with hashtags: #NoteLagbe #SEU #${courseCode} #${dept} #SoutheastUniversity
 Variation seed: ${Date.now().toString(36)}
 
 Verified Metadata:
-- Course: ${courseCode} - ${courseTitle}
-- Material Title: ${materialTitle}
-- Material Type: ${materialType}
-- Faculty: ${faculty}
+- Course: ${courseCode} — ${courseTitle}
+- Resource Type: ${materialType}
 - Semester: ${semester}
+- Instructor: ${faculty}
 - Department: ${dept}${contributorName ? `\nContributor Credit: ${contributorName}` : ""}`;
 
     let lastErr = "";

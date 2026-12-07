@@ -196,9 +196,9 @@ function buildInstantFallbackCaption(
       ? `সরাসরি কোর্স দেখতে ভিজিট করুন:\n${courseLink}\n\nযোগাযোগ: ${CONTACT_EMAIL}\nফেসবুক পেজ: ${FB_PAGE_URL}\n\n`
       : `যোগাযোগ: ${CONTACT_EMAIL}\n\n`;
     if (tone === "exam") {
-      return `পরীক্ষার সেরা প্রস্তুতি — ${code} (${title})!\n\n${typeLabel} (${sem}) — ${resource?.title || title}\nশিক্ষক: ${faculty}\n\n${footerBn}#NoteLagbe #SEUExamPrep #${code} #${dept} #SoutheastUniversity`;
+      return `পরীক্ষার সেরা প্রস্তুতি — ${code} (${title})!\n\nকোর্স: ${code} — ${title}\nরিসোর্স: ${typeLabel}\nসেমিস্টার: ${sem}\nশিক্ষক: ${faculty}\n\n${footerBn}#NoteLagbe #SEUExamPrep #${code} #${dept} #SoutheastUniversity`;
     }
-    return `NoteLagbe-তে নতুন একাডেমিক রিসোর্স যুক্ত হয়েছে!\n\nকোর্স: ${code} — ${title}\nম্যাটেরিয়াল: ${resource?.title || title} (${typeLabel} • ${sem})\nশিক্ষক: ${faculty}\n\n${footerBn}#NoteLagbe #SEU #${code} #${dept} #SoutheastUniversity`;
+    return `NoteLagbe-তে নতুন একাডেমিক রিসোর্স যুক্ত হয়েছে!\n\nকোর্স: ${code} — ${title}\nরিসোর্স: ${typeLabel}\nসেমিস্টার: ${sem}\nশিক্ষক: ${faculty}\n\n${footerBn}#NoteLagbe #SEU #${code} #${dept} #SoutheastUniversity`;
   }
 
   const footerEn = includeLinks
@@ -206,9 +206,9 @@ function buildInstantFallbackCaption(
     : `Contact: ${CONTACT_EMAIL}\n\n`;
 
   if (tone === "exam") {
-    return `Exam Prep Alert for ${code}!\n\n${typeLabel} (${sem}) — ${resource?.title || title}\nCourse: ${code} (${title})\nFaculty: ${faculty}\n\n${footerEn}#NoteLagbe #SEUExamPrep #${code} #${dept} #SoutheastUniversity`;
+    return `Exam Prep Alert for ${code}!\n\nCourse: ${code} — ${title}\nResource: ${typeLabel}\nSemester: ${sem}\nInstructor: ${faculty}\n\n${footerEn}#NoteLagbe #SEUExamPrep #${code} #${dept} #SoutheastUniversity`;
   }
-  return `New Academic Resource Added on NoteLagbe\n\nCourse: ${code} — ${title}\nResource: ${resource?.title || title} (${typeLabel} • ${sem})\nInstructor: ${faculty}\n\n${footerEn}#NoteLagbe #SEU #${code} #${dept} #SoutheastUniversity`;
+  return `New Academic Resource Added on NoteLagbe\n\nCourse: ${code} — ${title}\nResource: ${typeLabel}\nSemester: ${sem}\nInstructor: ${faculty}\n\n${footerEn}#NoteLagbe #SEU #${code} #${dept} #SoutheastUniversity`;
 }
 
 function toggleLinksInExistingCaption(

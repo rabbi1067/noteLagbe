@@ -274,15 +274,15 @@ public class FacebookPostService {
                 + "STRICT RULES:\n"
                 + "1. Use ONLY the verified metadata below. Never invent topics, years, or claims.\n"
                 + "2. Keep it crisp, scannable (4-7 short lines), with 2-4 tasteful emojis max.\n"
+                + "3. Format Resource and Semester cleanly on separate lines (e.g. 'Resource: " + typeLabel + "' and 'Semester: " + semester + "') without duplicating the course code.\n"
                 + linkRules
                 + "6. End with hashtags: #NoteLagbe #SEU #" + courseCode + " #" + dept + " #SoutheastUniversity\n"
                 + "Variation seed: " + UUID.randomUUID().toString().substring(0, 8) + "\n\n"
                 + "Verified Metadata:\n"
-                + "- Course: " + courseCode + " - " + courseTitle + "\n"
-                + "- Material Title: " + materialTitle + "\n"
-                + "- Material Type: " + typeLabel + "\n"
-                + "- Faculty: " + facultyLabel + "\n"
+                + "- Course: " + courseCode + " — " + courseTitle + "\n"
+                + "- Resource Type: " + typeLabel + "\n"
                 + "- Semester: " + semester + "\n"
+                + "- Instructor: " + facultyLabel + "\n"
                 + "- Department: " + dept
                 + contributorLine;
 
@@ -377,14 +377,17 @@ public class FacebookPostService {
                     : "যোগাযোগ: " + CONTACT_EMAIL + "\n\n";
             if ("exam".equals(tone)) {
                 return "পরীক্ষার সেরা প্রস্তুতি — " + courseCode + " (" + courseTitle + ")!\n\n"
-                        + typeLabel + " (" + semester + ") — " + materialTitle + "\n"
+                        + "কোর্স: " + courseCode + " — " + courseTitle + "\n"
+                        + "রিসোর্স: " + typeLabel + "\n"
+                        + "সেমিস্টার: " + semester + "\n"
                         + "শিক্ষক: " + facultyLabel + creditBn + "\n\n"
                         + footerBn
                         + "#NoteLagbe #SEUExamPrep #" + courseCode + " #" + dept + " #SoutheastUniversity";
             }
             return "NoteLagbe-তে নতুন একাডেমিক রিসোর্স যুক্ত হয়েছে!\n\n"
                     + "কোর্স: " + courseCode + " — " + courseTitle + "\n"
-                    + "ম্যাটেরিয়াল: " + materialTitle + " (" + typeLabel + " • " + semester + ")\n"
+                    + "রিসোর্স: " + typeLabel + "\n"
+                    + "সেমিস্টার: " + semester + "\n"
                     + "শিক্ষক: " + facultyLabel + creditBn + "\n\n"
                     + footerBn
                     + "#NoteLagbe #SEU #" + courseCode + " #" + dept + " #SoutheastUniversity";
@@ -400,15 +403,17 @@ public class FacebookPostService {
                 : "Contact: " + CONTACT_EMAIL + "\n\n";
         if ("exam".equals(tone)) {
             return "Exam Prep Alert for " + courseCode + "!\n\n"
-                    + typeLabel + " (" + semester + ") — " + materialTitle + "\n"
-                    + "Course: " + codeOrTitle(courseCode, courseTitle) + "\n"
-                    + "Faculty: " + facultyLabel + credit + "\n\n"
+                    + "Course: " + courseCode + " — " + courseTitle + "\n"
+                    + "Resource: " + typeLabel + "\n"
+                    + "Semester: " + semester + "\n"
+                    + "Instructor: " + facultyLabel + credit + "\n\n"
                     + footerEn
                     + "#NoteLagbe #SEUExamPrep #" + courseCode + " #" + dept + " #SoutheastUniversity";
         }
         return "New Academic Resource Added on NoteLagbe\n\n"
                 + "Course: " + courseCode + " — " + courseTitle + "\n"
-                + "Resource: " + materialTitle + " (" + typeLabel + " • " + semester + ")\n"
+                + "Resource: " + typeLabel + "\n"
+                + "Semester: " + semester + "\n"
                 + "Instructor: " + facultyLabel + credit + "\n\n"
                 + footerEn
                 + "#NoteLagbe #SEU #" + courseCode + " #" + dept + " #SoutheastUniversity";
