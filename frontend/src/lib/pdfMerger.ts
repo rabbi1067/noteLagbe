@@ -266,44 +266,77 @@ export interface DocumentQuad {
 
 /**
  * Fits a robust straight line y = m*x + c (horizontal) or x = m*y + c (vertical)
- * using trimmed points (18%..82% middle band + median/IQR outlier rejection) so thumbs
- * or clipped corners never distort the detected paper boundary.
+ * using boundary-touch pinning + Theil-Sen paired median slope + outer-envelope inlier fit
+ * so tilted papers align accurately without thumbs clipping edges or black bars remaining.
  */
 function fitTrimmedEdgeLine(
   samples: Array<{ pos: number; val: number }>,
-  keepOuterHigh: boolean
-): { m: number; c: number } | null {
-  if (samples.length < 12) return null;
-  const sortedByVal = [...samples].sort((a, b) => a.val - b.val);
-  // Reject inner-indented outliers (e.g. a thumb resting on paper edge pushes val inward)
-  const trimSlice = keepOuterHigh
-    ? sortedByVal.slice(Math.floor(sortedByVal.length * 0.25))
-    : sortedByVal.slice(0, Math.ceil(sortedByVal.length * 0.75));
-  if (trimSlice.length < 8) return null;
+  keepOuterHigh: boolean,
+  frameMax: number
+): { m: number; c: number; pinned: boolean } | null {
+  if (samples.length < 10) return null;
+
+  // 1. Zero-clip guard: if paper reaches the photo boundary across >= 25% of span, pin squarely to edge
+  let touchCount = 0;
+  for (const s of samples) {
+    if (!keepOuterHigh && s.val <= 2) touchCount++;
+    else if (keepOuterHigh && s.val >= frameMax - 3) touchCount++;
+  }
+  if (touchCount / samples.length >= 0.25) {
+    return { m: 0, c: keepOuterHigh ? frameMax : 0, pinned: true };
+  }
+
+  // 2. Theil-Sen paired median slope across separated halves (handles tilted edges cleanly!)
+  const half = Math.floor(samples.length / 2);
+  const slopes: number[] = [];
+  for (let i = 0; i < half; i++) {
+    const a = samples[i];
+    const b = samples[i + half];
+    const dp = b.pos - a.pos;
+    if (Math.abs(dp) > 2) {
+      slopes.push((b.val - a.val) / dp);
+    }
+  }
+  if (slopes.length === 0) return null;
+  slopes.sort((a, b) => a - b);
+  const medianSlope = slopes[Math.floor(slopes.length * 0.5)];
+  if (Math.abs(medianSlope) > 0.42) return null;
+
+  // 3. Outer envelope intercept (rejects thumbs/shadows indented inward toward page center)
+  const residuals = samples.map((s) => s.val - medianSlope * s.pos).sort((a, b) => a - b);
+  const envIntercept = keepOuterHigh
+    ? residuals[Math.min(residuals.length - 1, Math.floor(residuals.length * 0.86))]
+    : residuals[Math.max(0, Math.floor(residuals.length * 0.14))];
+
+  // 4. Refit least-squares on clean outer edge inliers within +/- 3.5px of envelope
+  const inliers = samples.filter((s) => {
+    const pred = medianSlope * s.pos + envIntercept;
+    const diff = s.val - pred;
+    return keepOuterHigh ? diff >= -3.5 && diff <= 5 : diff <= 3.5 && diff >= -5;
+  });
+  const fitPts = inliers.length >= 8 ? inliers : samples;
 
   let sumP = 0, sumV = 0, sumPP = 0, sumPV = 0;
-  for (const s of trimSlice) {
+  for (const s of fitPts) {
     sumP += s.pos;
     sumV += s.val;
     sumPP += s.pos * s.pos;
     sumPV += s.pos * s.val;
   }
-  const n = trimSlice.length;
+  const n = fitPts.length;
   const denom = n * sumPP - sumP * sumP;
   if (Math.abs(denom) < 1e-6) {
-    return { m: 0, c: sumV / n };
+    return { m: 0, c: sumV / n, pinned: false };
   }
   const m = (n * sumPV - sumP * sumV) / denom;
   const c = (sumV - m * sumP) / n;
-  // Clamp extreme slopes (> ~22 deg skew) to prevent wild extrapolation
-  if (Math.abs(m) > 0.4) return null;
-  return { m, c };
+  if (Math.abs(m) > 0.42) return null;
+  return { m, c, pinned: false };
 }
 
 /**
- * Detects a skewed rectangular paper sheet surrounded by dark/colored desk or bedsheet
- * via perimeter flood-fill + trimmed edge line intersection. Returns null if the paper
- * already fills >= 93% of the frame or no confident document quad is found.
+ * Detects a skewed rectangular paper sheet surrounded by dark/gray/colored floor, desk,
+ * or bedsheet via per-edge color modeling + perimeter flood-fill + tilted Theil-Sen edge intersection.
  */
 export function detectDocumentQuad(canvas: HTMLCanvasElement): DocumentQuad | null {
   const srcW = canvas.width;
@@ -342,13 +375,13 @@ export function detectDocumentQuad(canvas: HTMLCanvasElement): DocumentQuad | nu
   const centerMedian = centerLums[Math.floor(centerLums.length * 0.5)] ?? 180;
 
   // Skip dark slides/code screenshots
-  if (centerMedian < 100 || center85 < 135) return null;
+  if (centerMedian < 95 || center85 < 130) return null;
 
   const totalPx = sw * sh;
   const isBgCandidate = new Uint8Array(totalPx);
 
   // Peel any uniform pure-white outer PDF padding frame (up to 12% on each side)
-  // so re-scanning an already-wrapped PDF still reaches inner desk/bedsheet borders cleanly.
+  // so re-scanning an already-wrapped PDF still reaches inner desk/floor/bedsheet borders cleanly.
   const isPureWhiteFramePixel = (p: number): boolean => {
     const i = p * 4;
     return img[i] >= 244 && img[i + 1] >= 244 && img[i + 2] >= 244;
@@ -385,40 +418,50 @@ export function detectDocumentQuad(canvas: HTMLCanvasElement): DocumentQuad | nu
     by1--;
   }
 
-  // Sample outer perimeter background color (catches medium-gray floors/tiles cleanly!)
-  const borderSamplesR: number[] = [];
-  const borderSamplesG: number[] = [];
-  const borderSamplesB: number[] = [];
-  const sampleBorderPx = (p: number) => {
-    const i = p * 4;
-    const r = img[i], g = img[i + 1], b = img[i + 2];
-    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    if (lum < center85 * 0.78) {
-      borderSamplesR.push(r);
-      borderSamplesG.push(g);
-      borderSamplesB.push(b);
+  // Per-edge background color profiling (so top gray concrete tile & dark bottom floor are BOTH caught cleanly!)
+  const extractEdgeRef = (pixels: number[]): { r: number; g: number; b: number } | null => {
+    const rs: number[] = [];
+    const gs: number[] = [];
+    const bs: number[] = [];
+    for (const p of pixels) {
+      const i = p * 4;
+      const r = img[i], g = img[i + 1], b = img[i + 2];
+      const maxC = Math.max(r, g, b);
+      const minC = Math.min(r, g, b);
+      const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+      if (lum < center85 * 0.85 || (maxC - minC > 22 && lum < center85 * 0.93)) {
+        rs.push(r);
+        gs.push(g);
+        bs.push(b);
+      }
     }
+    if (rs.length < Math.max(8, pixels.length * 0.25)) return null;
+    rs.sort((a, b) => a - b);
+    gs.sort((a, b) => a - b);
+    bs.sort((a, b) => a - b);
+    const mid = Math.floor(rs.length * 0.5);
+    return { r: rs[mid], g: gs[mid], b: bs[mid] };
   };
+
+  const topPx: number[] = [], botPx: number[] = [], leftPx: number[] = [], rightPx: number[] = [];
   for (let x = bx0; x <= bx1; x += 2) {
-    sampleBorderPx(by0 * sw + x);
-    sampleBorderPx(by1 * sw + x);
+    topPx.push(by0 * sw + x);
+    if (by0 + 2 < by1) topPx.push((by0 + 2) * sw + x);
+    botPx.push(by1 * sw + x);
+    if (by1 - 2 > by0) botPx.push((by1 - 2) * sw + x);
   }
   for (let y = by0; y <= by1; y += 2) {
-    sampleBorderPx(y * sw + bx0);
-    sampleBorderPx(y * sw + bx1);
+    leftPx.push(y * sw + bx0);
+    if (bx0 + 2 < bx1) leftPx.push(y * sw + (bx0 + 2));
+    rightPx.push(y * sw + bx1);
+    if (bx1 - 2 > bx0) rightPx.push(y * sw + (bx1 - 2));
   }
-  let hasBorderRef = false;
-  let bRefR = 0, bRefG = 0, bRefB = 0;
-  if (borderSamplesR.length >= 12) {
-    hasBorderRef = true;
-    borderSamplesR.sort((a, b) => a - b);
-    borderSamplesG.sort((a, b) => a - b);
-    borderSamplesB.sort((a, b) => a - b);
-    const mid = Math.floor(borderSamplesR.length * 0.5);
-    bRefR = borderSamplesR[mid];
-    bRefG = borderSamplesG[mid];
-    bRefB = borderSamplesB[mid];
-  }
+  const edgeRefs = [
+    extractEdgeRef(topPx),
+    extractEdgeRef(botPx),
+    extractEdgeRef(leftPx),
+    extractEdgeRef(rightPx),
+  ].filter((e): e is { r: number; g: number; b: number } => e !== null);
 
   for (let p = 0; p < totalPx; p++) {
     const i = p * 4;
@@ -427,12 +470,17 @@ export function detectDocumentQuad(canvas: HTMLCanvasElement): DocumentQuad | nu
     const minC = Math.min(r, g, b);
     const sat = maxC - minC;
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    // Background = darker gray tiles/desk OR colored cloth OR within RGB distance of detected floor border
-    const nearBorderColor =
-      hasBorderRef &&
-      lum < center85 * 0.8 &&
-      Math.abs(r - bRefR) + Math.abs(g - bRefG) + Math.abs(b - bRefB) <= 78;
-    if (lum < center85 * 0.72 || (sat > 24 && lum < center85 * 0.9) || nearBorderColor) {
+
+    let matchesDetectedEdge = false;
+    if (lum < center85 * 0.86) {
+      for (const er of edgeRefs) {
+        if (Math.abs(r - er.r) + Math.abs(g - er.g) + Math.abs(b - er.b) <= 68) {
+          matchesDetectedEdge = true;
+          break;
+        }
+      }
+    }
+    if (lum < center85 * 0.74 || (sat > 22 && lum < center85 * 0.92) || matchesDetectedEdge) {
       isBgCandidate[p] = 1;
     }
   }
@@ -481,13 +529,13 @@ export function detectDocumentQuad(canvas: HTMLCanvasElement): DocumentQuad | nu
     if (!outerBg[p]) paperArea++;
   }
   const coverage = paperArea / totalPx;
-  // Require meaningful outer background border (>= 5%) and sane minimum paper (>= 32%)
-  if (coverage > 0.945 || coverage < 0.32) return null;
+  // Require meaningful outer background border (>= 4.5%) and sane minimum paper (>= 32%)
+  if (coverage > 0.955 || coverage < 0.32) return null;
 
-  // Collect boundary edges along interior spans
+  // Collect boundary edges along interior spans (10%..90%)
   const topSamples: Array<{ pos: number; val: number }> = [];
   const bottomSamples: Array<{ pos: number; val: number }> = [];
-  for (let x = Math.floor(sw * 0.15); x <= Math.ceil(sw * 0.85); x++) {
+  for (let x = Math.floor(sw * 0.1); x <= Math.ceil(sw * 0.9); x++) {
     let minY = -1, maxY = -1;
     for (let y = 0; y < sh; y++) {
       if (!outerBg[y * sw + x]) {
@@ -503,7 +551,7 @@ export function detectDocumentQuad(canvas: HTMLCanvasElement): DocumentQuad | nu
 
   const leftSamples: Array<{ pos: number; val: number }> = [];
   const rightSamples: Array<{ pos: number; val: number }> = [];
-  for (let y = Math.floor(sh * 0.15); y <= Math.ceil(sh * 0.85); y++) {
+  for (let y = Math.floor(sh * 0.1); y <= Math.ceil(sh * 0.9); y++) {
     let minX = -1, maxX = -1;
     for (let x = 0; x < sw; x++) {
       if (!outerBg[y * sw + x]) {
@@ -517,14 +565,17 @@ export function detectDocumentQuad(canvas: HTMLCanvasElement): DocumentQuad | nu
     }
   }
 
-  const topLine = fitTrimmedEdgeLine(topSamples, false);       // y = mt * x + ct
-  const bottomLine = fitTrimmedEdgeLine(bottomSamples, true);   // y = mb * x + cb
-  const leftLine = fitTrimmedEdgeLine(leftSamples, false);      // x = ml * y + cl
-  const rightLine = fitTrimmedEdgeLine(rightSamples, true);     // x = mr * y + cr
+  const topLine = fitTrimmedEdgeLine(topSamples, false, sh - 1);
+  const bottomLine = fitTrimmedEdgeLine(bottomSamples, true, sh - 1);
+  const leftLine = fitTrimmedEdgeLine(leftSamples, false, sw - 1);
+  const rightLine = fitTrimmedEdgeLine(rightSamples, true, sw - 1);
   if (!topLine || !bottomLine || !leftLine || !rightLine) return null;
 
   // Intersect horizontal line (y = mh*x + ch) with vertical line (x = mv*y + cv)
-  const intersect = (hLine: { m: number; c: number }, vLine: { m: number; c: number }): QuadPoint | null => {
+  const intersect = (
+    hLine: { m: number; c: number; pinned: boolean },
+    vLine: { m: number; c: number; pinned: boolean }
+  ): QuadPoint | null => {
     const denom = 1 - vLine.m * hLine.m;
     if (Math.abs(denom) < 1e-4) return null;
     const x = (vLine.m * hLine.c + vLine.c) / denom;
@@ -538,26 +589,27 @@ export function detectDocumentQuad(canvas: HTMLCanvasElement): DocumentQuad | nu
   const bl = intersect(bottomLine, leftLine);
   if (!tl || !tr || !br || !bl) return null;
 
-  // Validate convex quad within sane bounds (allow slight padding outward up to +/-5%)
-  const clampPt = (pt: QuadPoint): QuadPoint => ({
-    x: Math.max(0, Math.min(1, pt.x)),
-    y: Math.max(0, Math.min(1, pt.y)),
-  });
-
-  // Expand slightly outward (~1.6%) from quad center so edge letters/headers NEVER get clipped
-  const cx = (tl.x + tr.x + br.x + bl.x) * 0.25;
-  const cy = (tl.y + tr.y + br.y + bl.y) * 0.25;
-  const padExpand = (pt: QuadPoint): QuadPoint =>
-    clampPt({
-      x: cx + (pt.x - cx) * 1.032,
-      y: cy + (pt.y - cy) * 1.032,
-    });
-
+  // Apply only a tiny 0.4% margin outward on cropped edges (so black floor stays out & paper edge stays in),
+  // and keep boundary-pinned edges strictly locked at 0 or 1.
+  const clamp01 = (v: number) => Math.max(0, Math.min(1, v));
+  const pad = 0.004;
   const q = {
-    tl: padExpand(tl),
-    tr: padExpand(tr),
-    br: padExpand(br),
-    bl: padExpand(bl),
+    tl: {
+      x: leftLine.pinned ? 0 : clamp01(tl.x - pad),
+      y: topLine.pinned ? 0 : clamp01(tl.y - pad),
+    },
+    tr: {
+      x: rightLine.pinned ? 1 : clamp01(tr.x + pad),
+      y: topLine.pinned ? 0 : clamp01(tr.y - pad),
+    },
+    br: {
+      x: rightLine.pinned ? 1 : clamp01(br.x + pad),
+      y: bottomLine.pinned ? 1 : clamp01(br.y + pad),
+    },
+    bl: {
+      x: leftLine.pinned ? 0 : clamp01(bl.x - pad),
+      y: bottomLine.pinned ? 1 : clamp01(bl.y + pad),
+    },
   };
 
   const topW = Math.hypot(q.tr.x - q.tl.x, q.tr.y - q.tl.y);
@@ -800,9 +852,9 @@ export function enhanceDocumentCanvas(
       } else {
         samples.sort((a, b) => a.lum - b.lum);
         const target = samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.88))];
-        bgR[gIdx] = Math.max(130, target.r);
-        bgG[gIdx] = Math.max(130, target.g);
-        bgB[gIdx] = Math.max(130, target.b);
+        bgR[gIdx] = Math.max(108, target.r);
+        bgG[gIdx] = Math.max(108, target.g);
+        bgB[gIdx] = Math.max(108, target.b);
       }
     }
   }
@@ -838,7 +890,7 @@ export function enhanceDocumentCanvas(
     }
   }
 
-  const inkGamma = 1.68 * Math.max(0.85, Math.min(1.4, userC));
+  const inkGamma = 1.85 * Math.max(0.85, Math.min(1.4, userC));
   const paperThreshold = Math.max(0.78, Math.min(0.91, 0.85 / Math.max(0.9, userB)));
   const boundaryLevel = 0.90; // Continuous C1 transition value so ink edges never step/crack
 
