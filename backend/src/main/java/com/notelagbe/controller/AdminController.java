@@ -1674,7 +1674,7 @@ public class AdminController {
         }
         String tone = body != null && body.get("tone") != null ? String.valueOf(body.get("tone")) : "professional";
         String language = body != null && body.get("language") != null ? String.valueOf(body.get("language")) : "en";
-        boolean includeLinks = body == null || body.get("includeLinks") == null || Boolean.parseBoolean(String.valueOf(body.get("includeLinks")));
+        boolean includeLinks = body != null && body.get("includeLinks") != null && Boolean.parseBoolean(String.valueOf(body.get("includeLinks")));
         String siteBaseUrl = body != null && body.get("siteBaseUrl") != null ? String.valueOf(body.get("siteBaseUrl")) : null;
         return ResponseEntity.ok(facebookPostService.generateAiCaption(id, tone, language, includeLinks, siteBaseUrl));
     }
@@ -1696,8 +1696,15 @@ public class AdminController {
                 scheduleOffsetMinutes = Integer.parseInt(String.valueOf(body.get("scheduleOffsetMinutes")));
             } catch (NumberFormatException ignored) {}
         }
+        Long scheduledPublishTimeEpoch = null;
+        if (body != null && body.get("scheduledPublishTimeEpoch") != null) {
+            try {
+                scheduledPublishTimeEpoch = Long.parseLong(String.valueOf(body.get("scheduledPublishTimeEpoch")));
+            } catch (NumberFormatException ignored) {}
+        }
         User actor = resolveActor(userDetails);
-        Map<String, Object> result = facebookPostService.publishResourceToFacebook(id, caption, imageBase64, scheduleOffsetMinutes);
+        Map<String, Object> result = facebookPostService.publishResourceToFacebook(
+                id, caption, imageBase64, scheduleOffsetMinutes, scheduledPublishTimeEpoch);
         logAdminAction(actor, "FACEBOOK_AUTO_POST", "RESOURCE",
                 formatActorPrefix(actor) + " shared academic resource #" + id + " to NoteLagbe Facebook Page (postId=" + result.get("postId") + ")");
         return ResponseEntity.ok(result);

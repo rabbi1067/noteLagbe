@@ -111,11 +111,10 @@ public class FacebookPostService {
                 ? resource.getSemesterName().trim()
                 : String.valueOf(resource.getAcademicYear());
         String typeLabel = formatResourceTypeLabel(resource.getType());
-        String contributorName = resource.getContributorName();
         String courseUrl = cleanBase + "/courses/" + URLEncoder.encode(courseCode, StandardCharsets.UTF_8);
 
         String fallbackCaption = buildFallbackCaption(
-                cleanTone, cleanLang, includeLinks, courseCode, courseTitle, resource.getTitle(), typeLabel, facultyLabel, semester, dept, contributorName, courseUrl);
+                cleanTone, cleanLang, includeLinks, courseCode, courseTitle, resource.getTitle(), typeLabel, facultyLabel, semester, dept, courseUrl);
 
         String apiKey = resolveGeminiKey();
         String finalCaption = fallbackCaption;
@@ -124,7 +123,7 @@ public class FacebookPostService {
 
         if (!apiKey.isBlank()) {
             String aiGenerated = callGeminiForCaption(
-                    apiKey, cleanTone, cleanLang, includeLinks, courseCode, courseTitle, resource.getTitle(), typeLabel, facultyLabel, semester, dept, contributorName, courseUrl, aiErrorOut);
+                    apiKey, cleanTone, cleanLang, includeLinks, courseCode, courseTitle, resource.getTitle(), typeLabel, facultyLabel, semester, dept, courseUrl, aiErrorOut);
             if (aiGenerated != null && !aiGenerated.isBlank()) {
                 finalCaption = ensureMandatoryFooterLinks(aiGenerated, courseUrl, includeLinks);
                 source = "gemini_ai";
@@ -151,6 +150,15 @@ public class FacebookPostService {
             String caption,
             String imageBase64,
             Integer scheduleOffsetMinutes) {
+        return publishResourceToFacebook(resourceId, caption, imageBase64, scheduleOffsetMinutes, null);
+    }
+
+    public Map<String, Object> publishResourceToFacebook(
+            Long resourceId,
+            String caption,
+            String imageBase64,
+            Integer scheduleOffsetMinutes,
+            Long scheduledPublishTimeEpoch) {
         Resource resource = resourceRepository.findById(resourceId)
                 .orElseThrow(() -> new ResourceNotFoundException("Resource not found: " + resourceId));
 
@@ -170,8 +178,26 @@ public class FacebookPostService {
         boolean isJpeg = imageBase64 != null && imageBase64.startsWith("data:image/jpeg");
         byte[] imageBytes = decodeBase64Png(imageBase64);
 
-        boolean scheduled = scheduleOffsetMinutes != null && scheduleOffsetMinutes >= 10;
-        long scheduledEpochSeconds = scheduled ? Instant.now().plusSeconds((long) scheduleOffsetMinutes * 60L).getEpochSecond() : 0L;
+        long nowEpoch = Instant.now().getEpochSecond();
+        boolean scheduled = false;
+        long scheduledEpochSeconds = 0L;
+        if (scheduledPublishTimeEpoch != null && scheduledPublishTimeEpoch > 0) {
+            long diffSeconds = scheduledPublishTimeEpoch - nowEpoch;
+            if (diffSeconds < 600L) {
+                throw new ApiException("Facebook requires scheduled posts to be at least 10 minutes in the future.", HttpStatus.BAD_REQUEST);
+            }
+            if (diffSeconds > 30L * 24L * 3600L) {
+                throw new ApiException("Facebook allows scheduling posts up to 30 days ahead.", HttpStatus.BAD_REQUEST);
+            }
+            scheduled = true;
+            scheduledEpochSeconds = scheduledPublishTimeEpoch;
+        } else if (scheduleOffsetMinutes != null && scheduleOffsetMinutes >= 10) {
+            if (scheduleOffsetMinutes > 30 * 24 * 60) {
+                throw new ApiException("Facebook allows scheduling posts up to 30 days ahead.", HttpStatus.BAD_REQUEST);
+            }
+            scheduled = true;
+            scheduledEpochSeconds = nowEpoch + (long) scheduleOffsetMinutes * 60L;
+        }
 
         try {
             String effectivePageToken = resolveEffectivePageAccessToken(pageId, accessToken);
@@ -218,6 +244,9 @@ public class FacebookPostService {
             out.put("success", true);
             out.put("postId", postId);
             out.put("scheduled", scheduled);
+            if (scheduled && scheduledEpochSeconds > 0) {
+                out.put("scheduledPublishAt", Instant.ofEpochSecond(scheduledEpochSeconds).toString());
+            }
             out.put("fbPostedAt", postedAt.toString());
             out.put("message", scheduled
                     ? "Post scheduled on NoteLagbe Facebook Page successfully!"
@@ -243,7 +272,6 @@ public class FacebookPostService {
             String facultyLabel,
             String semester,
             String dept,
-            String contributorName,
             String courseUrl,
             String[] errorOut) {
         String toneInstruction = switch (tone) {
@@ -257,34 +285,30 @@ public class FacebookPostService {
                 : "LANGUAGE REQUIREMENT: Write the entire caption strictly in natural, polished English.";
 
         String linkRules = includeLinks
-                ? "3. MUST include this exact Course Link: " + courseUrl + "\n"
-                        + "4. MUST include Contact Email: " + CONTACT_EMAIL + "\n"
-                        + "5. MUST include Facebook Page: " + DEFAULT_FB_PAGE_URL + "\n"
-                : "3. DO NOT include ANY website URLs or http/https links (for maximum Facebook organic reach).\n"
-                        + "4. MUST include ONLY Contact Email: " + CONTACT_EMAIL + "\n"
-                        + "5. Keep the caption clean and professional above the contact email.\n";
-
-        String contributorLine = contributorName != null && !contributorName.isBlank()
-                ? "\nContributor Credit: " + contributorName
-                : "";
+                ? "5. MUST include this exact Course Link: " + courseUrl + "\n"
+                        + "6. MUST include Contact Email: " + CONTACT_EMAIL + "\n"
+                        + "7. MUST include Facebook Page: " + DEFAULT_FB_PAGE_URL + "\n"
+                : "5. DO NOT include ANY website URLs or http/https links (for maximum Facebook organic reach).\n"
+                        + "6. MUST include ONLY Contact Email: " + CONTACT_EMAIL + "\n"
+                        + "7. Keep the caption clean and professional above the contact email.\n";
 
         String prompt = "You are writing a Facebook Page post caption for 'NoteLagbe' (Southeast University academic archive).\n"
                 + toneInstruction + "\n"
                 + langInstruction + "\n"
                 + "STRICT RULES:\n"
                 + "1. Use ONLY the verified metadata below. Never invent topics, years, or claims.\n"
-                + "2. Keep it crisp, scannable (4-7 short lines), with 2-4 tasteful emojis max.\n"
-                + "3. Format Resource and Semester cleanly on separate lines (e.g. 'Resource: " + typeLabel + "' and 'Semester: " + semester + "') without duplicating the course code.\n"
+                + "2. NEVER mention any contributor, student, or uploader name anywhere in the caption.\n"
+                + "3. Keep it crisp, scannable (4-7 short lines), with 2-4 tasteful emojis max.\n"
+                + "4. Format Resource and Semester cleanly on separate lines (e.g. 'Resource: " + typeLabel + "' and 'Semester: " + semester + "') without duplicating the course code.\n"
                 + linkRules
-                + "6. End with hashtags: #NoteLagbe #SEU #" + courseCode + " #" + dept + " #SoutheastUniversity\n"
+                + "8. End with hashtags: #NoteLagbe #SEU #" + courseCode + " #" + dept + " #SoutheastUniversity\n"
                 + "Variation seed: " + UUID.randomUUID().toString().substring(0, 8) + "\n\n"
                 + "Verified Metadata:\n"
                 + "- Course: " + courseCode + " — " + courseTitle + "\n"
                 + "- Resource Type: " + typeLabel + "\n"
                 + "- Semester: " + semester + "\n"
                 + "- Instructor: " + facultyLabel + "\n"
-                + "- Department: " + dept
-                + contributorLine;
+                + "- Department: " + dept;
 
         try {
             Map<String, Object> payload = new LinkedHashMap<>();
@@ -364,12 +388,8 @@ public class FacebookPostService {
             String facultyLabel,
             String semester,
             String dept,
-            String contributorName,
             String courseUrl) {
         if ("bn".equals(language)) {
-            String creditBn = contributorName != null && !contributorName.isBlank()
-                    ? "\nকন্ট্রিবিউটর: " + contributorName
-                    : "";
             String footerBn = includeLinks
                     ? "সরাসরি কোর্স দেখতে ভিজিট করুন:\n" + courseUrl + "\n\n"
                             + "যোগাযোগ: " + CONTACT_EMAIL + "\n"
@@ -380,7 +400,7 @@ public class FacebookPostService {
                         + "কোর্স: " + courseCode + " — " + courseTitle + "\n"
                         + "রিসোর্স: " + typeLabel + "\n"
                         + "সেমিস্টার: " + semester + "\n"
-                        + "শিক্ষক: " + facultyLabel + creditBn + "\n\n"
+                        + "শিক্ষক: " + facultyLabel + "\n\n"
                         + footerBn
                         + "#NoteLagbe #SEUExamPrep #" + courseCode + " #" + dept + " #SoutheastUniversity";
             }
@@ -388,14 +408,11 @@ public class FacebookPostService {
                     + "কোর্স: " + courseCode + " — " + courseTitle + "\n"
                     + "রিসোর্স: " + typeLabel + "\n"
                     + "সেমিস্টার: " + semester + "\n"
-                    + "শিক্ষক: " + facultyLabel + creditBn + "\n\n"
+                    + "শিক্ষক: " + facultyLabel + "\n\n"
                     + footerBn
                     + "#NoteLagbe #SEU #" + courseCode + " #" + dept + " #SoutheastUniversity";
         }
 
-        String credit = contributorName != null && !contributorName.isBlank()
-                ? "\nContributor: " + contributorName
-                : "";
         String footerEn = includeLinks
                 ? "Access directly:\n" + courseUrl + "\n\n"
                         + "Contact: " + CONTACT_EMAIL + "\n"
@@ -406,7 +423,7 @@ public class FacebookPostService {
                     + "Course: " + courseCode + " — " + courseTitle + "\n"
                     + "Resource: " + typeLabel + "\n"
                     + "Semester: " + semester + "\n"
-                    + "Instructor: " + facultyLabel + credit + "\n\n"
+                    + "Instructor: " + facultyLabel + "\n\n"
                     + footerEn
                     + "#NoteLagbe #SEUExamPrep #" + courseCode + " #" + dept + " #SoutheastUniversity";
         }
@@ -414,7 +431,7 @@ public class FacebookPostService {
                 + "Course: " + courseCode + " — " + courseTitle + "\n"
                 + "Resource: " + typeLabel + "\n"
                 + "Semester: " + semester + "\n"
-                + "Instructor: " + facultyLabel + credit + "\n\n"
+                + "Instructor: " + facultyLabel + "\n\n"
                 + footerEn
                 + "#NoteLagbe #SEU #" + courseCode + " #" + dept + " #SoutheastUniversity";
     }

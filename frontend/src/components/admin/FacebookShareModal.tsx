@@ -17,6 +17,7 @@ import {
   Share2,
   Link2,
   Link2Off,
+  CalendarClock,
 } from "lucide-react";
 import { toast } from "sonner";
 import { api, getToken } from "@/lib/api";
@@ -175,11 +176,103 @@ function wrapCanvasLines(
   return lines;
 }
 
+function toLocalDateTimeInputValue(date: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function getDefaultCustomScheduleValue(): string {
+  const target = new Date(Date.now() + 65 * 60 * 1000);
+  const mins = target.getMinutes();
+  const rounded = Math.ceil(mins / 5) * 5;
+  target.setMinutes(rounded, 0, 0);
+  return toLocalDateTimeInputValue(target);
+}
+
+function parseAndValidateCustomSchedule(value: string): {
+  valid: boolean;
+  epochSeconds: number | null;
+  error: string | null;
+  formattedLocal: string | null;
+  relativeText: string | null;
+} {
+  if (!value) {
+    return {
+      valid: false,
+      epochSeconds: null,
+      error: "Please pick both date and time for scheduled publishing.",
+      formattedLocal: null,
+      relativeText: null,
+    };
+  }
+  const parsed = new Date(value);
+  const ms = parsed.getTime();
+  if (Number.isNaN(ms)) {
+    return {
+      valid: false,
+      epochSeconds: null,
+      error: "Invalid date or time format.",
+      formattedLocal: null,
+      relativeText: null,
+    };
+  }
+
+  const nowMs = Date.now();
+  const diffMs = ms - nowMs;
+  const minDiffMs = 10 * 60 * 1000;
+  const maxDiffMs = 30 * 24 * 60 * 60 * 1000;
+
+  if (diffMs < minDiffMs) {
+    return {
+      valid: false,
+      epochSeconds: null,
+      error: "Facebook requires scheduled time to be at least 10 minutes in the future.",
+      formattedLocal: null,
+      relativeText: null,
+    };
+  }
+  if (diffMs > maxDiffMs) {
+    return {
+      valid: false,
+      epochSeconds: null,
+      error: "Facebook allows scheduling up to 30 days ahead.",
+      formattedLocal: null,
+      relativeText: null,
+    };
+  }
+
+  const totalMinutes = Math.round(diffMs / 60000);
+  const days = Math.floor(totalMinutes / (60 * 24));
+  const hours = Math.floor((totalMinutes % (60 * 24)) / 60);
+  const mins = totalMinutes % 60;
+  const parts: string[] = [];
+  if (days > 0) parts.push(`${days}d`);
+  if (hours > 0) parts.push(`${hours}h`);
+  if (mins > 0 || parts.length === 0) parts.push(`${mins}m`);
+
+  const formattedLocal = parsed.toLocaleString(undefined, {
+    weekday: "short",
+    month: "short",
+    day: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+
+  return {
+    valid: true,
+    epochSeconds: Math.floor(ms / 1000),
+    error: null,
+    formattedLocal,
+    relativeText: `in ${parts.join(" ")}`,
+  };
+}
+
 function buildInstantFallbackCaption(
   resource: any,
   tone: string,
   lang: "en" | "bn" = "en",
-  includeLinks = true
+  includeLinks = false
 ): string {
   const code = (resource?.course?.code || resource?.courseCode || "SEU").toUpperCase();
   const title = resource?.course?.title || resource?.title || "Course Archive";
@@ -261,12 +354,15 @@ export default function FacebookShareModal({
   const [styleIndex, setStyleIndex] = useState<number>(0);
   const [tone, setTone] = useState<"professional" | "exam" | "friendly">("professional");
   const [captionLang, setCaptionLang] = useState<"en" | "bn">("en");
-  const [includeLinks, setIncludeLinks] = useState<boolean>(true);
+  const [includeLinks, setIncludeLinks] = useState<boolean>(false);
   const [caption, setCaption] = useState<string>("");
   const [captionSource, setCaptionSource] = useState<string>("smart_template");
   const [generatingAi, setGeneratingAi] = useState<boolean>(false);
   const [publishMode, setPublishMode] = useState<"now" | "schedule">("now");
-  const [scheduleMinutes, setScheduleMinutes] = useState<number>(120);
+  const [scheduleChoice, setScheduleChoice] = useState<string>("120");
+  const [customScheduleDateTime, setCustomScheduleDateTime] = useState<string>(() =>
+    getDefaultCustomScheduleValue()
+  );
   const [publishing, setPublishing] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
   const [fbConfig, setFbConfig] = useState<{ configured: boolean; pageIdMasked?: string } | null>(null);
@@ -478,7 +574,6 @@ export default function FacebookShareModal({
                   : "Department Faculty",
                 semester: formatSemesterDisplay(resource?.semesterName, resource?.academicYear) || "Current Semester",
                 department: resource?.department || resource?.course?.department || "CSE",
-                contributorName: resource?.contributorName || "",
                 tone: selectedTone,
                 language: selectedLang,
                 includeLinks: withLinks,
@@ -548,11 +643,13 @@ export default function FacebookShareModal({
     setStyleIndex(Math.floor(Math.random() * TOTAL_STYLES));
     setCaptionLang("en");
     setTone("professional");
-    setIncludeLinks(true);
-    setCaption(buildInstantFallbackCaption(resource, "professional", "en", true));
+    setIncludeLinks(false);
+    setCaption(buildInstantFallbackCaption(resource, "professional", "en", false));
     setCaptionSource("smart_template");
     setPublishMode("now");
-    void requestAiCaption("professional", "en", true, false);
+    setScheduleChoice("120");
+    setCustomScheduleDateTime(getDefaultCustomScheduleValue());
+    void requestAiCaption("professional", "en", false, false);
     api.admin
       .getFacebookStatus()
       .then((res) => setFbConfig(res))
@@ -596,12 +693,41 @@ export default function FacebookShareModal({
     }
   };
 
+  const customScheduleValidation =
+    publishMode === "schedule" && scheduleChoice === "custom"
+      ? parseAndValidateCustomSchedule(customScheduleDateTime)
+      : null;
+
+  const isScheduleInvalid = Boolean(
+    publishMode === "schedule" &&
+      scheduleChoice === "custom" &&
+      customScheduleValidation &&
+      !customScheduleValidation.valid
+  );
+
   const handlePublish = async () => {
     if (!canvasRef.current || !resource?.id) return;
     if (!caption.trim()) {
       toast.error("Please enter a caption before publishing.");
       return;
     }
+
+    let scheduleOffsetMinutes: number | null = null;
+    let scheduledPublishTimeEpoch: number | null = null;
+
+    if (publishMode === "schedule") {
+      if (scheduleChoice === "custom") {
+        const check = parseAndValidateCustomSchedule(customScheduleDateTime);
+        if (!check.valid || !check.epochSeconds) {
+          toast.error(check.error || "Invalid custom schedule date & time.");
+          return;
+        }
+        scheduledPublishTimeEpoch = check.epochSeconds;
+      } else {
+        scheduleOffsetMinutes = Number(scheduleChoice) || 120;
+      }
+    }
+
     setPublishing(true);
     try {
       // Export high-quality JPEG (~80KB vs ~1MB PNG) for 10x faster upload & Facebook Graph API publishing
@@ -609,7 +735,8 @@ export default function FacebookShareModal({
       const res = await api.admin.publishResourceToFacebook(resource.id, {
         caption: caption.trim(),
         imageBase64,
-        scheduleOffsetMinutes: publishMode === "schedule" ? scheduleMinutes : null,
+        scheduleOffsetMinutes,
+        scheduledPublishTimeEpoch,
       });
       toast.success(res?.message || "Published to NoteLagbe Facebook Page!");
       onPublished?.(resource.id, res.postId, res.fbPostedAt);
@@ -838,35 +965,86 @@ export default function FacebookShareModal({
                 </button>
               </div>
 
-              <div className="grid grid-cols-2 gap-2.5 text-xs">
-                <div>
-                  <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
-                    Publish Timing
-                  </label>
-                  <select
-                    value={publishMode}
-                    onChange={(e) => setPublishMode(e.target.value as "now" | "schedule")}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white"
-                  >
-                    <option value="now">Publish Immediately</option>
-                    <option value="schedule">Schedule Later</option>
-                  </select>
+              <div className="space-y-2.5 text-xs">
+                <div className="grid grid-cols-2 gap-2.5">
+                  <div>
+                    <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
+                      Publish Timing
+                    </label>
+                    <select
+                      value={publishMode}
+                      onChange={(e) => setPublishMode(e.target.value as "now" | "schedule")}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white"
+                    >
+                      <option value="now">Publish Immediately</option>
+                      <option value="schedule">Schedule Later</option>
+                    </select>
+                  </div>
+                  <div className={publishMode === "schedule" ? "" : "opacity-45 pointer-events-none"}>
+                    <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
+                      Schedule Time / Preset
+                    </label>
+                    <select
+                      value={scheduleChoice}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setScheduleChoice(val);
+                        if (val === "custom" && !customScheduleDateTime) {
+                          setCustomScheduleDateTime(getDefaultCustomScheduleValue());
+                        }
+                      }}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white"
+                    >
+                      <option value="30">+30 Minutes</option>
+                      <option value="120">+2 Hours</option>
+                      <option value="360">+6 Hours</option>
+                      <option value="720">+12 Hours</option>
+                      <option value="1440">+24 Hours (Tomorrow)</option>
+                      <option value="custom">Manual Date &amp; Time...</option>
+                    </select>
+                  </div>
                 </div>
-                <div className={publishMode === "schedule" ? "" : "opacity-45 pointer-events-none"}>
-                  <label className="block text-[11px] font-bold text-slate-500 dark:text-slate-400 mb-1">
-                    Schedule Offset
-                  </label>
-                  <select
-                    value={scheduleMinutes}
-                    onChange={(e) => setScheduleMinutes(Number(e.target.value))}
-                    className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white"
-                  >
-                    <option value={30}>+30 Minutes</option>
-                    <option value={120}>+2 Hours</option>
-                    <option value={360}>+6 Hours</option>
-                    <option value={720}>+12 Hours</option>
-                  </select>
-                </div>
+
+                {publishMode === "schedule" && scheduleChoice === "custom" && (
+                  <div className="p-3 rounded-2xl border border-blue-500/30 bg-blue-500/5 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <label
+                        htmlFor="fb-custom-schedule-input"
+                        className="text-[11px] font-bold text-blue-600 dark:text-blue-300 inline-flex items-center gap-1.5"
+                      >
+                        <CalendarClock className="w-3.5 h-3.5" />
+                        <span>Pick Exact Date &amp; Time</span>
+                      </label>
+                      {customScheduleValidation?.valid && customScheduleValidation.relativeText && (
+                        <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500 border border-emerald-500/30">
+                          {customScheduleValidation.relativeText}
+                        </span>
+                      )}
+                    </div>
+                    <input
+                      id="fb-custom-schedule-input"
+                      type="datetime-local"
+                      value={customScheduleDateTime}
+                      min={toLocalDateTimeInputValue(new Date(Date.now() + 10 * 60 * 1000))}
+                      max={toLocalDateTimeInputValue(new Date(Date.now() + 30 * 24 * 60 * 60 * 1000))}
+                      onChange={(e) => setCustomScheduleDateTime(e.target.value)}
+                      className="w-full px-3 py-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-xs font-semibold text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-blue-500/35"
+                    />
+                    {customScheduleValidation?.error ? (
+                      <p className="text-[11px] font-medium text-amber-500">
+                        {customScheduleValidation.error}
+                      </p>
+                    ) : customScheduleValidation?.formattedLocal ? (
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Will publish automatically on{" "}
+                        <span className="font-bold text-slate-700 dark:text-slate-200">
+                          {customScheduleValidation.formattedLocal}
+                        </span>{" "}
+                        (min 10m, max 30d).
+                      </p>
+                    ) : null}
+                  </div>
+                )}
               </div>
             </div>
 
@@ -884,7 +1062,7 @@ export default function FacebookShareModal({
               <button
                 type="button"
                 onClick={handlePublish}
-                disabled={publishing || !fbConfig?.configured}
+                disabled={publishing || !fbConfig?.configured || isScheduleInvalid}
                 className="w-full py-3 px-4 rounded-2xl bg-[#1877F2] hover:bg-[#166FE5] disabled:opacity-55 text-white text-xs font-black tracking-wide transition-all flex items-center justify-center gap-2 cursor-pointer shadow-lg shadow-blue-600/25"
               >
                 {publishing ? (

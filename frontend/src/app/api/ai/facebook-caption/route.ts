@@ -38,10 +38,9 @@ export async function POST(req: NextRequest) {
     const faculty = String(body?.faculty || "Department Faculty").trim();
     const semester = String(body?.semester || "Current Semester").trim();
     const dept = String(body?.department || "CSE").trim().toUpperCase();
-    const contributorName = body?.contributorName ? String(body.contributorName).trim() : "";
     const tone = String(body?.tone || "professional").toLowerCase();
     const language = body?.language === "bn" ? "bn" : "en";
-    const includeLinks = body?.includeLinks !== false;
+    const includeLinks = body?.includeLinks === true;
     const courseUrl = `${SITE_URL}/courses/${encodeURIComponent(courseCode)}`;
 
     const toneInstruction =
@@ -57,17 +56,18 @@ export async function POST(req: NextRequest) {
         : "LANGUAGE REQUIREMENT: Write the entire caption strictly in natural, polished English.";
 
     const linkRules = includeLinks
-      ? `3. MUST include this exact Course Link: ${courseUrl}\n4. MUST include Contact Email: ${CONTACT_EMAIL}\n5. MUST include Facebook Page: ${FB_PAGE_URL}\n`
-      : `3. DO NOT include ANY website URLs or http/https links (for maximum Facebook organic reach).\n4. MUST include ONLY Contact Email: ${CONTACT_EMAIL}\n5. Keep the caption clean and professional above the contact email.\n`;
+      ? `5. MUST include this exact Course Link: ${courseUrl}\n6. MUST include Contact Email: ${CONTACT_EMAIL}\n7. MUST include Facebook Page: ${FB_PAGE_URL}\n`
+      : `5. DO NOT include ANY website URLs or http/https links (for maximum Facebook organic reach).\n6. MUST include ONLY Contact Email: ${CONTACT_EMAIL}\n7. Keep the caption clean and professional above the contact email.\n`;
 
     const prompt = `You are writing a Facebook Page post caption for 'NoteLagbe' (Southeast University academic archive).
 ${toneInstruction}
 ${langInstruction}
 STRICT RULES:
 1. Use ONLY the verified metadata below. Never invent topics, years, or claims.
-2. Keep it crisp, scannable (4-7 short lines), with 2-4 tasteful emojis max.
-3. Format the Resource and Semester cleanly on separate lines (for example: "Resource: ${materialType}" and "Semester: ${semester}") without duplicating the course code or type.
-${linkRules}6. End with hashtags: #NoteLagbe #SEU #${courseCode} #${dept} #SoutheastUniversity
+2. NEVER mention any contributor, student, or uploader name anywhere in the caption.
+3. Keep it crisp, scannable (4-7 short lines), with 2-4 tasteful emojis max.
+4. Format the Resource and Semester cleanly on separate lines (for example: "Resource: ${materialType}" and "Semester: ${semester}") without duplicating the course code or type.
+${linkRules}8. End with hashtags: #NoteLagbe #SEU #${courseCode} #${dept} #SoutheastUniversity
 Variation seed: ${Date.now().toString(36)}
 
 Verified Metadata:
@@ -75,7 +75,7 @@ Verified Metadata:
 - Resource Type: ${materialType}
 - Semester: ${semester}
 - Instructor: ${faculty}
-- Department: ${dept}${contributorName ? `\nContributor Credit: ${contributorName}` : ""}`;
+- Department: ${dept}`;
 
     let lastErr = "";
     for (const model of CANDIDATE_MODELS) {

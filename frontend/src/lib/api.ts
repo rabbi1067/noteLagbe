@@ -1227,12 +1227,18 @@ export const api = {
       }),
     publishResourceToFacebook: (
       resourceId: number,
-      data: { caption: string; imageBase64: string; scheduleOffsetMinutes?: number | null }
+      data: {
+        caption: string;
+        imageBase64: string;
+        scheduleOffsetMinutes?: number | null;
+        scheduledPublishTimeEpoch?: number | null;
+      }
     ) =>
       request<{
         success: boolean;
         postId: string;
         scheduled: boolean;
+        scheduledPublishAt?: string;
         fbPostedAt?: string;
         message?: string;
       }>(`/admin/resources/${resourceId}/facebook-publish`, {
