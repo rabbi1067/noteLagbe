@@ -21,6 +21,8 @@ import {
   Zap,
   Camera,
   Lock,
+  Crop,
+  Sparkles,
 } from "lucide-react";
 import {
   mergeFilesToSinglePdf,
@@ -29,8 +31,10 @@ import {
   isImageFileObject,
   isPdfFileObject,
   normalizeRotationDegrees,
+  NormalizedCropRect,
   RotationDegrees,
 } from "@/lib/pdfMerger";
+import PageScanCropModal from "@/components/PageScanCropModal";
 import { toast } from "sonner";
 import { warmupBackend } from "@/lib/api";
 
@@ -107,6 +111,12 @@ export default function MultiPageUploader({
   const [pageFiles, setPageFiles] = useState<File[]>([]);
   const [pageRotations, setPageRotations] = useState<RotationDegrees[]>([]);
   const [pageIsLandscapeRaw, setPageIsLandscapeRaw] = useState<boolean[]>([]);
+  const [pageCrops, setPageCrops] = useState<Record<number, NormalizedCropRect>>({});
+  const [pageAdjustments, setPageAdjustments] = useState<
+    Record<number, { brightness: number; contrast: number }>
+  >({});
+  const [hdScanEnhance, setHdScanEnhance] = useState<boolean>(true);
+  const [cropModalIndex, setCropModalIndex] = useState<number | null>(null);
   const [autoAlignedCount, setAutoAlignedCount] = useState(0);
   const [isProcessing, setIsProcessing] = useState(false);
   const [processStatus, setProcessStatus] = useState<string>("");
@@ -168,6 +178,8 @@ export default function MultiPageUploader({
         setPageFiles([]);
         setPageRotations([]);
         setPageIsLandscapeRaw([]);
+        setPageCrops({});
+        setPageAdjustments({});
         setAutoAlignedCount(0);
         setLocalMergedBlobUrl((prevBlob) => {
           if (prevBlob) URL.revokeObjectURL(prevBlob);
@@ -179,6 +191,8 @@ export default function MultiPageUploader({
         setPageFiles([]);
         setPageRotations([]);
         setPageIsLandscapeRaw([]);
+        setPageCrops({});
+        setPageAdjustments({});
         setAutoAlignedCount(0);
         setLocalMergedBlobUrl((prevBlob) => {
           if (prevBlob) URL.revokeObjectURL(prevBlob);
@@ -242,8 +256,19 @@ export default function MultiPageUploader({
 
   // Process & Merge files, then upload to backend
   const processAndUploadFiles = useCallback(
-    async (filesToProcess: File[], rotationsList?: RotationDegrees[]) => {
+    async (
+      filesToProcess: File[],
+      rotationsList?: RotationDegrees[],
+      overrides?: {
+        crops?: Record<number, NormalizedCropRect>;
+        adjustments?: Record<number, { brightness: number; contrast: number }>;
+        enhance?: boolean;
+      }
+    ) => {
       if (!filesToProcess || filesToProcess.length === 0) return;
+      const effectiveEnhance = overrides?.enhance ?? hdScanEnhance;
+      const effectiveCrops = overrides?.crops ?? pageCrops;
+      const effectiveAdjustments = overrides?.adjustments ?? pageAdjustments;
 
       // Check max size (skip check if maxFileSizeMb <= 0, e.g. unrestricted for Admin uploads)
       const totalBytes = filesToProcess.reduce((acc, f) => acc + f.size, 0);
@@ -300,24 +325,42 @@ export default function MultiPageUploader({
                   : `Merging (Page ${curr}/${tot})...`
               );
             },
-            { pageRotations: rotationMap, autoAlignMixed: true }
+            {
+              pageRotations: rotationMap,
+              pageCrops: effectiveCrops,
+              pageAdjustments: effectiveAdjustments,
+              autoAlignMixed: true,
+              enhanceContrast: effectiveEnhance,
+              autoTrimBorders: effectiveEnhance,
+              maxDim: 2400,
+              quality: 0.87,
+            }
           );
         } else {
           // Single file handling
           const single = filesToProcess[0];
 
           if (isImageFileObject(single)) {
-            // Single image: convert to uniform A4 PDF
+            // Single image: convert to uniform crisp HD A4 PDF
             setProcessStatus(
               language === "bn"
-                ? "ছবিটি পরিষ্কার A4 PDF ডকুমেন্টে রূপান্তর হচ্ছে..."
-                : "Converting image to clean A4 PDF document..."
+                ? "ছবিটি পরিষ্কার HD A4 PDF ডকুমেন্টে রূপান্তর হচ্ছে..."
+                : "Scanning & converting image to crisp HD A4 PDF..."
             );
             finalFileToUpload = await mergeFilesToSinglePdf(
               [single],
               titleHint || single.name.replace(/\.[^/.]+$/, ""),
               undefined,
-              { pageRotations: rotationMap, autoAlignMixed: true }
+              {
+                pageRotations: rotationMap,
+                pageCrops: effectiveCrops,
+                pageAdjustments: effectiveAdjustments,
+                autoAlignMixed: true,
+                enhanceContrast: effectiveEnhance,
+                autoTrimBorders: effectiveEnhance,
+                maxDim: 2400,
+                quality: 0.87,
+              }
             );
           } else if (isPdfFileObject(single)) {
             // Single PDF: normalize if possible, with clean fallback if protected/complex
@@ -438,7 +481,7 @@ export default function MultiPageUploader({
         }
       }
     },
-    [uploadFn, onUploadSuccess, titleHint, language, maxFileSizeMb]
+    [uploadFn, onUploadSuccess, titleHint, language, maxFileSizeMb, hdScanEnhance, pageCrops, pageAdjustments]
   );
 
   // Inspect raw orientations + compute auto-alignment in a single sequential pass (memory-safe)
@@ -471,6 +514,10 @@ export default function MultiPageUploader({
       setPageFiles(nextFiles);
       setPageRotations(nextRotations);
       setPageIsLandscapeRaw(rawFlags);
+      if (!preserveRotations) {
+        setPageCrops({});
+        setPageAdjustments({});
+      }
       setAutoAlignedCount(analysis.autoAlignedIndices.length);
 
       if (analysis.autoAlignedIndices.length > 0) {
@@ -569,11 +616,29 @@ export default function MultiPageUploader({
     const nextFlags = [...pageIsLandscapeRaw];
     [nextFlags[index - 1], nextFlags[index]] = [nextFlags[index] ?? false, nextFlags[index - 1] ?? false];
 
+    const nextCrops = { ...pageCrops };
+    const cropA = nextCrops[index - 1];
+    const cropB = nextCrops[index];
+    if (cropB) nextCrops[index - 1] = cropB;
+    else delete nextCrops[index - 1];
+    if (cropA) nextCrops[index] = cropA;
+    else delete nextCrops[index];
+
+    const nextAdj = { ...pageAdjustments };
+    const adjA = nextAdj[index - 1];
+    const adjB = nextAdj[index];
+    if (adjB) nextAdj[index - 1] = adjB;
+    else delete nextAdj[index - 1];
+    if (adjA) nextAdj[index] = adjA;
+    else delete nextAdj[index];
+
     setPageFiles(nextFiles);
     setPageRotations(nextRots);
     setPageIsLandscapeRaw(nextFlags);
-    processAndUploadFiles(nextFiles, nextRots);
-  }, [pageFiles, pageRotations, pageIsLandscapeRaw, processAndUploadFiles]);
+    setPageCrops(nextCrops);
+    setPageAdjustments(nextAdj);
+    processAndUploadFiles(nextFiles, nextRots, { crops: nextCrops, adjustments: nextAdj });
+  }, [pageFiles, pageRotations, pageIsLandscapeRaw, pageCrops, pageAdjustments, processAndUploadFiles]);
 
   // Reorder: Move file right / later
   const handleMoveRight = useCallback((index: number) => {
@@ -588,11 +653,29 @@ export default function MultiPageUploader({
     const nextFlags = [...pageIsLandscapeRaw];
     [nextFlags[index + 1], nextFlags[index]] = [nextFlags[index] ?? false, nextFlags[index + 1] ?? false];
 
+    const nextCrops = { ...pageCrops };
+    const cropA = nextCrops[index];
+    const cropB = nextCrops[index + 1];
+    if (cropB) nextCrops[index] = cropB;
+    else delete nextCrops[index];
+    if (cropA) nextCrops[index + 1] = cropA;
+    else delete nextCrops[index + 1];
+
+    const nextAdj = { ...pageAdjustments };
+    const adjA = nextAdj[index];
+    const adjB = nextAdj[index + 1];
+    if (adjB) nextAdj[index] = adjB;
+    else delete nextAdj[index];
+    if (adjA) nextAdj[index + 1] = adjA;
+    else delete nextAdj[index + 1];
+
     setPageFiles(nextFiles);
     setPageRotations(nextRots);
     setPageIsLandscapeRaw(nextFlags);
-    processAndUploadFiles(nextFiles, nextRots);
-  }, [pageFiles, pageRotations, pageIsLandscapeRaw, processAndUploadFiles]);
+    setPageCrops(nextCrops);
+    setPageAdjustments(nextAdj);
+    processAndUploadFiles(nextFiles, nextRots, { crops: nextCrops, adjustments: nextAdj });
+  }, [pageFiles, pageRotations, pageIsLandscapeRaw, pageCrops, pageAdjustments, processAndUploadFiles]);
 
   // Rotate a specific page by delta degrees (-90 or +90) and debounce PDF rebuild
   const handleRotatePage = useCallback((index: number, deltaDeg: number) => {
@@ -625,17 +708,27 @@ export default function MultiPageUploader({
     const nextFiles = pageFiles.filter((_, i) => i !== index);
     const nextRots = pageRotations.filter((_, i) => i !== index);
     const nextFlags = pageIsLandscapeRaw.filter((_, i) => i !== index);
+    const nextCrops: Record<number, NormalizedCropRect> = {};
+    const nextAdj: Record<number, { brightness: number; contrast: number }> = {};
+    pageFiles.forEach((_, i) => {
+      if (i === index) return;
+      const mapped = i > index ? i - 1 : i;
+      if (pageCrops[i]) nextCrops[mapped] = pageCrops[i];
+      if (pageAdjustments[i]) nextAdj[mapped] = pageAdjustments[i];
+    });
     setPageFiles(nextFiles);
     setPageRotations(nextRots);
     setPageIsLandscapeRaw(nextFlags);
+    setPageCrops(nextCrops);
+    setPageAdjustments(nextAdj);
     if (nextFiles.length > 0) {
-      processAndUploadFiles(nextFiles, nextRots);
+      processAndUploadFiles(nextFiles, nextRots, { crops: nextCrops, adjustments: nextAdj });
     } else {
       setUploadedResult(null);
       setAutoAlignedCount(0);
       if (onClear) onClear();
     }
-  }, [pageFiles, pageRotations, pageIsLandscapeRaw, processAndUploadFiles, onClear]);
+  }, [pageFiles, pageRotations, pageIsLandscapeRaw, pageCrops, pageAdjustments, processAndUploadFiles, onClear]);
 
   // Full clear
   const handleFullClear = () => {
@@ -645,6 +738,8 @@ export default function MultiPageUploader({
     setPageFiles([]);
     setPageRotations([]);
     setPageIsLandscapeRaw([]);
+    setPageCrops({});
+    setPageAdjustments({});
     setAutoAlignedCount(0);
     setUploadedResult(null);
     setUploadPercent(0);
@@ -926,6 +1021,31 @@ export default function MultiPageUploader({
             </div>
 
             <div className="flex items-center gap-1.5 flex-wrap">
+              {pageFiles.some((f) => isImageFileObject(f)) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const nextVal = !hdScanEnhance;
+                    setHdScanEnhance(nextVal);
+                    setPendingRotationSync(null);
+                    processAndUploadFiles(pageFiles, pageRotations, { enhance: nextVal });
+                  }}
+                  disabled={isProcessing}
+                  className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-colors flex items-center gap-1 cursor-pointer disabled:opacity-50 ${
+                    hdScanEnhance
+                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25"
+                      : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-200"
+                  }`}
+                  title="Auto white-paper brightness boost, shadow removal, and margin trim"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>
+                    {hdScanEnhance
+                      ? (language === "bn" ? "HD স্ক্যান: অন" : "HD Scan: ON")
+                      : (language === "bn" ? "অরিজিনাল" : "Original")}
+                  </span>
+                </button>
+              )}
               {remainingLandscapeCount > 0 && (
                 <button
                   type="button"
@@ -1078,6 +1198,19 @@ export default function MultiPageUploader({
                           title="Rotate 90° Clockwise"
                         >
                           <RotateCw className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setCropModalIndex(idx)}
+                          disabled={isProcessing}
+                          className={`p-1 rounded disabled:opacity-30 transition-colors cursor-pointer ${
+                            pageCrops[idx] || pageAdjustments[idx]
+                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                              : "bg-slate-100 dark:bg-slate-800 text-indigo-600 dark:text-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/60"
+                          }`}
+                          title={language === "bn" ? "ক্রপ ও ব্রাইটনেস" : "Crop & Brightness"}
+                        >
+                          <Crop className="w-3 h-3" />
                         </button>
                       </>
                     )}
@@ -1297,6 +1430,36 @@ export default function MultiPageUploader({
             </div>
           )}
         </div>
+      )}
+
+      {/* Per-page Safe Crop & Scan Clarity Modal */}
+      {cropModalIndex !== null && pageFiles[cropModalIndex] && (
+        <PageScanCropModal
+          isOpen={cropModalIndex !== null}
+          file={pageFiles[cropModalIndex]}
+          pageNumber={cropModalIndex + 1}
+          rotation={pageRotations[cropModalIndex] ?? 0}
+          initialCrop={pageCrops[cropModalIndex]}
+          initialAdjustments={pageAdjustments[cropModalIndex]}
+          enhanceEnabled={hdScanEnhance}
+          language={language}
+          onClose={() => setCropModalIndex(null)}
+          onApply={(cropRect, adjustments) => {
+            const idx = cropModalIndex;
+            const nextCrops = { ...pageCrops };
+            if (cropRect) nextCrops[idx] = cropRect;
+            else delete nextCrops[idx];
+            const nextAdj = { ...pageAdjustments, [idx]: adjustments };
+            setPageCrops(nextCrops);
+            setPageAdjustments(nextAdj);
+            setCropModalIndex(null);
+            setPendingRotationSync(null);
+            processAndUploadFiles(pageFiles, pageRotations, {
+              crops: nextCrops,
+              adjustments: nextAdj,
+            });
+          }}
+        />
       )}
     </div>
   );

@@ -14,6 +14,7 @@ interface PDFCanvasViewerProps {
   pageExtraRotations?: Record<number, number>; // per-page extra rotation
   pageOrder?: number[];
   viewMode?: "single" | "scroll"; // single page flip vs continuous scroll
+  clarityBoost?: boolean; // bright crisp paper + ink readability boost
   watermarkText?: string;
   onFallbackRequested?: () => void;
 }
@@ -60,6 +61,7 @@ export default function PDFCanvasViewer({
   pageExtraRotations = {},
   pageOrder,
   viewMode = "scroll",
+  clarityBoost = true,
   watermarkText = "NoteLagbe",
   onFallbackRequested,
 }: PDFCanvasViewerProps) {
@@ -278,7 +280,7 @@ export default function PDFCanvasViewer({
         }
 
         // Calculate fit-width scale with safe margins for mobile & desktop
-        const horizontalPadding = containerWidth > 640 ? 48 : 16;
+        const horizontalPadding = containerWidth > 640 ? 32 : 6;
         const targetWidth = Math.max(containerWidth - horizontalPadding, 260);
         const fitScale = targetWidth / baseViewport.width;
 
@@ -286,13 +288,13 @@ export default function PDFCanvasViewer({
         const userScale = zoom / 100;
         const effectiveScale = fitScale * userScale;
 
-        // Mobile-safe High-DPI scaling + Canvas Pixel Budget Guard:
-        // Prevents iOS WebKit/Android Chrome from OOM-crashing when zoomed or reading high-res scanned PDFs.
+        // Retina / High-DPI scaling + Canvas Pixel Budget Guard:
+        // Unlocks 2.5x Retina crispness on mobile & desktop without exceeding browser WebView limits.
         const isCompactMobile =
           typeof window !== "undefined" && (window.innerWidth < 768 || navigator.maxTouchPoints > 0);
-        let dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, isCompactMobile ? 1.5 : 2) : 1;
+        let dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2.5) : 1;
 
-        const maxCanvasPixels = isCompactMobile ? 3_800_000 : 10_000_000;
+        const maxCanvasPixels = isCompactMobile ? 7_500_000 : 14_000_000;
         const estWidth = baseViewport.width * effectiveScale * dpr;
         const estHeight = baseViewport.height * effectiveScale * dpr;
         const estPixels = estWidth * estHeight;
@@ -550,7 +552,10 @@ export default function PDFCanvasViewer({
                 if (el) canvasRefs.current.set(targetPage, el);
                 else canvasRefs.current.delete(targetPage);
               }}
-              className="block select-none"
+              style={{
+                filter: clarityBoost ? "contrast(1.1) brightness(1.04) saturate(1.03)" : "none",
+              }}
+              className="block w-full h-auto select-none"
             />
             {/* Watermark overlay directly on canvas */}
             {watermarkText && (
@@ -599,7 +604,7 @@ export default function PDFCanvasViewer({
         ).map((pageNum, idx) => {
           const displayNum = idx + 1;
           const aspectRatio = pageAspectRatios[pageNum] || defaultAspectRatio;
-          const horizontalPadding = containerWidth > 640 ? 48 : 16;
+          const horizontalPadding = containerWidth > 640 ? 32 : 6;
           const targetCssWidth = Math.max(containerWidth - horizontalPadding, 260) * (zoom / 100);
           return (
             <div
@@ -631,7 +636,10 @@ export default function PDFCanvasViewer({
                     if (el) canvasRefs.current.set(pageNum, el);
                     else canvasRefs.current.delete(pageNum);
                   }}
-                  className="block select-none"
+                  style={{
+                    filter: clarityBoost ? "contrast(1.1) brightness(1.04) saturate(1.03)" : "none",
+                  }}
+                  className="block w-full h-auto select-none"
                 />
 
                 {/* Watermark overlay */}

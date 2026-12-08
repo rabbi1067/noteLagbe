@@ -388,6 +388,7 @@ export default function PDFViewerModal({
   const [rotation, setRotation] = useState(0); // 0, 90, 180, 270 degrees (for images/embeds)
   const [viewWidthMode, setViewWidthMode] = useState<"narrow" | "wide">("wide");
   const [pdfViewLayout, setPdfViewLayout] = useState<"scroll" | "single">("scroll");
+  const [hdClarity, setHdClarity] = useState(true);
   const [isFullscreen, setIsFullscreen] = useState(false);
 
   // Per-page PDF orientation normalization & rotation state
@@ -1195,6 +1196,10 @@ export default function PDFViewerModal({
           const pdfFile = await mergeFilesToSinglePdf([srcFile], safeTitle, undefined, {
             pageRotations: { 0: rotation },
             forcePortraitA4: true,
+            maxDim: 2400,
+            quality: 0.87,
+            enhanceContrast: true,
+            autoTrimBorders: true,
           });
           const pdfBytes = new Uint8Array(await pdfFile.arrayBuffer());
           setRotation(0);
@@ -1230,7 +1235,12 @@ export default function PDFViewerModal({
 
       setSavingFixedFile(true);
       try {
-        const converted = await convertImageToJpegBytes(srcFile, rotation);
+        const converted = await convertImageToJpegBytes(srcFile, rotation, {
+          maxDim: 2400,
+          quality: 0.9,
+          enhanceContrast: true,
+          autoTrimBorders: true,
+        });
         const fixedImgFile = new File([converted.bytes as any], `${safeTitle}.jpg`, {
           type: "image/jpeg",
         });
@@ -1651,6 +1661,23 @@ export default function PDFViewerModal({
                 </button>
               </div>
 
+              {/* HD Clarity / Scan Brightener Toggle */}
+              {(detectedKind === "pdf" || detectedKind === "image") && (
+                <button
+                  type="button"
+                  onClick={() => setHdClarity((prev) => !prev)}
+                  className={`px-2 py-1 rounded-xl text-[10px] font-bold border transition-all flex items-center gap-1 cursor-pointer shadow-sm ${
+                    hdClarity
+                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25"
+                      : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100"
+                  }`}
+                  title="Toggle HD Scan Clarity & Brightness Boost"
+                >
+                  <Sparkles className="w-3 h-3" />
+                  <span>{hdClarity ? "HD Clarity" : "Raw View"}</span>
+                </button>
+              )}
+
               {/* Rotate Controls (Per-Page PDF Normalization vs Global Image Rotate) */}
               {detectedKind === "pdf" && rawPdfBytes && pdfPageCount > 0 ? (
                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -2020,6 +2047,7 @@ export default function PDFViewerModal({
                       transition: "transform 0.25s cubic-bezier(0.2, 0, 0, 1)",
                       maxHeight: rotation % 180 !== 0 ? "75vw" : "80vh",
                       maxWidth: rotation % 180 !== 0 ? "75vh" : "100%",
+                      filter: hdClarity ? "contrast(1.1) brightness(1.04) saturate(1.03)" : "none",
                     }}
                     className="object-contain rounded-lg shadow-2xl mx-auto block select-none"
                     draggable={false}
@@ -2073,6 +2101,7 @@ export default function PDFViewerModal({
                     rotation={0}
                     pageExtraRotations={pageExtraRotations}
                     viewMode={pdfViewLayout}
+                    clarityBoost={hdClarity}
                     watermarkText="NoteLagbe"
                     onFallbackRequested={() => {
                       setDetectedKind("pdf-embed");

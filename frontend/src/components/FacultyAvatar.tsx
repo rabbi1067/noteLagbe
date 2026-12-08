@@ -127,17 +127,18 @@ function normalizeFacultyImageUrl(raw?: string | null): string {
 }
 
 /**
- * Injects Retina-ready, face-centered Cloudinary optimizations when hosted on Cloudinary.
+ * Serves full-clarity Cloudinary faculty portraits without upscaling small face crops
+ * or double-compressing through Next.js image proxy.
  */
-function buildCrispAvatarSrc(rawUrl: string, size: "sm" | "md" | "lg" | "xl"): string {
-  const targetPx = size === "xl" ? 280 : size === "lg" ? 200 : 160;
+function buildCrispAvatarSrc(rawUrl: string): string {
   if (rawUrl.includes("res.cloudinary.com/") && rawUrl.includes("/image/upload/")) {
     const marker = "/image/upload/";
     const idx = rawUrl.indexOf(marker);
     if (idx !== -1) {
       const rest = rawUrl.slice(idx + marker.length);
       if (/^v\d+\//.test(rest) || !rest.includes(",")) {
-        return `${rawUrl.slice(0, idx + marker.length)}f_auto,q_auto:best,c_fill,g_face,e_sharpen:60,w_${targetPx},h_${targetPx},dpr_2.0/${rest}`;
+        // c_limit ensures small portraits are NEVER stretched/blurred while capping giant camera photos at 720px
+        return `${rawUrl.slice(0, idx + marker.length)}f_auto,q_auto:best,c_limit,w_720,h_720/${rest}`;
       }
     }
   }
@@ -184,17 +185,19 @@ export default function FacultyAvatar({
     xl: "w-28 h-28 rounded-3xl",
   }[size];
 
+  // Provide 2x Retina pixel targets so high-DPR displays render sharp portraits
   const pixelDim = {
-    sm: 80,
-    md: 112,
-    lg: 160,
-    xl: 224,
+    sm: 160,
+    md: 224,
+    lg: 320,
+    xl: 448,
   }[size];
 
   const isFallback = !isValidUrl;
   const fallbackSrc = isFemale ? "/avatars/female_seu.png" : "/avatars/male_seu.png";
-  const optimizedSrc = isFallback ? fallbackSrc : buildCrispAvatarSrc(cleanImage, size);
-  const useNextOpt = !isFallback && !nextOptFailed && canUseNextImage(optimizedSrc);
+  const optimizedSrc = isFallback ? fallbackSrc : buildCrispAvatarSrc(cleanImage);
+  const isCloudinary = !isFallback && optimizedSrc.includes("res.cloudinary.com/");
+  const useNextOpt = !isFallback && !isCloudinary && !nextOptFailed && canUseNextImage(optimizedSrc);
 
   return (
     <div
