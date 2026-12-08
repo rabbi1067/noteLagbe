@@ -61,11 +61,12 @@ interface CachedDocEntry {
   timestamp: number;
 }
 const documentSessionCache = new Map<string, CachedDocEntry>();
-const PERSISTENT_DOC_CACHE_NAME = "notelagbe-doc-cache-v2";
+const PERSISTENT_DOC_CACHE_NAME = "notelagbe-doc-cache-v3";
 const PERSISTENT_DOC_CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days on mobile/desktop device
 
 if (typeof window !== "undefined" && "caches" in window) {
   void window.caches.delete("notelagbe-doc-cache-v1").catch(() => {});
+  void window.caches.delete("notelagbe-doc-cache-v2").catch(() => {});
 }
 
 function buildPersistentCacheRequestUrl(docCacheKey: string): string {
@@ -416,9 +417,10 @@ export default function PDFViewerModal({
   const [imageCssFallback, setImageCssFallback] = useState(false);
   const [savingFixedFile, setSavingFixedFile] = useState(false);
 
-  // Download and external new-tab privileges are ONLY enabled in Admin mode (inside /admin console).
-  // On student course pages (/courses/[code]), all users (students & staff) experience the pure in-website reader!
+  // Download and external new-tab privileges are enabled in Admin mode (inside /admin console),
+  // whereas document editing controls (Crop/Re-Scan/Organize/Rotate/HD toggle) are strictly SUPER_ADMIN only.
   const canDownloadAndOpen = Boolean(isAdminMode);
+  const canEditDocument = Boolean(isAdminMode && isSuperAdmin);
 
   const [docLoading, setDocLoading] = useState(false);
   const [docError, setDocError] = useState<string | null>(null);
@@ -1762,8 +1764,8 @@ export default function PDFViewerModal({
                 </button>
               </div>
 
-              {/* HD Clarity / Scan Brightener Toggle */}
-              {(detectedKind === "pdf" || detectedKind === "image") && (
+              {/* HD Clarity is ALWAYS ON for everyone; only SUPER_ADMIN can toggle Raw View */}
+              {canEditDocument && (detectedKind === "pdf" || detectedKind === "image") && (
                 <button
                   type="button"
                   onClick={() => setHdClarity((prev) => !prev)}
@@ -1772,7 +1774,7 @@ export default function PDFViewerModal({
                       ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25"
                       : "bg-white dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-100"
                   }`}
-                  title="Toggle HD Scan Clarity & Brightness Boost"
+                  title="Super Admin: Toggle HD Clarity vs Raw View"
                 >
                   <Sparkles className="w-3 h-3" />
                   <span>{hdClarity ? "HD Clarity" : "Raw View"}</span>
@@ -1808,8 +1810,8 @@ export default function PDFViewerModal({
                     </div>
                   )}
 
-                  {/* ADMIN ONLY: Quick Move Current Page Up/Down and Reverse All */}
-                  {canDownloadAndOpen && pdfPageCount > 1 && (
+                  {/* SUPER_ADMIN ONLY: Quick Move Current Page Up/Down and Reverse All */}
+                  {canEditDocument && pdfPageCount > 1 && (
                     <div className="flex items-center bg-white dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm gap-0.5">
                       <button
                         type="button"
@@ -1843,8 +1845,8 @@ export default function PDFViewerModal({
                     </div>
                   )}
 
-                  {/* ADMIN ONLY: Open Full Page Position & Rotation Organizer */}
-                  {canDownloadAndOpen && pdfPageCount > 1 && (
+                  {/* SUPER_ADMIN ONLY: Open Full Page Position & Rotation Organizer */}
+                  {canEditDocument && pdfPageCount > 1 && (
                     <button
                       type="button"
                       onClick={() => setPageOrganizerOpen(true)}
@@ -1856,41 +1858,43 @@ export default function PDFViewerModal({
                     </button>
                   )}
 
-                  <div className="flex items-center bg-white dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
-                    <button
-                      type="button"
-                      onClick={() => handleRotateActivePdfPage(-90)}
-                      className="p-1 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-                      title={`Rotate Page ${activePdfPage} 90° Counter-Clockwise`}
-                    >
-                      <RotateCcw className="w-3.5 h-3.5 text-blue-500" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleRotateActivePdfPage(90)}
-                      className="px-2 py-1 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors flex items-center gap-1 font-bold text-[11px] cursor-pointer"
-                      title={`Rotate Page ${activePdfPage} 90° Clockwise [Key: R]`}
-                    >
-                      <RotateCw className="w-3.5 h-3.5 text-blue-500" />
-                      <span>
-                        {(pageExtraRotations[activePdfPage] || 0) === 0
-                          ? `Rotate ${pdfPageCount > 1 ? `Pg ${activePdfPage}` : "90°"}`
-                          : `${pageExtraRotations[activePdfPage]}°`}
-                      </span>
-                    </button>
-                    {(pdfChangedFromRaw || (pageExtraRotations[activePdfPage] || 0) !== 0) && (
+                  {canEditDocument && (
+                    <div className="flex items-center bg-white dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
                       <button
                         type="button"
-                        onClick={handleResetPdfRotations}
-                        className="p-1 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-l border-slate-200 dark:border-slate-700 ml-0.5 cursor-pointer"
-                        title="Restore original PDF pages"
+                        onClick={() => handleRotateActivePdfPage(-90)}
+                        className="p-1 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                        title={`Rotate Page ${activePdfPage} 90° Counter-Clockwise`}
                       >
-                        <X className="w-3 h-3" />
+                        <RotateCcw className="w-3.5 h-3.5 text-blue-500" />
                       </button>
-                    )}
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRotateActivePdfPage(90)}
+                        className="px-2 py-1 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors flex items-center gap-1 font-bold text-[11px] cursor-pointer"
+                        title={`Rotate Page ${activePdfPage} 90° Clockwise [Key: R]`}
+                      >
+                        <RotateCw className="w-3.5 h-3.5 text-blue-500" />
+                        <span>
+                          {(pageExtraRotations[activePdfPage] || 0) === 0
+                            ? `Rotate ${pdfPageCount > 1 ? `Pg ${activePdfPage}` : "90°"}`
+                            : `${pageExtraRotations[activePdfPage]}°`}
+                        </span>
+                      </button>
+                      {(pdfChangedFromRaw || (pageExtraRotations[activePdfPage] || 0) !== 0) && (
+                        <button
+                          type="button"
+                          onClick={handleResetPdfRotations}
+                          className="p-1 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-l border-slate-200 dark:border-slate-700 ml-0.5 cursor-pointer"
+                          title="Restore original PDF pages"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  )}
 
-                  {pdfPageCount > 1 && (
+                  {canEditDocument && pdfPageCount > 1 && (
                     <button
                       type="button"
                       onClick={() => handleRotateAllPdfPages(90)}
@@ -1902,7 +1906,7 @@ export default function PDFViewerModal({
                     </button>
                   )}
 
-                  {autoAlignedPagesList.length > 0 && (
+                  {canEditDocument && autoAlignedPagesList.length > 0 && (
                     <button
                       type="button"
                       onClick={handleToggleAutoAlignPdf}
@@ -1919,20 +1923,20 @@ export default function PDFViewerModal({
                     </button>
                   )}
 
-                  {canDownloadAndOpen && resource.id && (
+                  {canEditDocument && resource.id && (
                     <button
                       type="button"
                       onClick={handleAdminHdRescanPdfToServer}
                       disabled={savingFixedFile}
                       className="px-2.5 py-1.5 rounded-xl text-[10px] font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-sm flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
-                      title="Re-scan old blurry/shadowy pages into clean bright HD white-paper PDF and save"
+                      title="Super Admin: Re-scan old blurry/shadowy pages into clean bright HD white-paper PDF and save"
                     >
                       <Sparkles className="w-3 h-3" />
                       <span>{savingFixedFile ? "Scanning..." : "HD Re-Scan"}</span>
                     </button>
                   )}
 
-                  {canDownloadAndOpen && resource.id && pdfChangedFromRaw && (
+                  {canEditDocument && resource.id && pdfChangedFromRaw && (
                     <button
                       type="button"
                       onClick={handleSaveFixedPdfToServer}
@@ -1947,38 +1951,40 @@ export default function PDFViewerModal({
                 </div>
               ) : (
                 <div className="flex items-center gap-1.5 flex-wrap">
-                  <div className="flex items-center bg-white dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
-                    <button
-                      type="button"
-                      onClick={() => handleRotateStep(-90)}
-                      className="p-1 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
-                      title="Rotate 90° Counter-Clockwise"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5 text-blue-500" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleRotateStep(90)}
-                      className="px-2 py-1 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors flex items-center gap-1 font-bold text-[11px] cursor-pointer"
-                      title="Rotate document 90° clockwise (Side korao) [Key: R]"
-                    >
-                      <RotateCw className="w-3.5 h-3.5 text-blue-500" />
-                      <span>{rotation === 0 ? "Rotate 90°" : `${rotation}°`}</span>
-                    </button>
-
-                    {rotation !== 0 && (
+                  {canEditDocument && (
+                    <div className="flex items-center bg-white dark:bg-slate-800 p-1 rounded-xl border border-slate-200 dark:border-slate-700 shadow-sm">
                       <button
                         type="button"
-                        onClick={handleResetRotation}
-                        className="p-1 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-l border-slate-200 dark:border-slate-700 ml-0.5 cursor-pointer"
-                        title="Reset rotation to 0°"
+                        onClick={() => handleRotateStep(-90)}
+                        className="p-1 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+                        title="Rotate 90° Counter-Clockwise"
                       >
-                        <X className="w-3 h-3" />
+                        <RotateCcw className="w-3.5 h-3.5 text-blue-500" />
                       </button>
-                    )}
-                  </div>
+                      <button
+                        type="button"
+                        onClick={() => handleRotateStep(90)}
+                        className="px-2 py-1 rounded-lg text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors flex items-center gap-1 font-bold text-[11px] cursor-pointer"
+                        title="Rotate document 90° clockwise (Side korao) [Key: R]"
+                      >
+                        <RotateCw className="w-3.5 h-3.5 text-blue-500" />
+                        <span>{rotation === 0 ? "Rotate 90°" : `${rotation}°`}</span>
+                      </button>
 
-                  {canDownloadAndOpen && resource.id && detectedKind === "image" && rawImageBlob && (
+                      {rotation !== 0 && (
+                        <button
+                          type="button"
+                          onClick={handleResetRotation}
+                          className="p-1 rounded-lg text-slate-400 hover:text-rose-500 hover:bg-slate-100 dark:hover:bg-slate-700 transition-colors border-l border-slate-200 dark:border-slate-700 ml-0.5 cursor-pointer"
+                          title="Reset rotation to 0°"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  )}
+
+                  {canEditDocument && resource.id && detectedKind === "image" && rawImageBlob && (
                     <>
                       {rotation !== 0 && (
                         <button
@@ -2398,7 +2404,7 @@ export default function PDFViewerModal({
         {/* ============================================================== */}
         {/* ADMIN ONLY: Page Position & Rotation Organizer Visual Overlay */}
         {/* ============================================================== */}
-        {pageOrganizerOpen && canDownloadAndOpen && pdfPageCount > 1 && (
+        {pageOrganizerOpen && canEditDocument && pdfPageCount > 1 && (
           <div className="fixed inset-0 z-50 bg-black/80 backdrop-blur-md flex items-center justify-center p-3 sm:p-6 animate-in fade-in duration-200">
             <div
               className="bg-slate-900 border border-slate-700/80 rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden"

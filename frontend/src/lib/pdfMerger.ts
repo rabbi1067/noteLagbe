@@ -346,18 +346,6 @@ export function detectDocumentQuad(canvas: HTMLCanvasElement): DocumentQuad | nu
 
   const totalPx = sw * sh;
   const isBgCandidate = new Uint8Array(totalPx);
-  for (let p = 0; p < totalPx; p++) {
-    const i = p * 4;
-    const r = img[i], g = img[i + 1], b = img[i + 2];
-    const maxC = Math.max(r, g, b);
-    const minC = Math.min(r, g, b);
-    const sat = maxC - minC;
-    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    // Background = dark surroundings OR strongly colored cloth/wood desk compared to paper
-    if (lum < center85 * 0.58 || (sat > 34 && lum < center85 * 0.88)) {
-      isBgCandidate[p] = 1;
-    }
-  }
 
   // Peel any uniform pure-white outer PDF padding frame (up to 12% on each side)
   // so re-scanning an already-wrapped PDF still reaches inner desk/bedsheet borders cleanly.
@@ -395,6 +383,58 @@ export function detectDocumentQuad(canvas: HTMLCanvasElement): DocumentQuad | nu
     for (let x = 0; x < sw; x++) if (isPureWhiteFramePixel(by1 * sw + x)) wCnt++;
     if (wCnt / sw < 0.94) break;
     by1--;
+  }
+
+  // Sample outer perimeter background color (catches medium-gray floors/tiles cleanly!)
+  const borderSamplesR: number[] = [];
+  const borderSamplesG: number[] = [];
+  const borderSamplesB: number[] = [];
+  const sampleBorderPx = (p: number) => {
+    const i = p * 4;
+    const r = img[i], g = img[i + 1], b = img[i + 2];
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    if (lum < center85 * 0.78) {
+      borderSamplesR.push(r);
+      borderSamplesG.push(g);
+      borderSamplesB.push(b);
+    }
+  };
+  for (let x = bx0; x <= bx1; x += 2) {
+    sampleBorderPx(by0 * sw + x);
+    sampleBorderPx(by1 * sw + x);
+  }
+  for (let y = by0; y <= by1; y += 2) {
+    sampleBorderPx(y * sw + bx0);
+    sampleBorderPx(y * sw + bx1);
+  }
+  let hasBorderRef = false;
+  let bRefR = 0, bRefG = 0, bRefB = 0;
+  if (borderSamplesR.length >= 12) {
+    hasBorderRef = true;
+    borderSamplesR.sort((a, b) => a - b);
+    borderSamplesG.sort((a, b) => a - b);
+    borderSamplesB.sort((a, b) => a - b);
+    const mid = Math.floor(borderSamplesR.length * 0.5);
+    bRefR = borderSamplesR[mid];
+    bRefG = borderSamplesG[mid];
+    bRefB = borderSamplesB[mid];
+  }
+
+  for (let p = 0; p < totalPx; p++) {
+    const i = p * 4;
+    const r = img[i], g = img[i + 1], b = img[i + 2];
+    const maxC = Math.max(r, g, b);
+    const minC = Math.min(r, g, b);
+    const sat = maxC - minC;
+    const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+    // Background = darker gray tiles/desk OR colored cloth OR within RGB distance of detected floor border
+    const nearBorderColor =
+      hasBorderRef &&
+      lum < center85 * 0.8 &&
+      Math.abs(r - bRefR) + Math.abs(g - bRefG) + Math.abs(b - bRefB) <= 78;
+    if (lum < center85 * 0.72 || (sat > 24 && lum < center85 * 0.9) || nearBorderColor) {
+      isBgCandidate[p] = 1;
+    }
   }
 
   // BFS Flood-fill strictly from outer content perimeter so black ink/logos INSIDE paper stay untouched!
@@ -798,8 +838,9 @@ export function enhanceDocumentCanvas(
     }
   }
 
-  const inkGamma = 1.95 * Math.max(0.85, Math.min(1.45, userC));
-  const paperThreshold = Math.max(0.78, Math.min(0.92, 0.86 / Math.max(0.9, userB)));
+  const inkGamma = 1.68 * Math.max(0.85, Math.min(1.4, userC));
+  const paperThreshold = Math.max(0.78, Math.min(0.91, 0.85 / Math.max(0.9, userB)));
+  const boundaryLevel = 0.90; // Continuous C1 transition value so ink edges never step/crack
 
   for (let y = 0; y < height; y++) {
     const fy = Math.max(0, Math.min(GRID - 1.0001, (y + 0.5) / cellH - 0.5));
@@ -830,7 +871,6 @@ export function enhanceDocumentCanvas(
       const pIdx = (y * width + x) * 4;
       const r0 = data[pIdx], g0 = data[pIdx + 1], b0 = data[pIdx + 2];
 
-      // Illumination-normalized channels in [0..1.25]
       const nr = r0 / lr;
       const ng = g0 / lg;
       const nb = b0 / lb;
@@ -841,29 +881,29 @@ export function enhanceDocumentCanvas(
       let outR: number, outG: number, outB: number;
 
       if (ratio >= paperThreshold) {
-        // PAPER ZONE: smoothly lift off-white/shadowed paper to clean bright white (~249-255)
-        const paperT = Math.min(1, (ratio - paperThreshold) / (1 - paperThreshold + 0.05));
-        const targetPaper = 244 + paperT * 11;
-        outR = Math.min(255, targetPaper * 0.92 + nr * 255 * 0.08);
-        outG = Math.min(255, targetPaper * 0.92 + ng * 255 * 0.08);
-        outB = Math.min(255, targetPaper * 0.92 + nb * 255 * 0.08);
+        // PAPER ZONE: smoothly ramps from boundaryLevel (0.90 = 230) up to clean bright paper (~253)
+        const paperT = Math.min(1, (ratio - paperThreshold) / (1 - paperThreshold + 0.04));
+        const smoothT = paperT * paperT * (3 - 2 * paperT); // smoothstep C1 curve
+        const targetPaper = (boundaryLevel + smoothT * (0.995 - boundaryLevel)) * 255;
+        outR = Math.min(255, targetPaper * 0.92 + Math.min(255, nr * 255) * 0.08);
+        outG = Math.min(255, targetPaper * 0.92 + Math.min(255, ng * 255) * 0.08);
+        outB = Math.min(255, targetPaper * 0.92 + Math.min(255, nb * 255) * 0.08);
       } else {
-        // INK / DIAGRAM / LOGO ZONE: NEVER wash text white! Darken ink cleanly with gamma curve
-        const norm = Math.max(0, (ratio - 0.1) / (paperThreshold - 0.1));
-        const targetNormLum = Math.pow(norm, inkGamma) * 0.88;
+        // INK / ANTI-ALIASED EDGE / LOGO ZONE: continuous join at boundaryLevel (no edge cracking!)
+        const norm = Math.max(0, (ratio - 0.08) / (paperThreshold - 0.08));
+        const targetNormLum = Math.pow(norm, inkGamma) * boundaryLevel;
         const rawNormLum = Math.max(0.01, 0.299 * nr + 0.587 * ng + 0.114 * nb);
         const scale = targetNormLum / rawNormLum;
 
-        // Preserve relative color ratios (red stamps, blue pen, university crest) vividly
         const meanN = (nr + ng + nb) / 3;
-        const cBoost = 1.15;
+        const cBoost = 1.12;
         const cr = (meanN + (nr - meanN) * cBoost) * scale * 255;
         const cg = (meanN + (ng - meanN) * cBoost) * scale * 255;
         const cb = (meanN + (nb - meanN) * cBoost) * scale * 255;
 
-        outR = cr < 0 ? 0 : cr > 250 ? 250 : cr;
-        outG = cg < 0 ? 0 : cg > 250 ? 250 : cg;
-        outB = cb < 0 ? 0 : cb > 250 ? 250 : cb;
+        outR = cr < 0 ? 0 : cr > 252 ? 252 : cr;
+        outG = cg < 0 ? 0 : cg > 252 ? 252 : cg;
+        outB = cb < 0 ? 0 : cb > 252 ? 252 : cb;
       }
 
       data[pIdx] = Math.round(outR);
@@ -872,14 +912,14 @@ export function enhanceDocumentCanvas(
     }
   }
 
-  // Light thresholded unsharp sharpening (on luminance) for razor-sharp typography without paper grain
+  // Gentle anti-halo unsharp sharpening so printed text is crisp without jagged noise/cracking
   const lumCopy = new Uint8Array(width * height);
   for (let p = 0; p < width * height; p++) {
     const i = p * 4;
     lumCopy[p] = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
   }
 
-  const sharpAmount = 0.34;
+  const sharpAmount = 0.16;
   for (let y = 1; y < height - 1; y++) {
     const rowOff = y * width;
     for (let x = 1; x < width - 1; x++) {
@@ -888,8 +928,8 @@ export function enhanceDocumentCanvas(
       const avgNeighbor =
         (lumCopy[p - 1] + lumCopy[p + 1] + lumCopy[p - width] + lumCopy[p + width]) * 0.25;
       const detail = center - avgNeighbor;
-      if (Math.abs(detail) > 6) {
-        const delta = Math.max(-36, Math.min(36, Math.round(detail * sharpAmount)));
+      if (Math.abs(detail) > 10) {
+        const delta = Math.max(-18, Math.min(18, Math.round(detail * sharpAmount)));
         const i = p * 4;
         data[i] = Math.max(0, Math.min(255, data[i] + delta));
         data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + delta));
@@ -1054,7 +1094,7 @@ export async function convertImageToJpegBytes(
       );
     }
 
-    const quality = compressionOptions?.quality ?? 0.88;
+    const quality = compressionOptions?.quality ?? 0.9;
     const outW = finalCanvas.width;
     const outH = finalCanvas.height;
 
@@ -1353,6 +1393,88 @@ export async function reorderAndRotatePdfBytes(
 }
 
 /**
+ * Detects whether an uploaded single PDF contains embedded camera/scanned images without selectable
+ * vector text (e.g. a phone gallery-to-PDF export). If so, extracts its pages as lossless PNG files
+ * so CamScanner 4-Corner Deskew + Border Trim + Magic Color V2 can brighten and straighten them!
+ * Returns null for genuine typed/LaTeX/Word vector PDFs so vector text remains infinitely crisp.
+ */
+async function extractScannedPdfPagesIfImageOnly(
+  pdfBytes: Uint8Array,
+  maxPages = 24
+): Promise<File[] | null> {
+  if (typeof window === "undefined" || pdfBytes.byteLength > 28 * 1024 * 1024) {
+    return null;
+  }
+  let pdfDoc: any = null;
+  try {
+    const pdfjs = await import("pdfjs-dist");
+    if (pdfjs.GlobalWorkerOptions && !pdfjs.GlobalWorkerOptions.workerSrc) {
+      pdfjs.GlobalWorkerOptions.workerSrc = "/pdf.worker.min.js";
+    }
+    pdfDoc = await pdfjs.getDocument({
+      data: pdfBytes.slice(0),
+      cMapUrl: "/cmaps/",
+      cMapPacked: true,
+    }).promise;
+
+    const total = pdfDoc.numPages;
+    if (total === 0 || total > maxPages) return null;
+
+    // Check first 2 pages for genuine selectable digital typography
+    let meaningfulTextCount = 0;
+    const pagesToProbe = Math.min(total, 2);
+    for (let p = 1; p <= pagesToProbe; p++) {
+      const page = await pdfDoc.getPage(p);
+      const tc = await page.getTextContent();
+      for (const item of tc.items as any[]) {
+        if (typeof item?.str === "string" && item.str.trim().length > 1) {
+          meaningfulTextCount++;
+        }
+      }
+    }
+    if (meaningfulTextCount >= 12) {
+      return null; // Digital vector PDF — do NOT rasterize!
+    }
+
+    const extracted: File[] = [];
+    for (let p = 1; p <= total; p++) {
+      const page = await pdfDoc.getPage(p);
+      const baseVp = page.getViewport({ scale: 1 });
+      const scale = Math.min(3.5, Math.max(1.5, 2200 / Math.max(baseVp.width, baseVp.height)));
+      const vp = page.getViewport({ scale });
+
+      const canvas = document.createElement("canvas");
+      canvas.width = Math.max(1, Math.floor(vp.width));
+      canvas.height = Math.max(1, Math.floor(vp.height));
+      const ctx = canvas.getContext("2d", { alpha: false });
+      if (!ctx) return null;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      await page.render({ canvasContext: ctx, viewport: vp }).promise;
+
+      const pngBlob = await new Promise<Blob>((resolve, reject) => {
+        canvas.toBlob(
+          (b) => (b ? resolve(b) : reject(new Error(`Snapshot failed for page ${p}`))),
+          "image/png"
+        );
+      });
+      canvas.width = 0;
+      canvas.height = 0;
+      extracted.push(new File([pngBlob], `Scanned_Page_${p}.png`, { type: "image/png" }));
+    }
+    return extracted.length > 0 ? extracted : null;
+  } catch {
+    return null;
+  } finally {
+    if (pdfDoc) {
+      try {
+        void pdfDoc.destroy();
+      } catch {}
+    }
+  }
+}
+
+/**
  * Merges multiple files (images, PDFs, or mixed) into a single unified PDF File.
  * Ensures all output pages share uniform A4 dimensions (Portrait A4 by default whenever any page
  * is portrait) and auto-aligns sideways images in mixed batches so no page appears out of format.
@@ -1370,10 +1492,20 @@ export async function mergeFilesToSinglePdf(
   const autoAlignMixed = options?.autoAlignMixed ?? true;
   const forcePortraitA4 = options?.forcePortraitA4 ?? false;
 
-  // If 1 file is already a PDF, still inspect & normalize mixed orientations cleanly if needed
+  // If 1 file is already a PDF, check if it is an image-only photo PDF (needs CamScanner deskew/clean) or crisp vector PDF
   if (files.length === 1 && isPdfFileObject(files[0])) {
     try {
       const buf = new Uint8Array(await files[0].arrayBuffer());
+      if (options?.enhanceContrast !== false && !options?.pageRotations?.[0]) {
+        const scannedPages = await extractScannedPdfPagesIfImageOnly(buf);
+        if (scannedPages && scannedPages.length > 0) {
+          return await mergeFilesToSinglePdf(scannedPages, baseTitle, onProgress, {
+            ...options,
+            enhanceContrast: true,
+            autoTrimBorders: true,
+          });
+        }
+      }
       const singleRot = options?.pageRotations?.[0];
       const normalized = await normalizeAndRotatePdfBytes(buf, {
         autoAlignMixed,

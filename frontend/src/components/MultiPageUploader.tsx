@@ -37,6 +37,7 @@ import {
 import PageScanCropModal from "@/components/PageScanCropModal";
 import { toast } from "sonner";
 import { warmupBackend } from "@/lib/api";
+import { useAuth } from "@/context/AuthContext";
 
 export interface UploadResult {
   url: string;
@@ -108,6 +109,7 @@ export default function MultiPageUploader({
   requireAuth = false,
   onAuthRequired,
 }: MultiPageUploaderProps) {
+  const { isSuperAdmin } = useAuth();
   const [pageFiles, setPageFiles] = useState<File[]>([]);
   const [pageRotations, setPageRotations] = useState<RotationDegrees[]>([]);
   const [pageIsLandscapeRaw, setPageIsLandscapeRaw] = useState<boolean[]>([]);
@@ -266,7 +268,7 @@ export default function MultiPageUploader({
       }
     ) => {
       if (!filesToProcess || filesToProcess.length === 0) return;
-      const effectiveEnhance = overrides?.enhance ?? hdScanEnhance;
+      const effectiveEnhance = isSuperAdmin ? (overrides?.enhance ?? hdScanEnhance) : true;
       const effectiveCrops = overrides?.crops ?? pageCrops;
       const effectiveAdjustments = overrides?.adjustments ?? pageAdjustments;
 
@@ -333,7 +335,7 @@ export default function MultiPageUploader({
               enhanceContrast: effectiveEnhance,
               autoTrimBorders: effectiveEnhance,
               maxDim: 2400,
-              quality: 0.87,
+              quality: 0.9,
             }
           );
         } else {
@@ -359,22 +361,29 @@ export default function MultiPageUploader({
                 enhanceContrast: effectiveEnhance,
                 autoTrimBorders: effectiveEnhance,
                 maxDim: 2400,
-                quality: 0.87,
+                quality: 0.9,
               }
             );
           } else if (isPdfFileObject(single)) {
-            // Single PDF: normalize if possible, with clean fallback if protected/complex
+            // Single PDF: normalize orientation & automatically HD-scan if photo-based PDF
             setProcessStatus(
               language === "bn"
-                ? "PDF ফাইলটি প্রস্তুত করা হচ্ছে..."
-                : "Preparing PDF document..."
+                ? "PDF ফাইলটি HD কোয়ালিটিতে প্রস্তুত করা হচ্ছে..."
+                : "Preparing HD PDF document..."
             );
             try {
               finalFileToUpload = await mergeFilesToSinglePdf(
                 [single],
                 titleHint || single.name.replace(/\.[^/.]+$/, ""),
                 undefined,
-                { pageRotations: rotationMap, autoAlignMixed: true }
+                {
+                  pageRotations: rotationMap,
+                  autoAlignMixed: true,
+                  enhanceContrast: effectiveEnhance,
+                  autoTrimBorders: effectiveEnhance,
+                  maxDim: 2400,
+                  quality: 0.9,
+                }
               );
             } catch (pdfErr) {
               console.warn("Direct PDF upload fallback (normalization skipped):", pdfErr);
@@ -481,7 +490,7 @@ export default function MultiPageUploader({
         }
       }
     },
-    [uploadFn, onUploadSuccess, titleHint, language, maxFileSizeMb, hdScanEnhance, pageCrops, pageAdjustments]
+    [isSuperAdmin, uploadFn, onUploadSuccess, titleHint, language, maxFileSizeMb, hdScanEnhance, pageCrops, pageAdjustments]
   );
 
   // Inspect raw orientations + compute auto-alignment in a single sequential pass (memory-safe)
@@ -1021,7 +1030,7 @@ export default function MultiPageUploader({
             </div>
 
             <div className="flex items-center gap-1.5 flex-wrap">
-              {pageFiles.some((f) => isImageFileObject(f)) && (
+              {isSuperAdmin && pageFiles.some((f) => isImageFileObject(f)) && (
                 <button
                   type="button"
                   onClick={() => {
@@ -1036,7 +1045,7 @@ export default function MultiPageUploader({
                       ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border-emerald-500/35 hover:bg-emerald-500/25"
                       : "bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-200"
                   }`}
-                  title="Auto white-paper brightness boost, shadow removal, and margin trim"
+                  title="Super Admin: Toggle HD Scan vs Original image"
                 >
                   <Sparkles className="w-3 h-3" />
                   <span>
@@ -1046,7 +1055,7 @@ export default function MultiPageUploader({
                   </span>
                 </button>
               )}
-              {remainingLandscapeCount > 0 && (
+              {isSuperAdmin && remainingLandscapeCount > 0 && (
                 <button
                   type="button"
                   onClick={handleAlignAllPortrait}
@@ -1179,7 +1188,7 @@ export default function MultiPageUploader({
                     >
                       <ChevronLeft className="w-3 h-3" />
                     </button>
-                    {isImg && (
+                    {isSuperAdmin && isImg && (
                       <>
                         <button
                           type="button"

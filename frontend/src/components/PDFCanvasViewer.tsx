@@ -22,18 +22,15 @@ interface PDFCanvasViewerProps {
 const VIEWER_INK_CRISP_LUT = (() => {
   const lut = new Uint8Array(256);
   for (let v = 0; v < 256; v++) {
-    if (v >= 220) {
-      // Lift off-white/dim paper cleanly to crisp paper white
-      const t = (v - 220) / 35;
-      lut[v] = Math.min(255, Math.round(234 + t * 21));
-    } else if (v >= 200) {
-      // Smooth transition band
-      const t = (v - 200) / 20;
-      lut[v] = Math.round(192 + t * 42);
+    if (v >= 210) {
+      // Smoothly lift bright paper (joins at 210 -> 222 cleanly with zero step cliff!)
+      const t = (v - 210) / 45;
+      const smooth = t * t * (3 - 2 * t);
+      lut[v] = Math.min(255, Math.round(218 + smooth * 37));
     } else {
-      // Strictly deepen gray/thin ink & darks so letters stay crisp & dark (NEVER wash out white!)
-      const norm = Math.max(0, (v - 18) / (200 - 18));
-      lut[v] = Math.max(0, Math.min(192, Math.round(Math.pow(norm, 1.48) * 192)));
+      // Smooth continuous ink-deepening curve (joins 210 -> 218 cleanly; zero text cracking!)
+      const norm = Math.max(0, (v - 14) / (210 - 14));
+      lut[v] = Math.max(0, Math.min(218, Math.round(Math.pow(norm, 1.38) * 218)));
     }
   }
   return lut;

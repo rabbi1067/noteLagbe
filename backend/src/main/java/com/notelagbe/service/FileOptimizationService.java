@@ -22,10 +22,10 @@ import java.util.Iterator;
 public class FileOptimizationService {
     private static final Logger log = LoggerFactory.getLogger(FileOptimizationService.class);
 
-    // Optimal 200+ DPI resolution for reading fine handwriting and math formulas
-    private static final int MAX_DOCUMENT_IMAGE_DIMENSION = 1800;
-    private static final float OPTIMAL_JPEG_QUALITY = 0.78f;
-    private static final long MIN_IMAGE_COMPRESSION_THRESHOLD = 300L * 1024L; // 300 KB
+    // High-clarity 300-DPI equivalent dimension for fine handwriting, subscripts & math formulas
+    private static final int MAX_DOCUMENT_IMAGE_DIMENSION = 2400;
+    private static final float OPTIMAL_JPEG_QUALITY = 0.90f;
+    private static final long MIN_IMAGE_COMPRESSION_THRESHOLD = 450L * 1024L; // 450 KB
 
     /**
      * Optimizes an uploaded academic material or image file.
@@ -85,9 +85,9 @@ public class FileOptimizationService {
         int targetW = width;
         int targetH = height;
 
-        // Sub-second fast path: If image does not need dimension downscaling and is under 1.5 MB,
-        // bypass heavy CPU re-encoding so upload finishes within 200-300ms.
-        if (!needsResize && rawBytes.length < 1500L * 1024L) {
+        // Sub-second fast path: If image is already <= 2400px and under 2.5 MB,
+        // skip server-side re-encoding to preserve exact client HD CamScanner sharpness!
+        if (!needsResize && rawBytes.length < 2500L * 1024L) {
             return null;
         }
 
@@ -101,11 +101,12 @@ public class FileOptimizationService {
             }
         }
 
-        // Draw onto RGB canvas (strips transparent alpha channel artifacts for JPEG)
+        // Draw onto RGB canvas with high-precision Bicubic resampling (prevents blurry/jagged downscaled text)
         BufferedImage canvas = new BufferedImage(targetW, targetH, BufferedImage.TYPE_INT_RGB);
         Graphics2D g2d = canvas.createGraphics();
-        g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BILINEAR);
-        g2d.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_SPEED);
+        g2d.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
+        g2d.setRenderingHint(RenderingHints.KEY_RENDERING, RenderingHints.VALUE_RENDER_QUALITY);
+        g2d.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g2d.setColor(Color.WHITE);
         g2d.fillRect(0, 0, targetW, targetH);
         g2d.drawImage(srcImage, 0, 0, targetW, targetH, null);
