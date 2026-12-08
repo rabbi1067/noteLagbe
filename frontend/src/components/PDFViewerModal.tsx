@@ -1219,7 +1219,7 @@ export default function PDFViewerModal({
         const extraRot = pageExtraRotations[pageNum] || 0;
         const totalRot = ((page.rotate || 0) + extraRot) % 360;
         const baseVp = page.getViewport({ scale: 1, rotation: totalRot });
-        const scale = Math.min(3.5, Math.max(1.5, 2200 / Math.max(baseVp.width, baseVp.height)));
+        const scale = Math.min(4.0, Math.max(1.8, 2600 / Math.max(baseVp.width, baseVp.height)));
         const vp = page.getViewport({ scale, rotation: totalRot });
 
         const canvas = document.createElement("canvas");
@@ -1246,8 +1246,8 @@ export default function PDFViewerModal({
         autoAlignMixed: true,
         enhanceContrast: true,
         autoTrimBorders: true,
-        maxDim: 2400,
-        quality: 0.87,
+        maxDim: 2600,
+        quality: 0.92,
       });
 
       const hdBytes = new Uint8Array(await hdPdfFile.arrayBuffer());
@@ -1300,7 +1300,7 @@ export default function PDFViewerModal({
             pageRotations: { 0: rotation },
             forcePortraitA4: true,
             maxDim: 2400,
-            quality: 0.87,
+            quality: 0.92,
             enhanceContrast: true,
             autoTrimBorders: true,
           });
@@ -1565,7 +1565,9 @@ export default function PDFViewerModal({
       role="dialog"
       aria-modal="true"
       aria-label={displayTitle}
-      className="fixed inset-0 z-[60] flex items-center justify-center p-2 sm:p-4 bg-black/85 backdrop-blur-md animate-in fade-in duration-150"
+      className={`fixed inset-0 z-[60] flex items-center justify-center bg-black/85 backdrop-blur-md animate-in fade-in duration-150 ${
+        viewWidthMode === "wide" ? "p-0 sm:p-4" : "p-2 sm:p-4"
+      }`}
     >
       <div
         className={`w-full transition-all duration-200 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl flex flex-col overflow-hidden relative ${
@@ -1573,12 +1575,12 @@ export default function PDFViewerModal({
             ? "fixed inset-0 max-w-none h-full rounded-none"
             : viewWidthMode === "narrow"
             ? "max-w-3xl h-[92vh] rounded-2xl"
-            : "max-w-6xl h-[92vh] rounded-2xl"
+            : "max-w-6xl h-[100dvh] sm:h-[92vh] rounded-none sm:rounded-2xl"
         }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header Bar */}
-        <div className="flex items-center justify-between px-4 sm:px-6 py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70">
+        <div className="flex items-center justify-between px-3 sm:px-6 py-2 sm:py-3 border-b border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950/70">
           <div className="flex items-center gap-2.5 min-w-0 mr-4">
             <span className="font-mono text-xs font-bold px-2 py-0.5 rounded bg-blue-100 dark:bg-blue-900/60 text-blue-700 dark:text-blue-300 shrink-0">
               {courseCode}
@@ -1655,7 +1657,7 @@ export default function PDFViewerModal({
 
         {/* Interactive Reader Controls Toolbar: Zoom, Rotate ("Side Korao"), View Width Mode */}
         {effectiveUnlocked && (resource.fileUrl || resource.id) && (
-          <div className="flex items-center justify-between px-3 sm:px-6 py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/90 text-xs flex-wrap gap-2">
+          <div className="flex items-center justify-between px-2.5 sm:px-6 py-1.5 sm:py-2 border-b border-slate-200 dark:border-slate-800 bg-slate-100/80 dark:bg-slate-900/90 text-xs flex-wrap gap-1.5 sm:gap-2">
             
             {/* Left: View Width Switcher (Narrow vs Full Page) & PDF Page Layout Switcher */}
             <div className="flex items-center gap-2">
@@ -2050,7 +2052,9 @@ export default function PDFViewerModal({
 
         {/* Content Body */}
         <div
-          className="flex-1 relative overflow-auto bg-slate-200/80 dark:bg-slate-950 flex items-start justify-center p-2 sm:p-4 select-none"
+          className={`flex-1 relative overflow-auto bg-slate-200/80 dark:bg-slate-950 flex items-start justify-center select-none ${
+            detectedKind === "pdf" ? "px-0.5 py-1 sm:p-4" : "p-1 sm:p-4"
+          }`}
           onContextMenu={(e) => {
             if (!canDownloadAndOpen) {
               e.preventDefault(); // Stop right-click saving for students
@@ -2061,7 +2065,7 @@ export default function PDFViewerModal({
             <div
               className={`relative flex items-center justify-center transition-all duration-200 ease-out origin-center w-full ${
                 detectedKind === "pdf"
-                  ? "min-h-full h-auto py-2"
+                  ? "min-h-full h-auto py-0.5 sm:py-2"
                   : "min-h-[72vh] sm:min-h-[80vh] h-[78vh] sm:h-[82vh]"
               }`}
               style={
@@ -2157,21 +2161,24 @@ export default function PDFViewerModal({
                   </div>
                 </div>
               ) : detectedKind === "image" && blobUrl ? (
-                <div className="w-full h-full flex items-center justify-center overflow-auto rounded-xl bg-slate-950 p-4">
-                  <img
-                    src={blobUrl}
-                    alt={displayTitle}
-                    style={{
-                      transform: `scale(${zoom / 100}) rotate(${rotation}deg)`,
-                      transformOrigin: "center center",
-                      transition: "transform 0.25s cubic-bezier(0.2, 0, 0, 1)",
-                      maxHeight: rotation % 180 !== 0 ? "75vw" : "80vh",
-                      maxWidth: rotation % 180 !== 0 ? "75vh" : "100%",
-                      filter: hdClarity ? "contrast(1.18) brightness(0.97) saturate(1.04)" : "none",
-                    }}
-                    className="object-contain rounded-lg shadow-2xl mx-auto block select-none"
-                    draggable={false}
-                  />
+                <div className="w-full h-full overflow-auto rounded-xl bg-slate-950 p-1 sm:p-4">
+                  <div className="min-w-full min-h-full w-fit flex items-center justify-center">
+                    <img
+                      src={blobUrl}
+                      alt={displayTitle}
+                      style={{
+                        transform: rotation !== 0 ? `rotate(${rotation}deg)` : undefined,
+                        transformOrigin: "center center",
+                        transition: "width 0.2s ease, transform 0.25s cubic-bezier(0.2, 0, 0, 1)",
+                        width: zoom !== 100 && rotation % 180 === 0 ? `${zoom}%` : "auto",
+                        maxHeight: zoom > 100 ? "none" : rotation % 180 !== 0 ? "75vw" : "82vh",
+                        maxWidth: zoom > 100 ? "none" : rotation % 180 !== 0 ? "75vh" : "100%",
+                        filter: hdClarity ? "contrast(1.1) brightness(1.01) saturate(1.02)" : "none",
+                      }}
+                      className="object-contain rounded-lg shadow-2xl mx-auto block select-none bg-white"
+                      draggable={false}
+                    />
+                  </div>
                 </div>
               ) : detectedKind === "pdf-embed" && embedUrl ? (
                 /* Resilient Embedded Cloud Document Frame for 50MB+ Files */

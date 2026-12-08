@@ -800,8 +800,10 @@ export function enhanceDocumentCanvas(
     lumSamples.push(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
   }
   lumSamples.sort((a, b) => a - b);
+  const p25Lum = lumSamples[Math.floor(lumSamples.length * 0.25)] ?? 140;
   const medianLum = lumSamples[Math.floor(lumSamples.length * 0.5)] ?? 180;
   const p90Lum = lumSamples[Math.floor(lumSamples.length * 0.9)] ?? 220;
+  const isAlreadyBrightUniformPaper = medianLum >= 230 && p90Lum >= 244 && (p90Lum - p25Lum) <= 42;
 
   const userB = (adjustments?.brightness ?? 100) / 100;
   const userC = (adjustments?.contrast ?? 100) / 100;
@@ -890,9 +892,11 @@ export function enhanceDocumentCanvas(
     }
   }
 
-  const inkGamma = 1.85 * Math.max(0.85, Math.min(1.4, userC));
-  const paperThreshold = Math.max(0.78, Math.min(0.91, 0.85 / Math.max(0.9, userB)));
-  const boundaryLevel = 0.90; // Continuous C1 transition value so ink edges never step/crack
+  const baseGamma = isAlreadyBrightUniformPaper ? 1.32 : 1.72;
+  const inkGamma = baseGamma * Math.max(0.85, Math.min(1.4, userC));
+  const basePaperThreshold = isAlreadyBrightUniformPaper ? 0.90 : 0.85;
+  const paperThreshold = Math.max(0.78, Math.min(0.92, basePaperThreshold / Math.max(0.9, userB)));
+  const boundaryLevel = isAlreadyBrightUniformPaper ? 0.92 : 0.90; // Continuous C1 transition value so thin strokes never crack
 
   for (let y = 0; y < height; y++) {
     const fy = Math.max(0, Math.min(GRID - 1.0001, (y + 0.5) / cellH - 0.5));
@@ -971,7 +975,8 @@ export function enhanceDocumentCanvas(
     lumCopy[p] = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
   }
 
-  const sharpAmount = 0.16;
+  const sharpAmount = isAlreadyBrightUniformPaper ? 0.22 : 0.16;
+  const sharpGate = isAlreadyBrightUniformPaper ? 8 : 10;
   for (let y = 1; y < height - 1; y++) {
     const rowOff = y * width;
     for (let x = 1; x < width - 1; x++) {
@@ -980,8 +985,8 @@ export function enhanceDocumentCanvas(
       const avgNeighbor =
         (lumCopy[p - 1] + lumCopy[p + 1] + lumCopy[p - width] + lumCopy[p + width]) * 0.25;
       const detail = center - avgNeighbor;
-      if (Math.abs(detail) > 10) {
-        const delta = Math.max(-18, Math.min(18, Math.round(detail * sharpAmount)));
+      if (Math.abs(detail) > sharpGate) {
+        const delta = Math.max(-20, Math.min(20, Math.round(detail * sharpAmount)));
         const i = p * 4;
         data[i] = Math.max(0, Math.min(255, data[i] + delta));
         data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + delta));
@@ -1146,7 +1151,7 @@ export async function convertImageToJpegBytes(
       );
     }
 
-    const quality = compressionOptions?.quality ?? 0.9;
+    const quality = compressionOptions?.quality ?? 0.92;
     const outW = finalCanvas.width;
     const outH = finalCanvas.height;
 

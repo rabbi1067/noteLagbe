@@ -19,18 +19,31 @@ interface PDFCanvasViewerProps {
   onFallbackRequested?: () => void;
 }
 
-const VIEWER_INK_CRISP_LUT = (() => {
+// Mild ink-richness LUT for already-white scans: preserves thin serif anti-aliasing above 220!
+const CLEAN_SCAN_INK_LUT = (() => {
   const lut = new Uint8Array(256);
   for (let v = 0; v < 256; v++) {
-    if (v >= 210) {
-      // Smoothly lift bright paper (joins at 210 -> 222 cleanly with zero step cliff!)
-      const t = (v - 210) / 45;
-      const smooth = t * t * (3 - 2 * t);
-      lut[v] = Math.min(255, Math.round(218 + smooth * 37));
+    if (v >= 224) {
+      lut[v] = v;
     } else {
-      // Smooth continuous ink-deepening curve (joins 210 -> 218 cleanly; zero text cracking!)
-      const norm = Math.max(0, (v - 14) / (210 - 14));
-      lut[v] = Math.max(0, Math.min(218, Math.round(Math.pow(norm, 1.38) * 218)));
+      const norm = Math.max(0, (v - 8) / (224 - 8));
+      lut[v] = Math.max(0, Math.min(224, Math.round(Math.pow(norm, 1.24) * 224)));
+    }
+  }
+  return lut;
+})();
+
+// Photo/shadowy scan LUT: gently brightens off-white/gray paper while keeping thin strokes solid
+const SHADOW_SCAN_INK_LUT = (() => {
+  const lut = new Uint8Array(256);
+  for (let v = 0; v < 256; v++) {
+    if (v >= 224) {
+      const t = (v - 224) / 31;
+      const smooth = t * t * (3 - 2 * t);
+      lut[v] = Math.min(255, Math.round(230 + smooth * 25));
+    } else {
+      const norm = Math.max(0, (v - 10) / (224 - 10));
+      lut[v] = Math.max(0, Math.min(230, Math.round(Math.pow(norm, 1.32) * 230)));
     }
   }
   return lut;
@@ -50,14 +63,46 @@ function applyViewerInkCrispPass(ctx: CanvasRenderingContext2D, width: number, h
     }
     samples.sort((a, b) => a - b);
     const median = samples[Math.floor(samples.length * 0.5)] ?? 180;
+    const p85 = samples[Math.floor(samples.length * 0.85)] ?? 220;
     // Skip dark-background pages (e.g. dark code slides) so dark themes stay untouched
     if (median < 95) return;
 
+    const lut = p85 >= 242 && median >= 234 ? CLEAN_SCAN_INK_LUT : SHADOW_SCAN_INK_LUT;
     for (let i = 0; i < data.length; i += 4) {
-      data[i] = VIEWER_INK_CRISP_LUT[data[i]];
-      data[i + 1] = VIEWER_INK_CRISP_LUT[data[i + 1]];
-      data[i + 2] = VIEWER_INK_CRISP_LUT[data[i + 2]];
+      data[i] = lut[data[i]];
+      data[i + 1] = lut[data[i + 1]];
+      data[i + 2] = lut[data[i + 2]];
     }
+
+    // Subtle edge-aware unsharp micro-clarity at high backing resolution (crisp text without haloes)
+    if (total <= 18_500_000) {
+      const lum = new Uint8Array(total);
+      for (let p = 0; p < total; p++) {
+        const i = p * 4;
+        lum[p] = (77 * data[i] + 150 * data[i + 1] + 29 * data[i + 2]) >> 8;
+      }
+      const amount = 0.2;
+      for (let y = 1; y < height - 1; y++) {
+        const rowOff = y * width;
+        for (let x = 1; x < width - 1; x++) {
+          const p = rowOff + x;
+          const center = lum[p];
+          const avg = (lum[p - 1] + lum[p + 1] + lum[p - width] + lum[p + width]) >> 2;
+          const detail = center - avg;
+          if (detail > 10 || detail < -10) {
+            const delta = Math.max(-18, Math.min(18, Math.round(detail * amount)));
+            const i = p * 4;
+            const r = data[i] + delta;
+            const g = data[i + 1] + delta;
+            const b = data[i + 2] + delta;
+            data[i] = r < 0 ? 0 : r > 255 ? 255 : r;
+            data[i + 1] = g < 0 ? 0 : g > 255 ? 255 : g;
+            data[i + 2] = b < 0 ? 0 : b > 255 ? 255 : b;
+          }
+        }
+      }
+    }
+
     ctx.putImageData(imgData, 0, 0);
   } catch {
     // Ignore cross-origin / memory errors cleanly
@@ -324,8 +369,8 @@ export default function PDFCanvasViewer({
           }
         }
 
-        // Calculate fit-width scale with safe margins for mobile & desktop
-        const horizontalPadding = containerWidth > 640 ? 32 : 6;
+        // Calculate fit-width scale with maximum readable width on mobile & clean margins on desktop
+        const horizontalPadding = containerWidth > 640 ? 24 : 2;
         const targetWidth = Math.max(containerWidth - horizontalPadding, 260);
         const fitScale = targetWidth / baseViewport.width;
 
@@ -333,22 +378,27 @@ export default function PDFCanvasViewer({
         const userScale = zoom / 100;
         const effectiveScale = fitScale * userScale;
 
-        // Retina / High-DPI scaling + Canvas Pixel Budget Guard:
-        // Unlocks 2.5x Retina crispness on mobile & desktop without exceeding browser WebView limits.
+        // Retina / High-DPI Supersampling + Safe Pixel Budget Guard:
+        // Ensures PDF.js ALWAYS renders at crisp >=1720px (mobile) / >=2200px (desktop) backing resolution
+        // even on 1x desktop displays or 360px phones, so tiny 8pt exam text stays razor-sharp!
         const isCompactMobile =
           typeof window !== "undefined" && (window.innerWidth < 768 || navigator.maxTouchPoints > 0);
-        let dpr = typeof window !== "undefined" ? Math.min(window.devicePixelRatio || 1, 2.5) : 1;
+        const deviceDpr = typeof window !== "undefined" ? Math.max(1, window.devicePixelRatio || 1) : 1;
+        const minBackingWidth = (isCompactMobile ? 1720 : 2200) * Math.min(2.2, Math.max(1, userScale));
+        const displayCssWidth = baseViewport.width * effectiveScale;
+        const targetPixelWidth = Math.max(displayCssWidth * Math.min(deviceDpr, 3), minBackingWidth);
+        let renderScale = targetPixelWidth / baseViewport.width;
 
-        const maxCanvasPixels = isCompactMobile ? 7_500_000 : 14_000_000;
-        const estWidth = baseViewport.width * effectiveScale * dpr;
-        const estHeight = baseViewport.height * effectiveScale * dpr;
+        const maxCanvasPixels = isCompactMobile ? 10_500_000 : 20_000_000;
+        const estWidth = baseViewport.width * renderScale;
+        const estHeight = baseViewport.height * renderScale;
         const estPixels = estWidth * estHeight;
         if (estPixels > maxCanvasPixels && estPixels > 0) {
-          dpr = Math.max(0.75, dpr * Math.sqrt(maxCanvasPixels / estPixels));
+          renderScale = Math.max(0.75, renderScale * Math.sqrt(maxCanvasPixels / estPixels));
         }
 
         const viewport = page.getViewport({
-          scale: effectiveScale * dpr,
+          scale: renderScale,
           rotation: totalRotation,
         });
 
@@ -357,10 +407,9 @@ export default function PDFCanvasViewer({
         canvas.height = Math.max(1, Math.floor(viewport.height));
 
         // Strict Aspect-Ratio Preservation:
-        // Width adapts responsively up to maxWidth, while height is strictly driven by the native aspect ratio!
-        const cssWidth = Math.floor(viewport.width / dpr);
+        // Container wrapper owns CSS display width; canvas fills 100% cleanly without scaling mismatch.
         canvas.style.width = "100%";
-        canvas.style.maxWidth = `${cssWidth}px`;
+        canvas.style.maxWidth = "100%";
         canvas.style.height = "auto";
         canvas.style.aspectRatio = `${viewport.width} / ${viewport.height}`;
 
@@ -577,28 +626,37 @@ export default function PDFCanvasViewer({
     );
   }
 
+  const horizontalPadding = containerWidth > 640 ? 24 : 2;
+  const singleTargetPage =
+    pageOrder && pageOrder[activePage - 1] !== undefined
+      ? pageOrder[activePage - 1]
+      : activePage;
+  const singleAspectRatio = pageAspectRatios[singleTargetPage] || defaultAspectRatio;
+  const singleCssWidth = Math.max(containerWidth - horizontalPadding, 260) * (zoom / 100);
+
   return (
     <div
       ref={containerRef}
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
-      className="w-full flex flex-col items-center justify-start gap-6 py-2 overflow-x-auto relative"
+      className="w-full py-1 sm:py-2 overflow-x-auto relative"
     >
+      <div className="w-fit min-w-full flex flex-col items-center justify-start gap-4 sm:gap-6">
       {viewMode === "single" ? (
         // Single Page Mode
-        <div className="relative flex flex-col items-center w-full max-w-full">
+        <div className="relative flex flex-col items-center">
           <div
-            style={{ maxWidth: zoom > 100 ? "none" : "100%" }}
-            className="relative shadow-2xl rounded-xl overflow-hidden border border-slate-700/60 bg-white mx-auto flex items-center justify-center"
+            style={{
+              width: `${Math.floor(singleCssWidth)}px`,
+              maxWidth: zoom > 100 ? "none" : "100%",
+              aspectRatio: String(singleAspectRatio),
+            }}
+            className="relative shadow-2xl rounded-lg sm:rounded-xl overflow-hidden border border-slate-700/60 bg-white mx-auto flex items-center justify-center"
           >
             <canvas
               ref={(el) => {
-                const targetPage =
-                  pageOrder && pageOrder[activePage - 1] !== undefined
-                    ? pageOrder[activePage - 1]
-                    : activePage;
-                if (el) canvasRefs.current.set(targetPage, el);
-                else canvasRefs.current.delete(targetPage);
+                if (el) canvasRefs.current.set(singleTargetPage, el);
+                else canvasRefs.current.delete(singleTargetPage);
               }}
               className="block w-full h-auto select-none"
             />
@@ -649,7 +707,7 @@ export default function PDFCanvasViewer({
         ).map((pageNum, idx) => {
           const displayNum = idx + 1;
           const aspectRatio = pageAspectRatios[pageNum] || defaultAspectRatio;
-          const horizontalPadding = containerWidth > 640 ? 32 : 6;
+          const horizontalPadding = containerWidth > 640 ? 24 : 2;
           const targetCssWidth = Math.max(containerWidth - horizontalPadding, 260) * (zoom / 100);
           return (
             <div
@@ -660,10 +718,10 @@ export default function PDFCanvasViewer({
                 if (el) pageContainerRefs.current.set(displayNum, el);
                 else pageContainerRefs.current.delete(displayNum);
               }}
-              className="relative flex flex-col items-center w-full max-w-full"
+              className="relative flex flex-col items-center"
             >
               {/* Page Number Badge */}
-              <div className="mb-2 self-center px-3 py-0.5 rounded-full bg-slate-800/80 border border-slate-700/60 text-[10px] font-mono font-bold text-slate-300 shadow-xs">
+              <div className="mb-1.5 sm:mb-2 self-center px-3 py-0.5 rounded-full bg-slate-800/80 border border-slate-700/60 text-[10px] font-mono font-bold text-slate-300 shadow-xs">
                 Page {displayNum} of {numPages}
               </div>
 
@@ -674,7 +732,7 @@ export default function PDFCanvasViewer({
                   width: `${Math.floor(targetCssWidth)}px`,
                   aspectRatio: String(aspectRatio),
                 }}
-                className="relative shadow-2xl rounded-xl overflow-hidden border border-slate-700/60 bg-white mx-auto flex items-center justify-center"
+                className="relative shadow-2xl rounded-lg sm:rounded-xl overflow-hidden border border-slate-700/60 bg-white mx-auto flex items-center justify-center"
               >
                 <canvas
                   ref={(el) => {
@@ -702,6 +760,7 @@ export default function PDFCanvasViewer({
           );
         })
       )}
+      </div>
     </div>
   );
 }
