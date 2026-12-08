@@ -49,7 +49,7 @@ import {
 } from "@/lib/pdfMerger";
 import { toast } from "sonner";
 import confetti from "canvas-confetti";
-import PDFCanvasViewer from "@/components/PDFCanvasViewer";
+import PDFCanvasViewer, { getPdfJs } from "@/components/PDFCanvasViewer";
 import StudentPackUpgradePrompt from "@/components/StudentPackUpgradePrompt";
 
 type ViewerDocKind = "pdf" | "image" | "drive-embed" | "pdf-embed" | "unsupported";
@@ -61,8 +61,12 @@ interface CachedDocEntry {
   timestamp: number;
 }
 const documentSessionCache = new Map<string, CachedDocEntry>();
-const PERSISTENT_DOC_CACHE_NAME = "notelagbe-doc-cache-v1";
+const PERSISTENT_DOC_CACHE_NAME = "notelagbe-doc-cache-v2";
 const PERSISTENT_DOC_CACHE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days on mobile/desktop device
+
+if (typeof window !== "undefined" && "caches" in window) {
+  void window.caches.delete("notelagbe-doc-cache-v1").catch(() => {});
+}
 
 function buildPersistentCacheRequestUrl(docCacheKey: string): string {
   return `https://notelagbe.cache.local/doc/${encodeURIComponent(docCacheKey)}`;
@@ -1180,6 +1184,103 @@ export default function PDFViewerModal({
     }
   }, [canDownloadAndOpen, resource, courseCode, rawPdfBytes, pageOrder, pageExtraRotations, pdfPageCount, persistFixedFileToResource, replaceBlobUrl]);
 
+  // Admin 1-Click HD Re-Scan: Re-renders existing PDF pages, safely trims outer bedsheet/desk borders,
+  // boosts paper whiteness & text clarity, and permanently replaces the stored PDF.
+  const handleAdminHdRescanPdfToServer = useCallback(async () => {
+    if (!canDownloadAndOpen || !resource?.id || !rawPdfBytes) return;
+    const safeTitle = (resource.title || courseCode || "hd_rescanned_document")
+      .replace(/[^a-z0-9._-]+/gi, "_")
+      .replace(/\.pdf$/i, "");
+
+    setSavingFixedFile(true);
+    const toastId = toast.loading("Re-scanning & brightening pages to HD document scan...");
+    let pdfDoc: any = null;
+    try {
+      const pdfjs = await getPdfJs();
+      if (!pdfjs) throw new Error("PDF engine unavailable.");
+      pdfDoc = await pdfjs.getDocument({
+        data: rawPdfBytes.slice(0),
+        cMapUrl: "/cmaps/",
+        cMapPacked: true,
+      }).promise;
+
+      const total = pdfDoc.numPages;
+      const effectiveOrder =
+        pageOrder && pageOrder.length === total
+          ? pageOrder
+          : Array.from({ length: total }, (_, i) => i + 1);
+
+      const pagePngFiles: File[] = [];
+      for (let i = 0; i < effectiveOrder.length; i++) {
+        const pageNum = effectiveOrder[i];
+        const page = await pdfDoc.getPage(pageNum);
+        const extraRot = pageExtraRotations[pageNum] || 0;
+        const totalRot = ((page.rotate || 0) + extraRot) % 360;
+        const baseVp = page.getViewport({ scale: 1, rotation: totalRot });
+        const scale = Math.min(3.5, Math.max(1.5, 2200 / Math.max(baseVp.width, baseVp.height)));
+        const vp = page.getViewport({ scale, rotation: totalRot });
+
+        const canvas = document.createElement("canvas");
+        canvas.width = Math.max(1, Math.floor(vp.width));
+        canvas.height = Math.max(1, Math.floor(vp.height));
+        const ctx = canvas.getContext("2d", { alpha: false });
+        if (!ctx) throw new Error("Canvas context unavailable.");
+        ctx.fillStyle = "#ffffff";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        await page.render({ canvasContext: ctx, viewport: vp }).promise;
+
+        const pngBlob = await new Promise<Blob>((resolve, reject) => {
+          canvas.toBlob(
+            (b) => (b ? resolve(b) : reject(new Error(`Failed to snapshot page ${pageNum}`))),
+            "image/png"
+          );
+        });
+        canvas.width = 0;
+        canvas.height = 0;
+        pagePngFiles.push(new File([pngBlob], `Page_${i + 1}.png`, { type: "image/png" }));
+      }
+
+      const hdPdfFile = await mergeFilesToSinglePdf(pagePngFiles, safeTitle, undefined, {
+        autoAlignMixed: true,
+        enhanceContrast: true,
+        autoTrimBorders: true,
+        maxDim: 2400,
+        quality: 0.87,
+      });
+
+      const hdBytes = new Uint8Array(await hdPdfFile.arrayBuffer());
+      setRawPdfBytes(hdBytes);
+      setActivePdfBytes(hdBytes);
+      setPageOrder(Array.from({ length: effectiveOrder.length }, (_, i) => i + 1));
+      setPageExtraRotations({});
+      setAutoAlignedPagesList([]);
+      setPdfChangedFromRaw(false);
+      setPageOrganizerOpen(false);
+      replaceBlobUrl(URL.createObjectURL(new Blob([hdBytes as any], { type: "application/pdf" })));
+
+      const savedUrl = await persistFixedFileToResource(
+        hdPdfFile,
+        "HD white-paper scan saved permanently!"
+      );
+      if (savedUrl) {
+        justSavedUrlRef.current = savedUrl;
+        toast.success("✨ HD Re-Scan complete & saved!", { id: toastId });
+        confetti({ particleCount: 70, spread: 60, origin: { y: 0.6 } });
+      } else {
+        toast.dismiss(toastId);
+      }
+    } catch (err: any) {
+      toast.error(err?.message || "Failed to HD re-scan PDF", { id: toastId });
+    } finally {
+      if (pdfDoc) {
+        try {
+          void pdfDoc.destroy();
+        } catch {}
+      }
+      setSavingFixedFile(false);
+    }
+  }, [canDownloadAndOpen, resource, courseCode, rawPdfBytes, pageOrder, pageExtraRotations, persistFixedFileToResource, replaceBlobUrl]);
+
   const handleSaveFixedImageToServer = useCallback(
     async (convertToPortraitPdf: boolean) => {
       if (!canDownloadAndOpen || !resource?.id || !rawImageBlob) return;
@@ -1815,6 +1916,19 @@ export default function PDFViewerModal({
                       {autoAlignMixedPdf
                         ? `✓ Pg ${autoAlignedPagesList.join(",")} Aligned`
                         : "Original Format"}
+                    </button>
+                  )}
+
+                  {canDownloadAndOpen && resource.id && (
+                    <button
+                      type="button"
+                      onClick={handleAdminHdRescanPdfToServer}
+                      disabled={savingFixedFile}
+                      className="px-2.5 py-1.5 rounded-xl text-[10px] font-bold bg-blue-600 hover:bg-blue-500 text-white shadow-sm flex items-center gap-1 transition-colors cursor-pointer disabled:opacity-50"
+                      title="Re-scan old blurry/shadowy pages into clean bright HD white-paper PDF and save"
+                    >
+                      <Sparkles className="w-3 h-3" />
+                      <span>{savingFixedFile ? "Scanning..." : "HD Re-Scan"}</span>
                     </button>
                   )}
 
