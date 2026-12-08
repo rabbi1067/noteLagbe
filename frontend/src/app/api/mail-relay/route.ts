@@ -18,6 +18,27 @@ interface MailRelayRequest {
   to?: string;
   subject?: string;
   html?: string;
+  text?: string;
+}
+
+function htmlToPlainText(html: string): string {
+  return html
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|tr|h[1-6]|li)>/gi, "\n")
+    .replace(/<\/td>/gi, " ")
+    .replace(/<a[^>]+href=["']([^"']+)["'][^>]*>([\s\S]*?)<\/a>/gi, "$2 ($1)")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&rarr;/gi, "->")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n[ \t]+/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 function resolveBackendBaseUrl(): string {
@@ -110,6 +131,7 @@ async function sendViaSmtpTransport(params: {
   replyTo: string;
   to: string;
   subject: string;
+  text: string;
   html: string;
 }) {
   const transporter = nodemailer.createTransport({
@@ -130,7 +152,13 @@ async function sendViaSmtpTransport(params: {
     replyTo: params.replyTo,
     to: params.to,
     subject: params.subject,
+    text: params.text,
     html: params.html,
+    headers: {
+      "Auto-Submitted": "auto-generated",
+      "X-Auto-Response-Suppress": "OOF, AutoReply",
+      "X-Entity-Ref-ID": crypto.randomUUID(),
+    },
   });
 }
 
@@ -234,11 +262,16 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const password = smtpHost.toLowerCase().includes("gmail.com")
-    ? rawPassword.replace(/\s+/g, "")
-    : rawPassword;
+  const isGmailSmtp = smtpHost.toLowerCase().includes("gmail.com");
+  const password = isGmailSmtp ? rawPassword.replace(/\s+/g, "") : rawPassword;
   const safeDisplayName = senderName.replace(/["\r\n]/g, "").trim();
-  const formattedFrom = safeDisplayName ? `"${safeDisplayName}" <${senderEmail || username}>` : senderEmail || username;
+  // Keep SMTP From aligned with authenticated Gmail user so SPF/DKIM alignment always passes
+  const alignedFromAddress = isGmailSmtp ? username : senderEmail || username;
+  const formattedFrom = safeDisplayName ? `"${safeDisplayName}" <${alignedFromAddress}>` : alignedFromAddress;
+  const plainText =
+    typeof body.text === "string" && body.text.trim()
+      ? body.text.trim()
+      : htmlToPlainText(html);
 
   const mailParams = {
     host: smtpHost,
@@ -250,6 +283,7 @@ export async function POST(request: NextRequest) {
     replyTo: senderEmail || username,
     to,
     subject,
+    text: plainText,
     html,
   };
 

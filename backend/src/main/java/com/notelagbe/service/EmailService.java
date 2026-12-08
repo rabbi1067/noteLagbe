@@ -785,34 +785,26 @@ public class EmailService {
     }
 
     private String buildEmailSocialFooterHtml(boolean darkTheme) {
-        String borderColor = darkTheme ? "rgba(255, 255, 255, 0.12)" : "#e2e8f0";
-        String headingColor = darkTheme ? "#94a3b8" : "#64748b";
-        String subColor = darkTheme ? "#64748b" : "#94a3b8";
-        String emailBg = darkTheme ? "rgba(255, 255, 255, 0.08)" : "#f1f5f9";
-        String emailText = darkTheme ? "#e2e8f0" : "#0f172a";
-        String emailBorder = darkTheme ? "rgba(255, 255, 255, 0.16)" : "#cbd5e1";
+        String borderColor = darkTheme ? "rgba(255, 255, 255, 0.14)" : "#e2e8f0";
+        String headingColor = darkTheme ? "#cbd5e1" : "#475569";
+        String subColor = darkTheme ? "#94a3b8" : "#64748b";
+        String linkColor = darkTheme ? "#93c5fd" : "#2563eb";
+        String portalUrl = HtmlUtils.htmlEscape(resolveFrontendBaseUrl());
 
         return """
-            <div style="margin-top: 32px; padding-top: 22px; border-top: 1px solid %s; text-align: center;">
-                <div style="font-size: 11px; font-weight: 700; letter-spacing: 0.9px; text-transform: uppercase; color: %s; margin-bottom: 12px;">
-                    Official NoteLagbe Support &amp; Community
+            <div style="margin-top: 28px; padding-top: 18px; border-top: 1px solid %s; text-align: left; font-size: 12px; color: %s; line-height: 1.65;">
+                <div style="font-weight: 700; color: %s; margin-bottom: 4px;">
+                    NoteLagbe Support
                 </div>
-                <div style="margin-bottom: 16px;">
-                    <a href="https://www.facebook.com/profile.php?id=61596670302773" target="_blank" rel="noopener noreferrer"
-                       style="display: inline-block; background-color: #1877F2; color: #ffffff; text-decoration: none; font-size: 12px; font-weight: 700; padding: 8px 16px; border-radius: 6px; margin: 4px 5px;">
-                        Facebook Page
-                    </a>
-                    <a href="mailto:info.notelagbe@gmail.com"
-                       style="display: inline-block; background-color: %s; color: %s; border: 1px solid %s; text-decoration: none; font-size: 12px; font-weight: 600; padding: 7px 14px; border-radius: 6px; margin: 4px 5px;">
-                        info.notelagbe@gmail.com
-                    </a>
+                <div>
+                    Support email: <a href="mailto:info.notelagbe@gmail.com" style="color: %s; text-decoration: none;">info.notelagbe@gmail.com</a>
+                    &middot; Portal: <a href="%s" target="_blank" rel="noopener noreferrer" style="color: %s; text-decoration: none;">%s</a>
                 </div>
-                <div style="font-size: 12px; color: %s; line-height: 1.6;">
-                    <strong>NoteLagbe</strong> — Southeast University Academic Resource &amp; Question Archive<br>
-                    Permanent Campus: 251/A and 252, Tejgaon I/A, Dhaka-1208, Bangladesh
+                <div style="margin-top: 4px;">
+                    Southeast University Academic Resource Archive &middot; 251/A &amp; 252, Tejgaon I/A, Dhaka-1208
                 </div>
             </div>
-            """.formatted(borderColor, headingColor, emailBg, emailText, emailBorder, subColor);
+            """.formatted(borderColor, subColor, headingColor, linkColor, portalUrl, linkColor, portalUrl);
     }
 
     private String buildEmailSocialFooterHtml() {
@@ -855,7 +847,7 @@ public class EmailService {
                     <div style="margin-bottom: 8px;">
                         <span class="badge" style="display: inline-block; padding: 6px 14px; background-color: #e0f2fe; color: #0369a1; border-radius: 999px; font-size: 12px; font-weight: 800; border: 1px solid #bae6fd;">Southeast University • NoteLagbe</span>
                     </div>
-                    <div class="title" style="font-size: 24px; font-weight: 900; color: #0f172a; margin-top: 12px; margin-bottom: 8px; line-height: 1.3;">Payment Approved &amp; Plan Active! 🎉</div>
+                    <div class="title" style="font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 12px; margin-bottom: 8px; line-height: 1.3;">Payment Approved &amp; Plan Active</div>
                     <p style="font-size: 14px; color: #334155; line-height: 1.6; margin: 12px 0 20px 0;">
                         Dear <strong>%s</strong>,<br>
                         Your payment has been verified by the NoteLagbe administration. Your student access pass and course unlocks are now ready to use!
@@ -913,7 +905,7 @@ public class EmailService {
         );
 
         try {
-            dispatchHtmlEmail(user.getEmail(), "🎉 NoteLagbe: Your " + planType.getDisplayName() + " Has Been Activated!", html);
+            dispatchHtmlEmail(user.getEmail(), "NoteLagbe: " + planType.getDisplayName() + " Activated", html);
             log.info("Payment approval email sent successfully to: {}", user.getEmail());
         } catch (Exception e) {
             log.warn("Failed to send payment approval email to {}: {}", user.getEmail(), e.getMessage());
@@ -953,10 +945,10 @@ public class EmailService {
                     <div style="margin-bottom: 8px;">
                         <span class="badge" style="display: inline-block; padding: 6px 14px; background-color: #f3e8ff; color: #6b21a8; border-radius: 999px; font-size: 12px; font-weight: 800; border: 1px solid #e9d5ff;">Southeast University • Financial Aid Waiver</span>
                     </div>
-                    <div class="title" style="font-size: 24px; font-weight: 900; color: #0f172a; margin-top: 12px; margin-bottom: 8px; line-height: 1.3;">Waiver Approved &amp; 1-Semester Access Granted! 🎉</div>
+                    <div class="title" style="font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 12px; margin-bottom: 8px; line-height: 1.3;">Waiver Approved &amp; 1-Semester Access Granted</div>
                     <p style="font-size: 14px; color: #334155; line-height: 1.6; margin: 12px 0 20px 0;">
                         Dear <strong>%s</strong>,<br>
-                        Your financial aid application has been approved by NoteLagbe administration. You have received the <strong>1-Semester Student Plan</strong> with <strong>%d course unlocks</strong> valid for 3 months!
+                        Your financial aid application has been approved by NoteLagbe administration. You have received the <strong>1-Semester Student Plan</strong> with <strong>%d course unlocks</strong> valid for 3 months.
                     </p>
                     
                     <table width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%%;">
@@ -975,9 +967,9 @@ public class EmailService {
                             <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #0f172a; font-size: 14px; font-weight: 700; text-align: right; vertical-align: middle;">3 Months</td>
                         </tr>
                         <tr>
-                            <td style="padding: 12px 16px; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">Fee:</td>
+                            <td style="padding: 12px 16px; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">Fee Status:</td>
                             <td style="padding: 12px 16px; text-align: right; vertical-align: middle;">
-                                <span style="display: inline-block; padding: 4px 10px; background-color: #f3e8ff; color: #6b21a8; border: 1px solid #e9d5ff; border-radius: 6px; font-weight: 800; font-size: 13px;">100%% Free Academic Waiver</span>
+                                <span style="display: inline-block; padding: 4px 10px; background-color: #f3e8ff; color: #6b21a8; border: 1px solid #e9d5ff; border-radius: 6px; font-weight: 700; font-size: 13px;">Full Academic Fee Waiver</span>
                             </td>
                         </tr>
                     </table>
@@ -1003,7 +995,7 @@ public class EmailService {
             """.formatted(HtmlUtils.htmlEscape(user.getName()), quota, quota, HtmlUtils.htmlEscape(coursesUrl), buildEmailSocialFooterHtml());
 
         try {
-            dispatchHtmlEmail(user.getEmail(), "🎉 NoteLagbe: Your Financial Aid / Free Waiver Has Been Approved!", html);
+            dispatchHtmlEmail(user.getEmail(), "NoteLagbe: Financial Aid Waiver Approved", html);
             log.info("Waiver approval email sent successfully to: {}", user.getEmail());
         } catch (Exception e) {
             log.warn("Failed to send waiver approval email to {}: {}", user.getEmail(), e.getMessage());
@@ -1057,47 +1049,47 @@ public class EmailService {
                     .title { font-size: 24px; font-weight: 900; color: #ffffff; margin-top: 12px; margin-bottom: 8px; line-height: 1.3; }
                 </style>
             </head>
-            <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b1120; color: #e2e8f0; margin: 0; padding: 20px;">
-                <div class="card" style="max-width: 580px; margin: 0 auto; background-color: #111a2e; border-radius: 20px; padding: 32px; border: 1px solid #1e293b; box-shadow: 0 12px 32px rgba(0,0,0,0.35);">
+            <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; margin: 0; padding: 20px;">
+                <div class="card" style="max-width: 580px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; padding: 32px; border: 1px solid #e2e8f0;">
                     <div style="margin-bottom: 8px;">
-                        <span class="badge" style="display: inline-block; padding: 6px 14px; background-color: rgba(245, 158, 11, 0.16); color: #fbbf24; border: 1px solid rgba(245, 158, 11, 0.35); border-radius: 999px; font-size: 12px; font-weight: bold;">Southeast University • NoteLagbe Gift Access</span>
+                        <span style="display: inline-block; padding: 5px 12px; background-color: #fef3c7; color: #92400e; border: 1px solid #fde68a; border-radius: 999px; font-size: 12px; font-weight: 700;">NoteLagbe &bull; Complimentary Course Access</span>
                     </div>
-                    <div class="title" style="font-size: 24px; font-weight: 900; color: #ffffff; margin-top: 12px; margin-bottom: 8px; line-height: 1.3;">Faculty Course Access Gifted! 🎁</div>
-                    <p style="font-size: 14px; color: #cbd5e1; line-height: 1.6; margin: 12px 0 20px 0;">
+                    <div style="font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 12px; margin-bottom: 8px; line-height: 1.3;">Faculty Course Access Granted</div>
+                    <p style="font-size: 14px; color: #334155; line-height: 1.6; margin: 12px 0 20px 0;">
                         Dear <strong>%s</strong>,<br>
-                        NoteLagbe Administration has granted you complimentary gift access to materials for the following course and faculty member:
+                        NoteLagbe Administration has granted you complimentary course access to materials for the following course and faculty member:
                     </p>
                     
-                    <table width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #0f172a; border: 1px solid #1e293b; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%%;">
+                    <table width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; border-collapse: separate; overflow: hidden; width: 100%%;">
                         <tr>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid #1e293b; color: #94a3b8; font-size: 13px; font-weight: 600; width: 38%%; vertical-align: middle;">Course Code:</td>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid #1e293b; color: #60a5fa; font-size: 14px; font-weight: 800; font-family: monospace; text-align: right; vertical-align: middle;">%s</td>
+                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; width: 38%%; vertical-align: middle;">Course Code:</td>
+                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #1d4ed8; font-size: 14px; font-weight: 800; font-family: monospace; text-align: right; vertical-align: middle;">%s</td>
                         </tr>
                         <tr>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid #1e293b; color: #94a3b8; font-size: 13px; font-weight: 600; vertical-align: middle;">Course Title:</td>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid #1e293b; color: #f8fafc; font-size: 14px; font-weight: 700; text-align: right; vertical-align: middle;">%s</td>
+                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">Course Title:</td>
+                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #0f172a; font-size: 14px; font-weight: 700; text-align: right; vertical-align: middle;">%s</td>
                         </tr>
                         <tr>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid #1e293b; color: #94a3b8; font-size: 13px; font-weight: 600; vertical-align: middle;">Unlocked Faculty:</td>
-                            <td style="padding: 12px 16px; border-bottom: 1px solid #1e293b; color: #fbbf24; font-size: 14px; font-weight: 800; text-align: right; vertical-align: middle;">%s</td>
+                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">Unlocked Faculty:</td>
+                            <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; color: #b45309; font-size: 14px; font-weight: 700; text-align: right; vertical-align: middle;">%s</td>
                         </tr>
                         <tr>
-                            <td style="padding: 12px 16px; color: #94a3b8; font-size: 13px; font-weight: 600; vertical-align: middle;">Validity Period:</td>
-                            <td style="padding: 12px 16px; color: #34d399; font-size: 14px; font-weight: 800; text-align: right; vertical-align: middle;">%s</td>
+                            <td style="padding: 12px 16px; color: #475569; font-size: 13px; font-weight: 600; vertical-align: middle;">Validity Period:</td>
+                            <td style="padding: 12px 16px; color: #047857; font-size: 14px; font-weight: 700; text-align: right; vertical-align: middle;">%s</td>
                         </tr>
                     </table>
 
                     %s
 
-                    <p style="font-size: 14px; color: #94a3b8; line-height: 1.6; margin: 16px 0;">
+                    <p style="font-size: 14px; color: #475569; line-height: 1.6; margin: 16px 0;">
                         You can now open NoteLagbe to preview and study all handwritten notes and past exam questions uploaded under <strong>%s</strong> for <strong>%s</strong>.
                     </p>
 
-                    <table border="0" cellspacing="0" cellpadding="0" align="center" style="margin: 26px auto 16px auto;">
+                    <table border="0" cellspacing="0" cellpadding="0" align="center" style="margin: 24px auto 14px auto;">
                         <tr>
-                            <td align="center" style="border-radius: 12px; background-color: #f59e0b;">
-                                <a href="%s" target="_blank" rel="noopener noreferrer" style="display: inline-block; background-color: #f59e0b; color: #0f172a !important; text-decoration: none !important; padding: 15px 32px; border-radius: 12px; font-weight: 900; font-size: 15px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; letter-spacing: 0.3px; border: 1px solid #d97706; text-align: center; mso-padding-alt: 0;">
-                                    <span style="color: #0f172a !important; text-decoration: none !important; font-weight: 900; font-size: 15px; line-height: 1;">Open %s Materials &rarr;</span>
+                            <td align="center" style="border-radius: 10px; background-color: #2563eb;">
+                                <a href="%s" target="_blank" rel="noopener noreferrer" style="display: inline-block; background-color: #2563eb; color: #ffffff; text-decoration: none; padding: 13px 28px; border-radius: 10px; font-weight: 700; font-size: 14px; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; border: 1px solid #1d4ed8; text-align: center;">
+                                    Open %s Materials
                                 </a>
                             </td>
                         </tr>
@@ -1107,10 +1099,10 @@ public class EmailService {
                 </div>
             </body>
             </html>
-            """.formatted(safeName, safeCode, safeTitle, safeFaculty, HtmlUtils.htmlEscape(validityStr), noteBlock, safeFaculty, safeCode, targetUrl, safeCode, buildEmailSocialFooterHtml(true));
+            """.formatted(safeName, safeCode, safeTitle, safeFaculty, HtmlUtils.htmlEscape(validityStr), noteBlock, safeFaculty, safeCode, targetUrl, safeCode, buildEmailSocialFooterHtml(false));
 
         try {
-            dispatchHtmlEmail(user.getEmail(), "🎁 NoteLagbe: Gift Access Unlocked for " + courseCode + " (" + teacherLabel + ")", html);
+            dispatchHtmlEmail(user.getEmail(), "NoteLagbe: Course Access Granted for " + courseCode + " (" + teacherLabel + ")", html);
             log.info("Course gift email sent successfully to {} ({} - {})", user.getEmail(), courseCode, teacherLabel);
         } catch (Exception e) {
             log.warn("Failed to send course gift email to {}: {}", user.getEmail(), e.getMessage());
@@ -1152,7 +1144,7 @@ public class EmailService {
                     <div style="margin-bottom: 8px;">
                         <span class="badge" style="display: inline-block; padding: 6px 14px; background-color: #e0f2fe; color: #0369a1; border-radius: 999px; font-size: 12px; font-weight: 800; border: 1px solid #bae6fd;">Southeast University • Official Academic Platform</span>
                     </div>
-                    <div class="title" style="font-size: 24px; font-weight: 900; color: #0f172a; margin-top: 12px; margin-bottom: 8px; line-height: 1.3;">Welcome to NoteLagbe! 🎓</div>
+                    <div class="title" style="font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 12px; margin-bottom: 8px; line-height: 1.3;">Welcome to NoteLagbe</div>
                     <p style="font-size: 14px; color: #334155; line-height: 1.6; margin: 12px 0 20px 0;">
                         Dear <strong>%s</strong>,<br>
                         Welcome to NoteLagbe, the comprehensive academic resource, lecture hand note archive, and exam question bank for Southeast University. Your student profile is active and ready to use!
@@ -1184,18 +1176,18 @@ public class EmailService {
                     <div style="font-size: 15px; font-weight: 800; color: #0f172a; margin: 24px 0 12px 0;">What You Can Do on NoteLagbe:</div>
                     <table width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin-bottom: 20px;">
                         <tr>
-                            <td style="padding: 8px 0; color: #334155; font-size: 14px; line-height: 1.5;">
-                                📚 <strong>Course Archive:</strong> Access lecture hand notes, midterm &amp; final question papers, and lab manuals from all SEU faculty.
+                            <td style="padding: 6px 0; color: #334155; font-size: 14px; line-height: 1.5;">
+                                &bull; <strong>Course Archive:</strong> Access lecture hand notes, midterm and final question papers, and lab manuals.
                             </td>
                         </tr>
                         <tr>
-                            <td style="padding: 8px 0; color: #334155; font-size: 14px; line-height: 1.5;">
-                                🤖 <strong>AI Exam Revision Copilot:</strong> Get concise exam revision cheat sheets, repeated questions breakdown, and faculty-focused preparation tips.
+                            <td style="padding: 6px 0; color: #334155; font-size: 14px; line-height: 1.5;">
+                                &bull; <strong>Exam Revision Assistant:</strong> Review concise exam summaries and topic outlines tailored to your courses.
                             </td>
                         </tr>
                         <tr>
-                            <td style="padding: 8px 0; color: #334155; font-size: 14px; line-height: 1.5;">
-                                🎁 <strong>Contribute &amp; Unlock Free:</strong> Upload 1 hand note or exam paper and get 2 courses completely unlocked for a full semester (90 days) free!
+                            <td style="padding: 6px 0; color: #334155; font-size: 14px; line-height: 1.5;">
+                                &bull; <strong>Contribute &amp; Earn Credits:</strong> Upload class notes or past question papers to unlock course access credits.
                             </td>
                         </tr>
                     </table>
@@ -1224,7 +1216,7 @@ public class EmailService {
         );
 
         try {
-            dispatchHtmlEmail(user.getEmail(), "🎓 Welcome to NoteLagbe! Your SEU Student Account is Active", html);
+            dispatchHtmlEmail(user.getEmail(), "Welcome to NoteLagbe — Account Activated", html);
             log.info("Student welcome email sent successfully to: {}", user.getEmail());
         } catch (Exception e) {
             log.warn("Failed to send student welcome email to {}: {}", user.getEmail(), e.getMessage());
@@ -1259,7 +1251,7 @@ public class EmailService {
                           Wallet Reward:
                       </td>
                       <td style="padding: 12px 16px; border-bottom: 1px solid #e2e8f0; text-align: right; vertical-align: middle;">
-                          <span style="display: inline-block; padding: 4px 10px; background-color: #fef3c7; color: #92400e; border: 1px solid #fcd34d; border-radius: 6px; font-weight: 800; font-size: 13px;">🪙 +10 Academic Credits</span>
+                          <span style="display: inline-block; padding: 4px 10px; background-color: #fef3c7; color: #92400e; border: 1px solid #fcd34d; border-radius: 6px; font-weight: 800; font-size: 13px;">+10 Academic Credits</span>
                       </td>
                   </tr>
                   <tr>
@@ -1369,7 +1361,7 @@ public class EmailService {
             </body>
             </html>
             """.formatted(
-                isCreditReward ? "🪙" : "🎉",
+                "",
                 HtmlUtils.htmlEscape(user.getName()),
                 HtmlUtils.htmlEscape(materialTitle),
                 HtmlUtils.htmlEscape(courseCode),
@@ -1383,8 +1375,8 @@ public class EmailService {
 
         try {
             String subject = isCreditReward
-                    ? "🪙 Academic Contribution Approved! 10 Credits Added to Your Wallet (" + courseCode + ")"
-                    : "🎉 Academic Contribution Approved! 2 Courses Unlocked Free (" + courseCode + ")";
+                    ? "NoteLagbe: Contribution Approved — 10 Credits Added (" + courseCode + ")"
+                    : "NoteLagbe: Contribution Approved — Course Access Added (" + courseCode + ")";
             dispatchHtmlEmail(user.getEmail(), subject, html);
             log.info("Contribution approval email sent successfully to: {}", user.getEmail());
         } catch (Exception e) {
@@ -1428,7 +1420,7 @@ public class EmailService {
                         .format(DateTimeFormatter.ofPattern("dd MMM yyyy, hh:mm a", Locale.ENGLISH)) + " (BST)"
                 : "Just now";
 
-        String subject = "🔔 [New Payment ৳" + amountFormatted + "] " + studentName + " (" + planName + ") — TrxID: " + trxId;
+        String subject = "NoteLagbe Payment Alert: " + studentName + " - " + planName + " (BDT " + amountFormatted + ", TrxID: " + trxId + ")";
 
         String html = """
             <!DOCTYPE html>
@@ -1437,20 +1429,20 @@ public class EmailService {
                 <meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1.0">
                 <style>
-                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b132b; color: #1e293b; margin: 0; padding: 24px; -webkit-font-smoothing: antialiased; }
-                    .card { max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 20px; padding: 32px; border: 1px solid #e2e8f0; box-shadow: 0 10px 25px rgba(0,0,0,0.1); }
-                    .badge { display: inline-block; padding: 6px 14px; background: #dbeafe; color: #1e40af; border-radius: 999px; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid #bfdbfe; }
-                    .title { font-size: 24px; font-weight: 900; color: #0f172a; margin-top: 12px; margin-bottom: 6px; line-height: 1.3; }
+                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; margin: 0; padding: 20px; -webkit-font-smoothing: antialiased; }
+                    .card { max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; padding: 32px; border: 1px solid #e2e8f0; }
+                    .badge { display: inline-block; padding: 5px 12px; background: #dbeafe; color: #1e40af; border-radius: 999px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; border: 1px solid #bfdbfe; }
+                    .title { font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 12px; margin-bottom: 6px; line-height: 1.3; }
                     .subtitle { font-size: 14px; color: #475569; margin-bottom: 20px; line-height: 1.5; }
                 </style>
             </head>
-            <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b132b; color: #1e293b; margin: 0; padding: 24px;">
-                <div class="card" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 20px; padding: 32px; border: 1px solid #e2e8f0; box-shadow: 0 10px 25px rgba(0,0,0,0.1);">
+            <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; margin: 0; padding: 20px;">
+                <div class="card" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; padding: 32px; border: 1px solid #e2e8f0;">
                     <div style="margin-bottom: 8px;">
-                        <span class="badge" style="display: inline-block; padding: 6px 14px; background-color: #dbeafe; color: #1e40af; border-radius: 999px; font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid #bfdbfe;">Super Admin Alert • Plans &amp; Pricing</span>
+                        <span class="badge" style="display: inline-block; padding: 5px 12px; background-color: #dbeafe; color: #1e40af; border-radius: 999px; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; border: 1px solid #bfdbfe;">Admin Notification &bull; Payment Verification</span>
                     </div>
-                    <div class="title" style="font-size: 24px; font-weight: 900; color: #0f172a; margin-top: 12px; margin-bottom: 6px; line-height: 1.3;">New Payment Submitted 💰</div>
-                    <div class="subtitle" style="font-size: 14px; color: #475569; margin-bottom: 20px; line-height: 1.5;">A student has just submitted a payment request on NoteLagbe Plans &amp; Pricing. Please verify the transaction.</div>
+                    <div class="title" style="font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 12px; margin-bottom: 6px; line-height: 1.3;">New Payment Submission</div>
+                    <div class="subtitle" style="font-size: 14px; color: #475569; margin-bottom: 20px; line-height: 1.5;">A student has submitted a payment verification request on NoteLagbe.</div>
                     
                     <table width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%%;">
                         <tr>
@@ -1506,7 +1498,7 @@ public class EmailService {
                     </table>
                     
                     <p style="font-size: 13px; color: #64748b; text-align: center; margin-top: 16px; line-height: 1.5;">
-                        ⚡ Quick Tip: Copy the Transaction ID above and check your %s statement to verify.
+                        Note: Verify the Transaction ID above against your %s account statement before approving.
                     </p>
                     %s
                 </div>
@@ -1571,7 +1563,7 @@ public class EmailService {
         String cgpa = String.format("%.2f", waiver.getCgpa());
         String reason = waiver.getReason() != null ? waiver.getReason() : "No reason provided";
 
-        String subject = "📝 [New Waiver Application] " + student.getName() + " (" + studentId + ") — CGPA " + cgpa;
+        String subject = "NoteLagbe Waiver Alert: " + student.getName() + " (" + studentId + ") - CGPA " + cgpa;
 
         String html = """
             <!DOCTYPE html>
@@ -1580,19 +1572,19 @@ public class EmailService {
                 <meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1.0">
                 <style>
-                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b132b; color: #1e293b; margin: 0; padding: 24px; -webkit-font-smoothing: antialiased; }
-                    .card { max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 20px; padding: 32px; border: 1px solid #e2e8f0; box-shadow: 0 10px 25px rgba(0,0,0,0.1); }
-                    .badge { display: inline-block; padding: 6px 14px; background: #fef3c7; color: #92400e; border-radius: 999px; font-size: 12px; font-weight: 800; text-transform: uppercase; border: 1px solid #fde68a; }
-                    .title { font-size: 24px; font-weight: 900; color: #0f172a; margin-top: 12px; margin-bottom: 6px; line-height: 1.3; }
+                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; margin: 0; padding: 20px; -webkit-font-smoothing: antialiased; }
+                    .card { max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; padding: 32px; border: 1px solid #e2e8f0; }
+                    .badge { display: inline-block; padding: 5px 12px; background: #fef3c7; color: #92400e; border-radius: 999px; font-size: 12px; font-weight: 700; text-transform: uppercase; border: 1px solid #fde68a; }
+                    .title { font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 12px; margin-bottom: 6px; line-height: 1.3; }
                 </style>
             </head>
-            <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b132b; color: #1e293b; margin: 0; padding: 24px;">
-                <div class="card" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 20px; padding: 32px; border: 1px solid #e2e8f0; box-shadow: 0 10px 25px rgba(0,0,0,0.1);">
+            <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; margin: 0; padding: 20px;">
+                <div class="card" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; padding: 32px; border: 1px solid #e2e8f0;">
                     <div style="margin-bottom: 8px;">
-                        <span class="badge" style="display: inline-block; padding: 6px 14px; background-color: #fef3c7; color: #92400e; border-radius: 999px; font-size: 12px; font-weight: 800; text-transform: uppercase; border: 1px solid #fde68a;">Super Admin Alert • Financial Aid</span>
+                        <span class="badge" style="display: inline-block; padding: 5px 12px; background-color: #fef3c7; color: #92400e; border-radius: 999px; font-size: 12px; font-weight: 700; text-transform: uppercase; border: 1px solid #fde68a;">Admin Notification &bull; Financial Aid</span>
                     </div>
-                    <div class="title" style="font-size: 24px; font-weight: 900; color: #0f172a; margin-top: 12px; margin-bottom: 6px; line-height: 1.3;">New Waiver Application 📝</div>
-                    <div style="font-size: 14px; color: #475569; margin-bottom: 20px; line-height: 1.5;">A student has applied for a Free Waiver on Plans &amp; Pricing.</div>
+                    <div class="title" style="font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 12px; margin-bottom: 6px; line-height: 1.3;">New Waiver Application</div>
+                    <div style="font-size: 14px; color: #475569; margin-bottom: 20px; line-height: 1.5;">A student has submitted an application for a fee waiver on NoteLagbe.</div>
                     
                     <table width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%%;">
                         <tr>
@@ -1615,8 +1607,8 @@ public class EmailService {
                         </tr>
                     </table>
 
-                    <div style="background-color: #fffbeb; border: 1px solid #fde68a; border-left: 5px solid #f59e0b; border-radius: 8px; padding: 14px 18px; margin: 18px 0; font-size: 13px; color: #92400e; line-height: 1.6;">
-                        <strong style="font-size: 13px;">📌 Reason / Hardship Explanation:</strong><br>
+                    <div style="background-color: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #f59e0b; border-radius: 8px; padding: 14px 18px; margin: 18px 0; font-size: 13px; color: #92400e; line-height: 1.6;">
+                        <strong style="font-size: 13px;">Reason / Hardship Explanation:</strong><br>
                         <span style="font-size: 14px; font-weight: 500;">%s</span>
                     </div>
 
@@ -1674,7 +1666,7 @@ public class EmailService {
         String adminDashboardUrl = resolveFrontendBaseUrl() + "/admin";
         String safeAnomaly = anomalyType != null ? anomalyType : "High Traffic Spike";
         String safeIp = clientIp != null ? clientIp : "127.0.0.1";
-        String subject = String.format("🚨 [Security Alert] %s from %s (%d hits in %ds)",
+        String subject = String.format("NoteLagbe Security Notice: %s from %s (%d hits in %ds)",
                 safeAnomaly, safeIp, hitCount, windowSeconds);
 
         String html = """
@@ -1684,19 +1676,19 @@ public class EmailService {
                 <meta charset="utf-8">
                 <meta name="viewport" content="width=device-width, initial-scale=1.0">
                 <style>
-                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b132b; color: #1e293b; margin: 0; padding: 24px; -webkit-font-smoothing: antialiased; }
-                    .card { max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 20px; padding: 32px; border: 1px solid #fee2e2; box-shadow: 0 10px 25px rgba(220,38,38,0.1); }
-                    .badge { display: inline-block; padding: 6px 14px; background: #fee2e2; color: #b91c1c; border-radius: 999px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid #fca5a5; }
-                    .title { font-size: 22px; font-weight: 900; color: #991b1b; margin-top: 12px; margin-bottom: 6px; line-height: 1.3; }
+                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; margin: 0; padding: 20px; -webkit-font-smoothing: antialiased; }
+                    .card { max-width: 600px; margin: 0 auto; background: #ffffff; border-radius: 16px; padding: 32px; border: 1px solid #fecaca; }
+                    .badge { display: inline-block; padding: 5px 12px; background: #fee2e2; color: #b91c1c; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; border: 1px solid #fca5a5; }
+                    .title { font-size: 22px; font-weight: 800; color: #991b1b; margin-top: 12px; margin-bottom: 6px; line-height: 1.3; }
                     .subtitle { font-size: 13px; color: #475569; margin-bottom: 20px; line-height: 1.5; }
                 </style>
             </head>
-            <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b132b; color: #1e293b; margin: 0; padding: 24px;">
-                <div class="card" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 20px; padding: 32px; border: 1px solid #fee2e2; box-shadow: 0 10px 25px rgba(220,38,38,0.1);">
+            <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; margin: 0; padding: 20px;">
+                <div class="card" style="max-width: 600px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; padding: 32px; border: 1px solid #fecaca;">
                     <div style="margin-bottom: 8px;">
-                        <span class="badge" style="display: inline-block; padding: 6px 14px; background-color: #fee2e2; color: #b91c1c; border-radius: 999px; font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.5px; border: 1px solid #fca5a5;">🚨 CRITICAL SECURITY TELEMETRY • ANOMALY SHIELD</span>
+                        <span class="badge" style="display: inline-block; padding: 5px 12px; background-color: #fee2e2; color: #b91c1c; border-radius: 999px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.4px; border: 1px solid #fca5a5;">Security Telemetry &bull; Anomaly Shield</span>
                     </div>
-                    <div class="title" style="font-size: 22px; font-weight: 900; color: #991b1b; margin-top: 12px; margin-bottom: 6px; line-height: 1.3;">Security Anomaly: %s 🛡️</div>
+                    <div class="title" style="font-size: 22px; font-weight: 800; color: #991b1b; margin-top: 12px; margin-bottom: 6px; line-height: 1.3;">Security Anomaly: %s</div>
                     <div class="subtitle" style="font-size: 13px; color: #475569; margin-bottom: 20px; line-height: 1.5;">The NoteLagbe enterprise rate-shield and anomaly engine identified an abnormal surge of traffic matching automated scraping, bot attacks, or brute-force behavior.</div>
 
                     <table width="100%%" cellpadding="0" cellspacing="0" border="0" style="margin: 20px 0; background-color: #fef2f2; border: 1px solid #fecaca; border-radius: 14px; border-collapse: separate; overflow: hidden; width: 100%%;">
@@ -1744,7 +1736,7 @@ public class EmailService {
 
                     <div style="padding: 12px 16px; background-color: #f1f5f9; border: 1px solid #e2e8f0; border-radius: 10px; margin-top: 18px; text-align: center;">
                         <p style="font-size: 11px; color: #64748b; margin: 0; line-height: 1.5;">
-                            🛡️ <strong>Anti-Fatigue Cooldown Active:</strong> To avoid inbox flooding, you will not receive another security email for this specific entity for the next <strong>30 minutes</strong>. The server continues to throttle offending requests with HTTP 429 automatically.
+                            <strong>Anti-Fatigue Cooldown Active:</strong> To avoid inbox flooding, you will not receive another security email for this specific entity for the next <strong>30 minutes</strong>. The server continues to throttle offending requests with HTTP 429 automatically.
                         </p>
                     </div>
 
@@ -1811,7 +1803,7 @@ public class EmailService {
                     <div style="margin-bottom: 8px;">
                         <span class="badge" style="display: inline-block; padding: 6px 14px; background-color: #fef3c7; color: #92400e; border-radius: 999px; font-size: 12px; font-weight: 800; border: 1px solid #fde68a;">NoteLagbe • Payment Verification Pending</span>
                     </div>
-                    <div class="title" style="font-size: 24px; font-weight: 900; color: #0f172a; margin-top: 12px; margin-bottom: 8px; line-height: 1.3;">Payment Submission Received ⏳</div>
+                    <div class="title" style="font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 12px; margin-bottom: 8px; line-height: 1.3;">Payment Submission Received</div>
                     <p style="font-size: 14px; color: #334155; line-height: 1.6; margin: 12px 0 20px 0;">
                         Dear <strong>%s</strong>,<br>
                         We have successfully received your payment verification request on NoteLagbe. Your transaction has been logged and queued for administrative review.
@@ -1848,8 +1840,8 @@ public class EmailService {
                         </tr>
                     </table>
 
-                    <div style="background-color: #fffbeb; border: 1px solid #fde68a; border-left: 5px solid #f59e0b; border-radius: 8px; padding: 14px 18px; margin: 18px 0; font-size: 13px; color: #92400e; line-height: 1.6;">
-                        <strong style="font-size: 13px;">📌 Next Steps / Verification Process:</strong><br>
+                    <div style="background-color: #fffbeb; border: 1px solid #fde68a; border-left: 4px solid #f59e0b; border-radius: 8px; padding: 14px 18px; margin: 18px 0; font-size: 13px; color: #92400e; line-height: 1.6;">
+                        <strong style="font-size: 13px;">Next Steps / Verification Process:</strong><br>
                         Our administration team is currently verifying your Transaction ID with our official mobile banking ledger. Verification is typically completed within <strong>15 to 30 minutes</strong>. As soon as your payment is verified and accepted, your course unlock quota will be automatically activated, and you will receive an immediate confirmation email.
                     </div>
 
@@ -1879,7 +1871,7 @@ public class EmailService {
         );
 
         try {
-            dispatchHtmlEmail(user.getEmail(), "⏳ NoteLagbe: Payment Received — Under Administrative Verification (" + trxId + ")", html);
+            dispatchHtmlEmail(user.getEmail(), "NoteLagbe: Payment Verification Received (" + trxId + ")", html);
             log.info("Payment submission pending email sent successfully to: {}", user.getEmail());
         } catch (Exception e) {
             log.warn("Failed to send payment submission pending email to {}: {}", user.getEmail(), e.getMessage());
@@ -1922,7 +1914,7 @@ public class EmailService {
                     <div style="margin-bottom: 8px;">
                         <span class="badge" style="display: inline-block; padding: 6px 14px; background-color: #fee2e2; color: #991b1b; border-radius: 999px; font-size: 12px; font-weight: 800; border: 1px solid #fecaca;">NoteLagbe • Payment Verification Declined</span>
                     </div>
-                    <div class="title" style="font-size: 24px; font-weight: 900; color: #0f172a; margin-top: 12px; margin-bottom: 8px; line-height: 1.3;">Payment Verification Update ⚠️</div>
+                    <div class="title" style="font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 12px; margin-bottom: 8px; line-height: 1.3;">Payment Verification Update</div>
                     <p style="font-size: 14px; color: #334155; line-height: 1.6; margin: 12px 0 20px 0;">
                         Dear <strong>%s</strong>,<br>
                         We have reviewed your recent payment verification request on NoteLagbe. Unfortunately, our administration team was unable to verify this transaction with our mobile banking records.
@@ -1955,8 +1947,8 @@ public class EmailService {
                         </tr>
                     </table>
 
-                    <div style="background-color: #fef2f2; border: 1px solid #fecaca; border-left: 5px solid #dc2626; border-radius: 8px; padding: 14px 18px; margin: 18px 0; font-size: 13px; color: #991b1b; line-height: 1.6;">
-                        <strong style="font-size: 13px;">📌 Reason for Rejection / Admin Note:</strong><br>
+                    <div style="background-color: #fef2f2; border: 1px solid #fecaca; border-left: 4px solid #dc2626; border-radius: 8px; padding: 14px 18px; margin: 18px 0; font-size: 13px; color: #991b1b; line-height: 1.6;">
+                        <strong style="font-size: 13px;">Reason / Admin Note:</strong><br>
                         <span style="font-size: 14px; font-weight: 500;">%s</span>
                     </div>
 
@@ -1990,7 +1982,7 @@ public class EmailService {
         );
 
         try {
-            dispatchHtmlEmail(user.getEmail(), "⚠️ NoteLagbe: Payment Verification Declined (" + trxId + ")", html);
+            dispatchHtmlEmail(user.getEmail(), "NoteLagbe: Payment Verification Update (" + trxId + ")", html);
             log.info("Payment rejection email sent successfully to: {}", user.getEmail());
         } catch (Exception e) {
             log.warn("Failed to send payment rejection email to {}: {}", user.getEmail(), e.getMessage());
@@ -2024,41 +2016,41 @@ public class EmailService {
             <html>
             <head>
                 <meta charset="utf-8">
+                <meta name="viewport" content="width=device-width, initial-scale=1.0">
                 <style>
-                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #0b1120; color: #e2e8f0; margin: 0; padding: 20px; }
-                    .card { max-width: 540px; margin: 0 auto; background: #111a2e; border-radius: 20px; padding: 32px; border: 1px solid #1e293b; box-shadow: 0 12px 32px rgba(0,0,0,0.4); }
-                    .badge { display: inline-block; padding: 5px 12px; background: rgba(59, 130, 246, 0.16); color: #60a5fa; border: 1px solid rgba(59, 130, 246, 0.35); border-radius: 999px; font-size: 12px; font-weight: bold; }
-                    .title { font-size: 22px; font-weight: 800; color: #ffffff; margin-top: 14px; margin-bottom: 8px; }
-                    .code-box { background: #090f1e; border: 1px dashed #3b82f6; border-radius: 16px; padding: 22px; margin: 22px 0; text-align: center; }
-                    .code { font-family: 'Courier New', Consolas, monospace; font-size: 34px; font-weight: 900; letter-spacing: 10px; color: #ffffff; }
-                    .meta { font-size: 12px; color: #94a3b8; margin-top: 8px; }
-                    .warn { background: rgba(244, 63, 94, 0.1); border-left: 4px solid #f43f5e; border-radius: 8px; padding: 12px 14px; font-size: 12px; color: #fda4af; line-height: 1.5; margin-top: 16px; }
-                    .footer { margin-top: 26px; font-size: 12px; color: #64748b; text-align: center; }
+                    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; margin: 0; padding: 20px; -webkit-font-smoothing: antialiased; }
+                    .card { max-width: 540px; margin: 0 auto; background: #ffffff; border-radius: 16px; padding: 32px; border: 1px solid #e2e8f0; }
+                    .badge { display: inline-block; padding: 5px 12px; background: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; border-radius: 999px; font-size: 12px; font-weight: 700; }
+                    .title { font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 14px; margin-bottom: 8px; }
+                    .code-box { background: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px; margin: 20px 0; text-align: center; }
+                    .code { font-family: 'Courier New', Consolas, monospace; font-size: 32px; font-weight: 800; letter-spacing: 8px; color: #0f172a; }
+                    .meta { font-size: 12px; color: #475569; margin-top: 8px; }
+                    .warn { background: #fffbeb; border-left: 4px solid #f59e0b; border-radius: 8px; padding: 12px 14px; font-size: 12px; color: #78350f; line-height: 1.5; margin-top: 16px; }
                 </style>
             </head>
-            <body>
-                <div class="card">
-                    <span class="badge">Account Security • One-Time Passcode</span>
-                    <div class="title">Password Reset Verification Code</div>
-                    <p style="font-size: 14px; color: #cbd5e1; line-height: 1.6;">
+            <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif; background-color: #f8fafc; color: #1e293b; margin: 0; padding: 20px;">
+                <div class="card" style="max-width: 540px; margin: 0 auto; background-color: #ffffff; border-radius: 16px; padding: 32px; border: 1px solid #e2e8f0;">
+                    <span class="badge" style="display: inline-block; padding: 5px 12px; background-color: #e0f2fe; color: #0369a1; border: 1px solid #bae6fd; border-radius: 999px; font-size: 12px; font-weight: 700;">NoteLagbe &bull; Account Verification</span>
+                    <div class="title" style="font-size: 22px; font-weight: 800; color: #0f172a; margin-top: 14px; margin-bottom: 8px;">Password Reset Verification Code</div>
+                    <p style="font-size: 14px; color: #334155; line-height: 1.6;">
                         Hello <strong>%s</strong>,<br>
-                        We received a request to reset the password for your NoteLagbe account. Enter the 6-digit security code below to continue:
+                        We received a request to reset the password for your NoteLagbe account. Enter the 6-digit verification code below to continue:
                     </p>
-                    <div class="code-box">
-                        <div class="code">%s</div>
-                        <div class="meta">Valid for <strong>%d minutes</strong> • Do not share this code with anyone</div>
+                    <div class="code-box" style="background-color: #f1f5f9; border: 1px solid #cbd5e1; border-radius: 12px; padding: 20px; margin: 20px 0; text-align: center;">
+                        <div class="code" style="font-family: 'Courier New', Consolas, monospace; font-size: 32px; font-weight: 800; letter-spacing: 8px; color: #0f172a;">%s</div>
+                        <div class="meta" style="font-size: 12px; color: #475569; margin-top: 8px;">Valid for <strong>%d minutes</strong> &middot; Do not share this code with anyone</div>
                     </div>
-                    <div class="warn">
-                        <strong>Didn't request this?</strong> You can safely ignore this email. No changes will be made to your account unless this code is entered and verified.
+                    <div class="warn" style="background-color: #fffbeb; border-left: 4px solid #f59e0b; border-radius: 8px; padding: 12px 14px; font-size: 12px; color: #78350f; line-height: 1.5; margin-top: 16px;">
+                        <strong>Did not request this?</strong> You can safely ignore this email. No changes will be made to your account unless this code is entered and verified.
                     </div>
                     %s
                 </div>
             </body>
             </html>
-            """.formatted(safeName, safeCode, expiryMinutes, buildEmailSocialFooterHtml(true));
+            """.formatted(safeName, safeCode, expiryMinutes, buildEmailSocialFooterHtml(false));
 
         try {
-            dispatchHtmlEmail(cfg, user.getEmail(), "🔐 NoteLagbe Security Code: Password Reset Verification", html);
+            dispatchHtmlEmail(cfg, user.getEmail(), "NoteLagbe: Password Reset Verification Code", html);
             log.info("Password reset security code sent to {} via {}", user.getEmail(), cfg.provider());
         } catch (ApiException ae) {
             throw ae;
@@ -2088,7 +2080,7 @@ public class EmailService {
             <html>
             <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f8fafc; padding: 24px; color: #1e293b;">
                 <div style="max-width: 520px; margin: 0 auto; background: #ffffff; border-radius: 16px; padding: 28px; border: 1px solid #e2e8f0; box-shadow: 0 4px 12px rgba(0,0,0,0.05);">
-                    <h2 style="color: #0284c7; margin-top: 0;">🎉 NoteLagbe Email Delivery Verified!</h2>
+                    <h2 style="color: #0284c7; margin-top: 0;">NoteLagbe Email Delivery Verified</h2>
                     <p style="font-size: 14px; line-height: 1.6; color: #475569;">
                         This test email confirms that your active email delivery gateway is authenticated and operational.
                     </p>
@@ -2110,7 +2102,7 @@ public class EmailService {
         );
 
         try {
-            dispatchHtmlEmail(cfg, targetEmail.trim(), "🔔 NoteLagbe: Email Delivery Live Test (" + cfg.provider() + ")", html);
+            dispatchHtmlEmail(cfg, targetEmail.trim(), "NoteLagbe: Email Delivery Test (" + cfg.provider() + ")", html);
             log.info("Test email sent successfully to {} via {}", targetEmail, cfg.provider());
             return Map.of(
                     "success", true,
@@ -2194,6 +2186,26 @@ public class EmailService {
         return sender;
     }
 
+    static String convertHtmlToPlainText(String html) {
+        if (html == null || html.isBlank()) {
+            return "";
+        }
+        String text = html
+                .replaceAll("(?is)<style[^>]*>.*?</style>", " ")
+                .replaceAll("(?is)<script[^>]*>.*?</script>", " ")
+                .replaceAll("(?i)<br\\s*/?>", "\n")
+                .replaceAll("(?i)</(p|div|tr|h[1-6]|li)>", "\n")
+                .replaceAll("(?i)</td>", " ")
+                .replaceAll("(?is)<a[^>]*href=[\"']([^\"']+)[\"'][^>]*>([\\s\\S]*?)</a>", "$2 ($1)")
+                .replaceAll("<[^>]+>", " ");
+        text = HtmlUtils.htmlUnescape(text);
+        return text
+                .replaceAll("[ \\t]+", " ")
+                .replaceAll("\\n[ \\t]+", "\n")
+                .replaceAll("\\n{3,}", "\n\n")
+                .trim();
+    }
+
     private void sendViaSmtp(EffectiveEmailConfig cfg, String toEmail, String subject, String html) throws Exception {
         JavaMailSender sender = createMailSenderForConfig(cfg);
         if (sender == null) {
@@ -2203,19 +2215,31 @@ public class EmailService {
         MimeMessageHelper helper = new MimeMessageHelper(message, true, "UTF-8");
         if (hasText(cfg.senderEmail())) {
             helper.setFrom(cfg.senderEmail(), cfg.senderName());
+            helper.setReplyTo(cfg.senderEmail());
         }
         helper.setTo(toEmail);
         helper.setSubject(subject);
-        helper.setText(html, true);
+        String plainText = convertHtmlToPlainText(html);
+        helper.setText(plainText, html);
+        message.setHeader("Auto-Submitted", "auto-generated");
+        message.setHeader("X-Auto-Response-Suppress", "OOF, AutoReply");
+        message.setHeader("X-Entity-Ref-ID", UUID.randomUUID().toString());
         sender.send(message);
     }
 
     private void sendViaBrevoApi(EffectiveEmailConfig cfg, String toEmail, String subject, String html) throws Exception {
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("sender", Map.of("name", cfg.senderName(), "email", cfg.senderEmail()));
+        body.put("replyTo", Map.of("name", cfg.senderName(), "email", cfg.senderEmail()));
         body.put("to", List.of(Map.of("email", toEmail)));
         body.put("subject", subject);
+        body.put("textContent", convertHtmlToPlainText(html));
         body.put("htmlContent", html);
+        body.put("headers", Map.of(
+                "Auto-Submitted", "auto-generated",
+                "X-Auto-Response-Suppress", "OOF, AutoReply",
+                "X-Entity-Ref-ID", UUID.randomUUID().toString()
+        ));
 
         HttpResponse<String> response = postJson(
                 BREVO_ENDPOINT,
@@ -2233,9 +2257,16 @@ public class EmailService {
                 : cfg.senderEmail();
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("from", formattedFrom);
+        body.put("reply_to", cfg.senderEmail());
         body.put("to", List.of(toEmail));
         body.put("subject", subject);
+        body.put("text", convertHtmlToPlainText(html));
         body.put("html", html);
+        body.put("headers", Map.of(
+                "Auto-Submitted", "auto-generated",
+                "X-Auto-Response-Suppress", "OOF, AutoReply",
+                "X-Entity-Ref-ID", UUID.randomUUID().toString()
+        ));
 
         HttpResponse<String> response = postJson(
                 RESEND_ENDPOINT,
@@ -2257,6 +2288,7 @@ public class EmailService {
         body.put("senderName", cfg.senderName());
         body.put("replyTo", cfg.senderEmail());
         body.put("subject", subject);
+        body.put("text", convertHtmlToPlainText(html));
         body.put("html", html);
 
         HttpResponse<String> response = postJson(cfg.webhookUrl().trim(), Map.of(), body);
@@ -2283,6 +2315,7 @@ public class EmailService {
         body.put("senderName", cfg.senderName());
         body.put("to", toEmail);
         body.put("subject", subject);
+        body.put("text", convertHtmlToPlainText(html));
         body.put("html", html);
 
         try {
