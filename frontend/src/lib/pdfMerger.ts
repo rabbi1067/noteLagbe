@@ -252,30 +252,75 @@ export async function computeAutoPortraitRotations(
   };
 }
 
+export interface QuadPoint {
+  x: number; // normalized 0..1
+  y: number; // normalized 0..1
+}
+
+export interface DocumentQuad {
+  tl: QuadPoint;
+  tr: QuadPoint;
+  br: QuadPoint;
+  bl: QuadPoint;
+}
+
 /**
- * Detects non-paper outer borders (table, bedsheet, dark floor) on a document photo
- * and returns a safe bounding rectangle that always preserves a ~2.5% safety margin
- * so text/headers near the paper edge are never clipped.
+ * Fits a robust straight line y = m*x + c (horizontal) or x = m*y + c (vertical)
+ * using trimmed points (18%..82% middle band + median/IQR outlier rejection) so thumbs
+ * or clipped corners never distort the detected paper boundary.
  */
-export function detectSafeDocumentBounds(
-  canvas: HTMLCanvasElement
-): NormalizedCropRect {
+function fitTrimmedEdgeLine(
+  samples: Array<{ pos: number; val: number }>,
+  keepOuterHigh: boolean
+): { m: number; c: number } | null {
+  if (samples.length < 12) return null;
+  const sortedByVal = [...samples].sort((a, b) => a.val - b.val);
+  // Reject inner-indented outliers (e.g. a thumb resting on paper edge pushes val inward)
+  const trimSlice = keepOuterHigh
+    ? sortedByVal.slice(Math.floor(sortedByVal.length * 0.25))
+    : sortedByVal.slice(0, Math.ceil(sortedByVal.length * 0.75));
+  if (trimSlice.length < 8) return null;
+
+  let sumP = 0, sumV = 0, sumPP = 0, sumPV = 0;
+  for (const s of trimSlice) {
+    sumP += s.pos;
+    sumV += s.val;
+    sumPP += s.pos * s.pos;
+    sumPV += s.pos * s.val;
+  }
+  const n = trimSlice.length;
+  const denom = n * sumPP - sumP * sumP;
+  if (Math.abs(denom) < 1e-6) {
+    return { m: 0, c: sumV / n };
+  }
+  const m = (n * sumPV - sumP * sumV) / denom;
+  const c = (sumV - m * sumP) / n;
+  // Clamp extreme slopes (> ~22 deg skew) to prevent wild extrapolation
+  if (Math.abs(m) > 0.4) return null;
+  return { m, c };
+}
+
+/**
+ * Detects a skewed rectangular paper sheet surrounded by dark/colored desk or bedsheet
+ * via perimeter flood-fill + trimmed edge line intersection. Returns null if the paper
+ * already fills >= 93% of the frame or no confident document quad is found.
+ */
+export function detectDocumentQuad(canvas: HTMLCanvasElement): DocumentQuad | null {
   const srcW = canvas.width;
   const srcH = canvas.height;
-  if (srcW < 80 || srcH < 80) return { x: 0, y: 0, w: 1, h: 1 };
+  if (srcW < 80 || srcH < 80) return null;
 
-  const sampleMax = 220;
+  const sampleMax = 240;
   const scale = Math.min(1, sampleMax / Math.max(srcW, srcH));
-  const sw = Math.max(24, Math.round(srcW * scale));
-  const sh = Math.max(24, Math.round(srcH * scale));
+  const sw = Math.max(32, Math.round(srcW * scale));
+  const sh = Math.max(32, Math.round(srcH * scale));
 
   const probe = document.createElement("canvas");
   probe.width = sw;
   probe.height = sh;
   const pCtx = probe.getContext("2d");
-  if (!pCtx) return { x: 0, y: 0, w: 1, h: 1 };
+  if (!pCtx) return null;
   pCtx.drawImage(canvas, 0, 0, sw, sh);
-
   const img = pCtx.getImageData(0, 0, sw, sh).data;
   probe.width = 0;
   probe.height = 0;
@@ -289,103 +334,362 @@ export function detectSafeDocumentBounds(
   for (let y = cy0; y < cy1; y++) {
     for (let x = cx0; x < cx1; x++) {
       const idx = (y * sw + x) * 4;
-      const lum = 0.299 * img[idx] + 0.587 * img[idx + 1] + 0.114 * img[idx + 2];
-      centerLums.push(lum);
+      centerLums.push(0.299 * img[idx] + 0.587 * img[idx + 1] + 0.114 * img[idx + 2]);
     }
   }
   centerLums.sort((a, b) => a - b);
   const center85 = centerLums[Math.floor(centerLums.length * 0.85)] ?? 200;
   const centerMedian = centerLums[Math.floor(centerLums.length * 0.5)] ?? 180;
 
-  // Do not auto-crop dark-mode slides/screenshots (where center itself is dark)
-  if (centerMedian < 110 || center85 < 140) {
-    return { x: 0, y: 0, w: 1, h: 1 };
-  }
+  // Skip dark slides/code screenshots
+  if (centerMedian < 100 || center85 < 135) return null;
 
-  const isBackgroundPixel = (r: number, g: number, b: number): boolean => {
+  const totalPx = sw * sh;
+  const isBgCandidate = new Uint8Array(totalPx);
+  for (let p = 0; p < totalPx; p++) {
+    const i = p * 4;
+    const r = img[i], g = img[i + 1], b = img[i + 2];
     const maxC = Math.max(r, g, b);
     const minC = Math.min(r, g, b);
     const sat = maxC - minC;
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-    // Clearly dark non-paper surroundings OR strongly colored cloth/wood desk vs bright paper
-    if (lum < center85 * 0.62) return true;
-    if (sat > 34 && lum < center85 * 0.86) return true;
-    return false;
-  };
-
-  const maxTrimX = Math.floor(sw * 0.22);
-  const maxTrimY = Math.floor(sh * 0.22);
-  const marginCheckStartX = Math.floor(sw * 0.12);
-  const marginCheckEndX = Math.ceil(sw * 0.88);
-  const marginCheckStartY = Math.floor(sh * 0.12);
-  const marginCheckEndY = Math.ceil(sh * 0.88);
-
-  const rowIsBg = (y: number): boolean => {
-    let bgCount = 0;
-    let total = 0;
-    for (let x = marginCheckStartX; x < marginCheckEndX; x++) {
-      const idx = (y * sw + x) * 4;
-      if (isBackgroundPixel(img[idx], img[idx + 1], img[idx + 2])) bgCount++;
-      total++;
+    // Background = dark surroundings OR strongly colored cloth/wood desk compared to paper
+    if (lum < center85 * 0.58 || (sat > 34 && lum < center85 * 0.88)) {
+      isBgCandidate[p] = 1;
     }
-    return total > 0 && bgCount / total >= 0.84;
-  };
-
-  const colIsBg = (x: number): boolean => {
-    let bgCount = 0;
-    let total = 0;
-    for (let y = marginCheckStartY; y < marginCheckEndY; y++) {
-      const idx = (y * sw + x) * 4;
-      if (isBackgroundPixel(img[idx], img[idx + 1], img[idx + 2])) bgCount++;
-      total++;
-    }
-    return total > 0 && bgCount / total >= 0.84;
-  };
-
-  let top = 0;
-  while (top < maxTrimY && rowIsBg(top)) top++;
-
-  let bottom = sh - 1;
-  while (bottom > sh - 1 - maxTrimY && rowIsBg(bottom)) bottom--;
-
-  let left = 0;
-  while (left < maxTrimX && colIsBg(left)) left++;
-
-  let right = sw - 1;
-  while (right > sw - 1 - maxTrimX && colIsBg(right)) right--;
-
-  // Require a meaningful margin on at least one edge before applying any crop
-  const trimmedRatioX = (left + (sw - 1 - right)) / sw;
-  const trimmedRatioY = (top + (sh - 1 - bottom)) / sh;
-  if (trimmedRatioX < 0.035 && trimmedRatioY < 0.035) {
-    return { x: 0, y: 0, w: 1, h: 1 };
   }
 
-  // Always back off with a generous ~2.5% safety margin so edge text/headers are never clipped
-  const padX = Math.max(2, Math.round(sw * 0.025));
-  const padY = Math.max(2, Math.round(sh * 0.025));
-  const safeLeft = Math.max(0, left > 0 ? left - padX : 0);
-  const safeRight = Math.min(sw, right < sw - 1 ? right + 1 + padX : sw);
-  const safeTop = Math.max(0, top > 0 ? top - padY : 0);
-  const safeBottom = Math.min(sh, bottom < sh - 1 ? bottom + 1 + padY : sh);
+  // Peel any uniform pure-white outer PDF padding frame (up to 12% on each side)
+  // so re-scanning an already-wrapped PDF still reaches inner desk/bedsheet borders cleanly.
+  const isPureWhiteFramePixel = (p: number): boolean => {
+    const i = p * 4;
+    return img[i] >= 244 && img[i + 1] >= 244 && img[i + 2] >= 244;
+  };
+  const maxPeelX = Math.floor(sw * 0.12);
+  const maxPeelY = Math.floor(sh * 0.12);
 
-  const nx = safeLeft / sw;
-  const ny = safeTop / sh;
-  const nw = (safeRight - safeLeft) / sw;
-  const nh = (safeBottom - safeTop) / sh;
-
-  if (nw < 0.55 || nh < 0.55) {
-    return { x: 0, y: 0, w: 1, h: 1 };
+  let bx0 = 0;
+  while (bx0 < maxPeelX) {
+    let wCnt = 0;
+    for (let y = 0; y < sh; y++) if (isPureWhiteFramePixel(y * sw + bx0)) wCnt++;
+    if (wCnt / sh < 0.94) break;
+    bx0++;
   }
-  return { x: nx, y: ny, w: nw, h: nh };
+  let bx1 = sw - 1;
+  while (bx1 > sw - 1 - maxPeelX) {
+    let wCnt = 0;
+    for (let y = 0; y < sh; y++) if (isPureWhiteFramePixel(y * sw + bx1)) wCnt++;
+    if (wCnt / sh < 0.94) break;
+    bx1--;
+  }
+  let by0 = 0;
+  while (by0 < maxPeelY) {
+    let wCnt = 0;
+    for (let x = 0; x < sw; x++) if (isPureWhiteFramePixel(by0 * sw + x)) wCnt++;
+    if (wCnt / sw < 0.94) break;
+    by0++;
+  }
+  let by1 = sh - 1;
+  while (by1 > sh - 1 - maxPeelY) {
+    let wCnt = 0;
+    for (let x = 0; x < sw; x++) if (isPureWhiteFramePixel(by1 * sw + x)) wCnt++;
+    if (wCnt / sw < 0.94) break;
+    by1--;
+  }
+
+  // BFS Flood-fill strictly from outer content perimeter so black ink/logos INSIDE paper stay untouched!
+  const outerBg = new Uint8Array(totalPx);
+  for (let y = 0; y < sh; y++) {
+    for (let x = 0; x < sw; x++) {
+      if (x < bx0 || x > bx1 || y < by0 || y > by1) {
+        outerBg[y * sw + x] = 1;
+      }
+    }
+  }
+
+  const queue = new Int32Array(totalPx);
+  let head = 0, tail = 0;
+
+  const trySeed = (p: number) => {
+    if (isBgCandidate[p] && !outerBg[p]) {
+      outerBg[p] = 1;
+      queue[tail++] = p;
+    }
+  };
+  for (let x = bx0; x <= bx1; x++) {
+    trySeed(by0 * sw + x);
+    trySeed(by1 * sw + x);
+  }
+  for (let y = by0; y <= by1; y++) {
+    trySeed(y * sw + bx0);
+    trySeed(y * sw + bx1);
+  }
+
+  while (head < tail) {
+    const cur = queue[head++];
+    const cx = cur % sw;
+    const cy = (cur - cx) / sw;
+    if (cx > bx0) trySeed(cur - 1);
+    if (cx < bx1) trySeed(cur + 1);
+    if (cy > by0) trySeed(cur - sw);
+    if (cy < by1) trySeed(cur + sw);
+  }
+
+  // Count foreground (paper) area
+  let paperArea = 0;
+  for (let p = 0; p < totalPx; p++) {
+    if (!outerBg[p]) paperArea++;
+  }
+  const coverage = paperArea / totalPx;
+  // Require meaningful outer background border (>= 5%) and sane minimum paper (>= 32%)
+  if (coverage > 0.945 || coverage < 0.32) return null;
+
+  // Collect boundary edges along interior spans
+  const topSamples: Array<{ pos: number; val: number }> = [];
+  const bottomSamples: Array<{ pos: number; val: number }> = [];
+  for (let x = Math.floor(sw * 0.15); x <= Math.ceil(sw * 0.85); x++) {
+    let minY = -1, maxY = -1;
+    for (let y = 0; y < sh; y++) {
+      if (!outerBg[y * sw + x]) {
+        if (minY === -1) minY = y;
+        maxY = y;
+      }
+    }
+    if (minY !== -1 && maxY - minY > sh * 0.35) {
+      topSamples.push({ pos: x, val: minY });
+      bottomSamples.push({ pos: x, val: maxY });
+    }
+  }
+
+  const leftSamples: Array<{ pos: number; val: number }> = [];
+  const rightSamples: Array<{ pos: number; val: number }> = [];
+  for (let y = Math.floor(sh * 0.15); y <= Math.ceil(sh * 0.85); y++) {
+    let minX = -1, maxX = -1;
+    for (let x = 0; x < sw; x++) {
+      if (!outerBg[y * sw + x]) {
+        if (minX === -1) minX = x;
+        maxX = x;
+      }
+    }
+    if (minX !== -1 && maxX - minX > sw * 0.35) {
+      leftSamples.push({ pos: y, val: minX });
+      rightSamples.push({ pos: y, val: maxX });
+    }
+  }
+
+  const topLine = fitTrimmedEdgeLine(topSamples, false);       // y = mt * x + ct
+  const bottomLine = fitTrimmedEdgeLine(bottomSamples, true);   // y = mb * x + cb
+  const leftLine = fitTrimmedEdgeLine(leftSamples, false);      // x = ml * y + cl
+  const rightLine = fitTrimmedEdgeLine(rightSamples, true);     // x = mr * y + cr
+  if (!topLine || !bottomLine || !leftLine || !rightLine) return null;
+
+  // Intersect horizontal line (y = mh*x + ch) with vertical line (x = mv*y + cv)
+  const intersect = (hLine: { m: number; c: number }, vLine: { m: number; c: number }): QuadPoint | null => {
+    const denom = 1 - vLine.m * hLine.m;
+    if (Math.abs(denom) < 1e-4) return null;
+    const x = (vLine.m * hLine.c + vLine.c) / denom;
+    const y = hLine.m * x + hLine.c;
+    return { x: x / sw, y: y / sh };
+  };
+
+  const tl = intersect(topLine, leftLine);
+  const tr = intersect(topLine, rightLine);
+  const br = intersect(bottomLine, rightLine);
+  const bl = intersect(bottomLine, leftLine);
+  if (!tl || !tr || !br || !bl) return null;
+
+  // Validate convex quad within sane bounds (allow slight padding outward up to +/-5%)
+  const clampPt = (pt: QuadPoint): QuadPoint => ({
+    x: Math.max(0, Math.min(1, pt.x)),
+    y: Math.max(0, Math.min(1, pt.y)),
+  });
+
+  // Expand slightly outward (~1.6%) from quad center so edge letters/headers NEVER get clipped
+  const cx = (tl.x + tr.x + br.x + bl.x) * 0.25;
+  const cy = (tl.y + tr.y + br.y + bl.y) * 0.25;
+  const padExpand = (pt: QuadPoint): QuadPoint =>
+    clampPt({
+      x: cx + (pt.x - cx) * 1.032,
+      y: cy + (pt.y - cy) * 1.032,
+    });
+
+  const q = {
+    tl: padExpand(tl),
+    tr: padExpand(tr),
+    br: padExpand(br),
+    bl: padExpand(bl),
+  };
+
+  const topW = Math.hypot(q.tr.x - q.tl.x, q.tr.y - q.tl.y);
+  const botW = Math.hypot(q.br.x - q.bl.x, q.br.y - q.bl.y);
+  const leftH = Math.hypot(q.bl.x - q.tl.x, q.bl.y - q.tl.y);
+  const rightH = Math.hypot(q.br.x - q.tr.x, q.br.y - q.tr.y);
+  if (Math.min(topW, botW) < 0.45 || Math.min(leftH, rightH) < 0.45) return null;
+
+  return q;
 }
 
 /**
- * CamScanner-grade "Magic Color" document scanner pipeline:
- * 1. Estimates local illumination on a 16x16 grid to lift camera shadows & whiten paper evenly.
- * 2. Preserves natural colors (crests, highlights, pens) while crisp-darkening ink & handwriting.
- * 3. Applies light thresholded unsharp sharpening so small characters stay razor-sharp without noise.
- * (Automatically switches to gentle contrast+brightness lift for dark-background slides/screenshots.)
+ * Solves 3x3 homography mapping target rectangle (dstW x dstH) back onto normalized quad coordinates,
+ * and renders a perfectly straightened, deskewed rectangular canvas with bilinear interpolation.
+ */
+function warpPerspectiveQuad(
+  srcCanvas: HTMLCanvasElement,
+  quad: DocumentQuad,
+  maxDim: number
+): HTMLCanvasElement | null {
+  const sw = srcCanvas.width;
+  const sh = srcCanvas.height;
+  const srcPts = [
+    { x: quad.tl.x * sw, y: quad.tl.y * sh },
+    { x: quad.tr.x * sw, y: quad.tr.y * sh },
+    { x: quad.br.x * sw, y: quad.br.y * sh },
+    { x: quad.bl.x * sw, y: quad.bl.y * sh },
+  ];
+
+  const avgW =
+    (Math.hypot(srcPts[1].x - srcPts[0].x, srcPts[1].y - srcPts[0].y) +
+      Math.hypot(srcPts[2].x - srcPts[3].x, srcPts[2].y - srcPts[3].y)) *
+    0.5;
+  const avgH =
+    (Math.hypot(srcPts[3].x - srcPts[0].x, srcPts[3].y - srcPts[0].y) +
+      Math.hypot(srcPts[2].x - srcPts[1].x, srcPts[2].y - srcPts[1].y)) *
+    0.5;
+
+  if (avgW < 20 || avgH < 20) return null;
+  const scale = Math.min(1, maxDim / Math.max(avgW, avgH));
+  const dw = Math.max(20, Math.round(avgW * scale));
+  const dh = Math.max(20, Math.round(avgH * scale));
+
+  // Solve 8x8 linear system mapping dst (0,0)-(dw,0)-(dw,dh)-(0,dh) -> src quad points
+  const dstPts = [
+    { x: 0, y: 0 },
+    { x: dw, y: 0 },
+    { x: dw, y: dh },
+    { x: 0, y: dh },
+  ];
+
+  const A: number[][] = [];
+  const B: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const u = dstPts[i].x, v = dstPts[i].y;
+    const x = srcPts[i].x, y = srcPts[i].y;
+    A.push([u, v, 1, 0, 0, 0, -x * u, -x * v]);
+    B.push(x);
+    A.push([0, 0, 0, u, v, 1, -y * u, -y * v]);
+    B.push(y);
+  }
+
+  // Gaussian elimination with partial pivoting
+  const n = 8;
+  for (let col = 0; col < n; col++) {
+    let maxRow = col;
+    for (let r = col + 1; r < n; r++) {
+      if (Math.abs(A[r][col]) > Math.abs(A[maxRow][col])) maxRow = r;
+    }
+    [A[col], A[maxRow]] = [A[maxRow], A[col]];
+    [B[col], B[maxRow]] = [B[maxRow], B[col]];
+    const piv = A[col][col];
+    if (Math.abs(piv) < 1e-9) return null;
+    for (let c = col; c < n; c++) A[col][c] /= piv;
+    B[col] /= piv;
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const factor = A[r][col];
+      for (let c = col; c < n; c++) A[r][c] -= factor * A[col][c];
+      B[r] -= factor * B[col];
+    }
+  }
+
+  const [h0, h1, h2, h3, h4, h5, h6, h7] = B;
+  const sCtx = srcCanvas.getContext("2d");
+  if (!sCtx) return null;
+  const srcImg = sCtx.getImageData(0, 0, sw, sh).data;
+
+  const outCanvas = document.createElement("canvas");
+  outCanvas.width = dw;
+  outCanvas.height = dh;
+  const oCtx = outCanvas.getContext("2d");
+  if (!oCtx) return null;
+  const outImageData = oCtx.createImageData(dw, dh);
+  const out = outImageData.data;
+
+  const maxSx = sw - 1.001;
+  const maxSy = sh - 1.001;
+
+  for (let v = 0; v < dh; v++) {
+    const vH1 = h1 * v + h2;
+    const vH4 = h4 * v + h5;
+    const vH7 = h7 * v + 1;
+    const rowOff = v * dw;
+    for (let u = 0; u < dw; u++) {
+      const denom = h6 * u + vH7;
+      const sx = (h0 * u + vH1) / denom;
+      const sy = (h3 * u + vH4) / denom;
+      const dIdx = (rowOff + u) * 4;
+
+      if (sx < 0 || sy < 0 || sx > maxSx || sy > maxSy) {
+        out[dIdx] = 255;
+        out[dIdx + 1] = 255;
+        out[dIdx + 2] = 255;
+        out[dIdx + 3] = 255;
+        continue;
+      }
+
+      const x0 = sx | 0;
+      const y0 = sy | 0;
+      const fx = sx - x0;
+      const fy = sy - y0;
+      const ifx = 1 - fx;
+      const ify = 1 - fy;
+
+      const i00 = (y0 * sw + x0) * 4;
+      const i10 = i00 + 4;
+      const i01 = i00 + sw * 4;
+      const i11 = i01 + 4;
+
+      const w00 = ifx * ify;
+      const w10 = fx * ify;
+      const w01 = ifx * fy;
+      const w11 = fx * fy;
+
+      out[dIdx] = (srcImg[i00] * w00 + srcImg[i10] * w10 + srcImg[i01] * w01 + srcImg[i11] * w11) + 0.5 | 0;
+      out[dIdx + 1] = (srcImg[i00 + 1] * w00 + srcImg[i10 + 1] * w10 + srcImg[i01 + 1] * w01 + srcImg[i11 + 1] * w11) + 0.5 | 0;
+      out[dIdx + 2] = (srcImg[i00 + 2] * w00 + srcImg[i10 + 2] * w10 + srcImg[i01 + 2] * w01 + srcImg[i11 + 2] * w11) + 0.5 | 0;
+      out[dIdx + 3] = 255;
+    }
+  }
+
+  oCtx.putImageData(outImageData, 0, 0);
+  return outCanvas;
+}
+
+/**
+ * Returns a clean bounding rectangle using the 4-corner quad detector (for UI crop preview).
+ */
+export function detectSafeDocumentBounds(
+  canvas: HTMLCanvasElement
+): NormalizedCropRect {
+  const quad = detectDocumentQuad(canvas);
+  if (!quad) return { x: 0, y: 0, w: 1, h: 1 };
+  const minX = Math.max(0, Math.min(quad.tl.x, quad.bl.x));
+  const maxX = Math.min(1, Math.max(quad.tr.x, quad.br.x));
+  const minY = Math.max(0, Math.min(quad.tl.y, quad.tr.y));
+  const maxY = Math.min(1, Math.max(quad.bl.y, quad.br.y));
+  const w = maxX - minX;
+  const h = maxY - minY;
+  if (w < 0.45 || h < 0.45) return { x: 0, y: 0, w: 1, h: 1 };
+  return { x: minX, y: minY, w, h };
+}
+
+/**
+ * CamScanner "Magic Color V2" Document Scanner Pipeline:
+ * 1. Estimates local illumination with 16x16 grid + morphological max dilation (shadows vanish cleanly).
+ * 2. Strictly separates Paper (>=86% of local white) vs Ink (<86% of local white):
+ *    - Paper lifts to crisp clean white (~250-255).
+ *    - Ink, handwriting & faint gray letters are NEVER washed white; instead darkened cleanly via
+ *      gamma-ink preservation + black stretch while keeping natural crest/pen colors vivid!
+ * 3. Applies thresholded unsharp sharpening for razor-sharp typography.
  */
 export function enhanceDocumentCanvas(
   ctx: CanvasRenderingContext2D,
@@ -397,7 +701,6 @@ export function enhanceDocumentCanvas(
   const imageData = ctx.getImageData(0, 0, width, height);
   const data = imageData.data;
 
-  // Quick global luminance check to distinguish light paper docs vs dark slides/screenshots
   const lumSamples: number[] = [];
   const stride = Math.max(4, Math.floor((width * height) / 4000));
   for (let p = 0; p < width * height; p += stride) {
@@ -411,14 +714,13 @@ export function enhanceDocumentCanvas(
   const userB = (adjustments?.brightness ?? 100) / 100;
   const userC = (adjustments?.contrast ?? 100) / 100;
 
-  // Dark-background slide/code mode: skip white-paper flattening, only lift readability cleanly
-  if (medianLum < 92 && p90Lum < 160) {
-    const bFactor = 1.08 * userB;
-    const cFactor = 1.1 * userC;
+  // Dark-background slide/code mode: preserve dark background & boost foreground text crisply
+  if (medianLum < 92 && p90Lum < 165) {
+    const cFactor = 1.14 * userC;
     for (let i = 0; i < data.length; i += 4) {
       for (let c = 0; c < 3; c++) {
-        let v = data[i + c] * bFactor;
-        v = (v - 128) * cFactor + 128;
+        let v = (data[i + c] - 128) * cFactor + 128;
+        if (userB !== 1) v *= userB;
         data[i + c] = v < 0 ? 0 : v > 255 ? 255 : Math.round(v);
       }
     }
@@ -426,7 +728,7 @@ export function enhanceDocumentCanvas(
     return;
   }
 
-  // Build 16x16 local illumination (85th percentile paper white per cell)
+  // 16x16 local paper white estimation
   const GRID = 16;
   const cellW = width / GRID;
   const cellH = height / GRID;
@@ -446,11 +748,8 @@ export function enhanceDocumentCanvas(
       for (let y = y0; y < y1; y += stepY) {
         for (let x = x0; x < x1; x += stepX) {
           const i = (y * width + x) * 4;
-          const r = data[i];
-          const g = data[i + 1];
-          const b = data[i + 2];
-          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
-          samples.push({ lum, r, g, b });
+          const r = data[i], g = data[i + 1], b = data[i + 2];
+          samples.push({ lum: 0.299 * r + 0.587 * g + 0.114 * b, r, g, b });
         }
       }
       const gIdx = gy * GRID + gx;
@@ -460,21 +759,21 @@ export function enhanceDocumentCanvas(
         bgB[gIdx] = 240;
       } else {
         samples.sort((a, b) => a.lum - b.lum);
-        const target = samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.86))];
-        // Clamp local background floor so dark figures/photos inside a page don't blow out
-        bgR[gIdx] = Math.max(125, target.r);
-        bgG[gIdx] = Math.max(125, target.g);
-        bgB[gIdx] = Math.max(125, target.b);
+        const target = samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.88))];
+        bgR[gIdx] = Math.max(130, target.r);
+        bgG[gIdx] = Math.max(130, target.g);
+        bgB[gIdx] = Math.max(130, target.b);
       }
     }
   }
 
-  // Smooth local background grid (3x3 box pass) to avoid tile seams across sharp photo boundaries
+  // Morphological max + smooth pass so dense ink blocks don't pull paper white floor downward
   const smoothR = new Float32Array(GRID * GRID);
   const smoothG = new Float32Array(GRID * GRID);
   const smoothB = new Float32Array(GRID * GRID);
   for (let gy = 0; gy < GRID; gy++) {
     for (let gx = 0; gx < GRID; gx++) {
+      let maxR = 0, maxG = 0, maxB = 0;
       let sr = 0, sg = 0, sb = 0, cnt = 0;
       for (let dy = -1; dy <= 1; dy++) {
         const ny = gy + dy;
@@ -483,6 +782,9 @@ export function enhanceDocumentCanvas(
           const nx = gx + dx;
           if (nx < 0 || nx >= GRID) continue;
           const idx = ny * GRID + nx;
+          if (bgR[idx] > maxR) maxR = bgR[idx];
+          if (bgG[idx] > maxG) maxG = bgG[idx];
+          if (bgB[idx] > maxB) maxB = bgB[idx];
           sr += bgR[idx];
           sg += bgG[idx];
           sb += bgB[idx];
@@ -490,15 +792,14 @@ export function enhanceDocumentCanvas(
         }
       }
       const outIdx = gy * GRID + gx;
-      smoothR[outIdx] = sr / cnt;
-      smoothG[outIdx] = sg / cnt;
-      smoothB[outIdx] = sb / cnt;
+      smoothR[outIdx] = (sr / cnt) * 0.5 + maxR * 0.5;
+      smoothG[outIdx] = (sg / cnt) * 0.5 + maxG * 0.5;
+      smoothB[outIdx] = (sb / cnt) * 0.5 + maxB * 0.5;
     }
   }
 
-  // Normalize paper illumination + boost brightness + crisp ink contrast curve
-  const contrastBoost = 1.18 * userC;
-  const brightnessLift = 1.05 * userB;
+  const inkGamma = 1.95 * Math.max(0.85, Math.min(1.45, userC));
+  const paperThreshold = Math.max(0.78, Math.min(0.92, 0.86 / Math.max(0.9, userB)));
 
   for (let y = 0; y < height; y++) {
     const fy = Math.max(0, Math.min(GRID - 1.0001, (y + 0.5) / cellH - 0.5));
@@ -527,35 +828,47 @@ export function enhanceDocumentCanvas(
       const lb = smoothB[idx00] * w00 + smoothB[idx10] * w10 + smoothB[idx01] * w01 + smoothB[idx11] * w11;
 
       const pIdx = (y * width + x) * 4;
-      const r0 = data[pIdx];
-      const g0 = data[pIdx + 1];
-      const b0 = data[pIdx + 2];
+      const r0 = data[pIdx], g0 = data[pIdx + 1], b0 = data[pIdx + 2];
 
-      // White-point normalized RGB (lifts shadows and removes dim yellow/gray cast)
-      let nr = Math.min(255, (r0 / lr) * 255);
-      let ng = Math.min(255, (g0 / lg) * 255);
-      let nb = Math.min(255, (b0 / lb) * 255);
+      // Illumination-normalized channels in [0..1.25]
+      const nr = r0 / lr;
+      const ng = g0 / lg;
+      const nb = b0 / lb;
+      const bgLum = 0.299 * lr + 0.587 * lg + 0.114 * lb;
+      const pLum = 0.299 * r0 + 0.587 * g0 + 0.114 * b0;
+      const ratio = pLum / bgLum;
 
-      // Blend 76% normalized + 24% raw so shaded logos/illustrations keep natural depth
-      nr = nr * 0.76 + r0 * 0.24;
-      ng = ng * 0.76 + g0 * 0.24;
-      nb = nb * 0.76 + b0 * 0.24;
+      let outR: number, outG: number, outB: number;
 
-      // Apply user + default brightness & tonal contrast curve (clean pure-white highlights, crisp dark ink)
-      const applyCurve = (v: number): number => {
-        let out = v * brightnessLift;
-        // Pull paper whites (>= 220) cleanly toward crisp white without clipping ink
-        if (out > 220) {
-          out = 220 + (out - 220) * 1.18;
-        }
-        // Subtle S-curve centered slightly above mid-gray so dark text deepens cleanly
-        out = (out - 138) * contrastBoost + 138;
-        return out < 0 ? 0 : out > 255 ? 255 : Math.round(out);
-      };
+      if (ratio >= paperThreshold) {
+        // PAPER ZONE: smoothly lift off-white/shadowed paper to clean bright white (~249-255)
+        const paperT = Math.min(1, (ratio - paperThreshold) / (1 - paperThreshold + 0.05));
+        const targetPaper = 244 + paperT * 11;
+        outR = Math.min(255, targetPaper * 0.92 + nr * 255 * 0.08);
+        outG = Math.min(255, targetPaper * 0.92 + ng * 255 * 0.08);
+        outB = Math.min(255, targetPaper * 0.92 + nb * 255 * 0.08);
+      } else {
+        // INK / DIAGRAM / LOGO ZONE: NEVER wash text white! Darken ink cleanly with gamma curve
+        const norm = Math.max(0, (ratio - 0.1) / (paperThreshold - 0.1));
+        const targetNormLum = Math.pow(norm, inkGamma) * 0.88;
+        const rawNormLum = Math.max(0.01, 0.299 * nr + 0.587 * ng + 0.114 * nb);
+        const scale = targetNormLum / rawNormLum;
 
-      data[pIdx] = applyCurve(nr);
-      data[pIdx + 1] = applyCurve(ng);
-      data[pIdx + 2] = applyCurve(nb);
+        // Preserve relative color ratios (red stamps, blue pen, university crest) vividly
+        const meanN = (nr + ng + nb) / 3;
+        const cBoost = 1.15;
+        const cr = (meanN + (nr - meanN) * cBoost) * scale * 255;
+        const cg = (meanN + (ng - meanN) * cBoost) * scale * 255;
+        const cb = (meanN + (nb - meanN) * cBoost) * scale * 255;
+
+        outR = cr < 0 ? 0 : cr > 250 ? 250 : cr;
+        outG = cg < 0 ? 0 : cg > 250 ? 250 : cg;
+        outB = cb < 0 ? 0 : cb > 250 ? 250 : cb;
+      }
+
+      data[pIdx] = Math.round(outR);
+      data[pIdx + 1] = Math.round(outG);
+      data[pIdx + 2] = Math.round(outB);
     }
   }
 
@@ -566,7 +879,7 @@ export function enhanceDocumentCanvas(
     lumCopy[p] = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
   }
 
-  const sharpAmount = 0.28;
+  const sharpAmount = 0.34;
   for (let y = 1; y < height - 1; y++) {
     const rowOff = y * width;
     for (let x = 1; x < width - 1; x++) {
@@ -575,9 +888,8 @@ export function enhanceDocumentCanvas(
       const avgNeighbor =
         (lumCopy[p - 1] + lumCopy[p + 1] + lumCopy[p - width] + lumCopy[p + width]) * 0.25;
       const detail = center - avgNeighbor;
-      // Ignore tiny paper grain (< 7), sharpen real text & line edges cleanly
-      if (Math.abs(detail) > 7) {
-        const delta = Math.max(-32, Math.min(32, Math.round(detail * sharpAmount)));
+      if (Math.abs(detail) > 6) {
+        const delta = Math.max(-36, Math.min(36, Math.round(detail * sharpAmount)));
         const i = p * 4;
         data[i] = Math.max(0, Math.min(255, data[i] + delta));
         data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + delta));
@@ -591,7 +903,8 @@ export function enhanceDocumentCanvas(
 
 /**
  * Converts an image File to normalized upright JPEG bytes, applying EXIF orientation,
- * optional clockwise rotation, optional manual/auto border crop, and CamScanner-grade enhancement.
+ * optional clockwise rotation, automatic 4-corner perspective deskew & border crop,
+ * and CamScanner Magic Color V2 document scan clarity.
  */
 export async function convertImageToJpegBytes(
   file: File,
@@ -609,13 +922,14 @@ export async function convertImageToJpegBytes(
   const rotation = normalizeRotationDegrees(extraRotationDeg);
 
   try {
-    // 1. Render raw image upright (rotated) at high working resolution first so safe-crop & enhancement work on upright bounds
     const maxDim = compressionOptions?.maxDim ?? 2400;
     const swap = rotation === 90 || rotation === 270;
-    let baseW = swap ? decoded.height : decoded.width;
-    let baseH = swap ? decoded.width : decoded.height;
+    const baseW = swap ? decoded.height : decoded.width;
+    const baseH = swap ? decoded.width : decoded.height;
 
-    const workScale = Math.min(1, maxDim / Math.max(baseW, baseH));
+    // Work at up to 2800px so 4-corner deskew/crop preserves full crisp detail into 2400px final output
+    const workMax = Math.max(maxDim, Math.min(2800, Math.max(baseW, baseH)));
+    const workScale = Math.min(1, workMax / Math.max(baseW, baseH));
     const workW = Math.max(1, Math.round(baseW * workScale));
     const workH = Math.max(1, Math.round(baseH * workScale));
 
@@ -649,25 +963,19 @@ export async function convertImageToJpegBytes(
     );
     workCtx.restore();
 
-    // 2. Determine crop rectangle: explicit user crop OR safe auto-trim (never clips edge text)
-    let cropRect: NormalizedCropRect | null = compressionOptions?.crop ?? null;
-    if (!cropRect && compressionOptions?.autoTrimBorders !== false) {
-      cropRect = detectSafeDocumentBounds(workCanvas);
-    }
-
     let finalCanvas = workCanvas;
     let finalCtx = workCtx;
+    const explicitCrop = compressionOptions?.crop ?? null;
 
     if (
-      cropRect &&
-      (cropRect.x > 0.005 || cropRect.y > 0.005 || cropRect.w < 0.995 || cropRect.h < 0.995)
+      explicitCrop &&
+      (explicitCrop.x > 0.005 || explicitCrop.y > 0.005 || explicitCrop.w < 0.995 || explicitCrop.h < 0.995)
     ) {
-      const safeX = Math.max(0, Math.min(0.9, cropRect.x));
-      const safeY = Math.max(0, Math.min(0.9, cropRect.y));
-      const safeW = Math.max(0.1, Math.min(1 - safeX, cropRect.w));
-      const safeH = Math.max(0.1, Math.min(1 - safeY, cropRect.h));
+      const safeX = Math.max(0, Math.min(0.9, explicitCrop.x));
+      const safeY = Math.max(0, Math.min(0.9, explicitCrop.y));
+      const safeW = Math.max(0.1, Math.min(1 - safeX, explicitCrop.w));
+      const safeH = Math.max(0.1, Math.min(1 - safeY, explicitCrop.h));
 
-      // Compute cropped dimensions relative to native post-rotation pixels, clamped to maxDim
       const nativeCropW = baseW * safeW;
       const nativeCropH = baseH * safeH;
       const outScale = Math.min(1, maxDim / Math.max(nativeCropW, nativeCropH));
@@ -689,18 +997,9 @@ export async function convertImageToJpegBytes(
         croppedCtx.imageSmoothingEnabled = true;
         croppedCtx.imageSmoothingQuality = "high";
         croppedCtx.save();
-        // Single-pass draw directly from original full-res decoded.source into cropped frame
         croppedCtx.translate(fullOutW / 2 - safeX * fullOutW, fullOutH / 2 - safeY * fullOutH);
-        if (rotation !== 0) {
-          croppedCtx.rotate((rotation * Math.PI) / 180);
-        }
-        croppedCtx.drawImage(
-          decoded.source,
-          -fullDrawW / 2,
-          -fullDrawH / 2,
-          fullDrawW,
-          fullDrawH
-        );
+        if (rotation !== 0) croppedCtx.rotate((rotation * Math.PI) / 180);
+        croppedCtx.drawImage(decoded.source, -fullDrawW / 2, -fullDrawH / 2, fullDrawW, fullDrawH);
         croppedCtx.restore();
 
         workCanvas.width = 0;
@@ -708,9 +1007,44 @@ export async function convertImageToJpegBytes(
         finalCanvas = croppedCanvas;
         finalCtx = croppedCtx;
       }
+    } else if (compressionOptions?.autoTrimBorders !== false) {
+      // Automatic 4-Corner CamScanner Quad Detection + Perspective Straightening
+      const detectedQuad = detectDocumentQuad(workCanvas);
+      if (detectedQuad) {
+        const warped = warpPerspectiveQuad(workCanvas, detectedQuad, maxDim);
+        if (warped) {
+          const wCtx = warped.getContext("2d");
+          if (wCtx) {
+            workCanvas.width = 0;
+            workCanvas.height = 0;
+            finalCanvas = warped;
+            finalCtx = wCtx;
+          }
+        }
+      } else if (Math.max(workW, workH) > maxDim) {
+        // Downscale neatly to maxDim if workCanvas was up to 2800px
+        const s = maxDim / Math.max(workW, workH);
+        const dw = Math.max(1, Math.round(workW * s));
+        const dh = Math.max(1, Math.round(workH * s));
+        const scaledCanvas = document.createElement("canvas");
+        scaledCanvas.width = dw;
+        scaledCanvas.height = dh;
+        const sCtx = scaledCanvas.getContext("2d");
+        if (sCtx) {
+          sCtx.fillStyle = "#ffffff";
+          sCtx.fillRect(0, 0, dw, dh);
+          sCtx.imageSmoothingEnabled = true;
+          sCtx.imageSmoothingQuality = "high";
+          sCtx.drawImage(workCanvas, 0, 0, dw, dh);
+          workCanvas.width = 0;
+          workCanvas.height = 0;
+          finalCanvas = scaledCanvas;
+          finalCtx = sCtx;
+        }
+      }
     }
 
-    // 3. Apply CamScanner-grade Document Scan Enhancement (brightness lift + shadow removal + crisp ink)
+    // Apply CamScanner Magic Color V2 Enhancement (white paper + deepened dark ink + crisp sharpening)
     if (compressionOptions?.enhanceContrast !== false) {
       enhanceDocumentCanvas(
         finalCtx,
@@ -720,8 +1054,7 @@ export async function convertImageToJpegBytes(
       );
     }
 
-    // High-clarity document JPEG quality (0.87 removes text mosquito noise while staying ~350-600KB/page)
-    const quality = compressionOptions?.quality ?? 0.87;
+    const quality = compressionOptions?.quality ?? 0.88;
     const outW = finalCanvas.width;
     const outH = finalCanvas.height;
 

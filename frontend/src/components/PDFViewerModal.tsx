@@ -2161,7 +2161,7 @@ export default function PDFViewerModal({
                       transition: "transform 0.25s cubic-bezier(0.2, 0, 0, 1)",
                       maxHeight: rotation % 180 !== 0 ? "75vw" : "80vh",
                       maxWidth: rotation % 180 !== 0 ? "75vh" : "100%",
-                      filter: hdClarity ? "contrast(1.1) brightness(1.04) saturate(1.03)" : "none",
+                      filter: hdClarity ? "contrast(1.18) brightness(0.97) saturate(1.04)" : "none",
                     }}
                     className="object-contain rounded-lg shadow-2xl mx-auto block select-none"
                     draggable={false}

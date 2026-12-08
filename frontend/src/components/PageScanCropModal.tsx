@@ -42,8 +42,8 @@ export default function PageScanCropModal({
   onApply,
 }: PageScanCropModalProps) {
   const [crop, setCrop] = useState<NormalizedCropRect>(initialCrop ?? FULL_CROP);
-  const [brightness, setBrightness] = useState<number>(initialAdjustments?.brightness ?? 104);
-  const [contrast, setContrast] = useState<number>(initialAdjustments?.contrast ?? 108);
+  const [brightness, setBrightness] = useState<number>(initialAdjustments?.brightness ?? 100);
+  const [contrast, setContrast] = useState<number>(initialAdjustments?.contrast ?? 110);
   const [previewDataUrl, setPreviewDataUrl] = useState<string | null>(null);
   const [previewRatio, setPreviewRatio] = useState<number>(0.707);
 
@@ -58,8 +58,8 @@ export default function PageScanCropModal({
   useEffect(() => {
     if (!isOpen) return;
     setCrop(initialCrop ?? FULL_CROP);
-    setBrightness(initialAdjustments?.brightness ?? 104);
-    setContrast(initialAdjustments?.contrast ?? 108);
+    setBrightness(initialAdjustments?.brightness ?? 100);
+    setContrast(initialAdjustments?.contrast ?? 110);
   }, [isOpen, initialCrop, initialAdjustments]);
 
   // Render an upright preview (with live brightness/contrast/scan enhancement) cleanly inside modal
@@ -396,8 +396,8 @@ export default function PageScanCropModal({
                 type="button"
                 onClick={() => {
                   setCrop(FULL_CROP);
-                  setBrightness(104);
-                  setContrast(108);
+                  setBrightness(100);
+                  setContrast(110);
                 }}
                 className="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
               >

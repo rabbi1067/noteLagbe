@@ -19,6 +19,54 @@ interface PDFCanvasViewerProps {
   onFallbackRequested?: () => void;
 }
 
+const VIEWER_INK_CRISP_LUT = (() => {
+  const lut = new Uint8Array(256);
+  for (let v = 0; v < 256; v++) {
+    if (v >= 220) {
+      // Lift off-white/dim paper cleanly to crisp paper white
+      const t = (v - 220) / 35;
+      lut[v] = Math.min(255, Math.round(234 + t * 21));
+    } else if (v >= 200) {
+      // Smooth transition band
+      const t = (v - 200) / 20;
+      lut[v] = Math.round(192 + t * 42);
+    } else {
+      // Strictly deepen gray/thin ink & darks so letters stay crisp & dark (NEVER wash out white!)
+      const norm = Math.max(0, (v - 18) / (200 - 18));
+      lut[v] = Math.max(0, Math.min(192, Math.round(Math.pow(norm, 1.48) * 192)));
+    }
+  }
+  return lut;
+})();
+
+function applyViewerInkCrispPass(ctx: CanvasRenderingContext2D, width: number, height: number) {
+  if (width < 16 || height < 16) return;
+  try {
+    const imgData = ctx.getImageData(0, 0, width, height);
+    const data = imgData.data;
+    const total = width * height;
+    const stride = Math.max(4, Math.floor(total / 2500));
+    const samples: number[] = [];
+    for (let p = 0; p < total; p += stride) {
+      const i = p * 4;
+      samples.push(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+    }
+    samples.sort((a, b) => a - b);
+    const median = samples[Math.floor(samples.length * 0.5)] ?? 180;
+    // Skip dark-background pages (e.g. dark code slides) so dark themes stay untouched
+    if (median < 95) return;
+
+    for (let i = 0; i < data.length; i += 4) {
+      data[i] = VIEWER_INK_CRISP_LUT[data[i]];
+      data[i + 1] = VIEWER_INK_CRISP_LUT[data[i + 1]];
+      data[i + 2] = VIEWER_INK_CRISP_LUT[data[i + 2]];
+    }
+    ctx.putImageData(imgData, 0, 0);
+  } catch {
+    // Ignore cross-origin / memory errors cleanly
+  }
+}
+
 // Global cached PDF.js reference
 let pdfjsPromise: Promise<any> | null = null;
 
@@ -245,7 +293,7 @@ export default function PDFCanvasViewer({
       if (!pdfDoc || pageIndex < 1 || pageIndex > numPages) return;
 
       const extraRot = pageExtraRotations[pageIndex] || 0;
-      const renderSignature = `${currentDocSourceRef.current || ""}_${zoom}_${rotation}_${extraRot}_${Math.round(containerWidth)}`;
+      const renderSignature = `${currentDocSourceRef.current || ""}_${zoom}_${rotation}_${extraRot}_${Math.round(containerWidth)}_${clarityBoost}`;
       if (renderedSignaturesRef.current.get(pageIndex) === renderSignature && canvas.width > 0 && canvas.height > 0) {
         return;
       }
@@ -335,6 +383,9 @@ export default function PDFCanvasViewer({
 
         await renderTask.promise;
         renderTasksRef.current.delete(pageIndex);
+        if (clarityBoost) {
+          applyViewerInkCrispPass(ctx, canvas.width, canvas.height);
+        }
         renderedSignaturesRef.current.set(pageIndex, renderSignature);
       } catch (err: any) {
         if (err?.name === "RenderingCancelledException") {
@@ -344,7 +395,7 @@ export default function PDFCanvasViewer({
         console.warn(`Render error on page ${pageIndex}:`, err);
       }
     },
-    [pdfDoc, numPages, rotation, pageExtraRotations, containerWidth, zoom]
+    [pdfDoc, numPages, rotation, pageExtraRotations, containerWidth, zoom, clarityBoost]
   );
 
   // Viewport IntersectionObserver for scroll mode virtualization (keeps max ~5-6 pages decoded in RAM)
@@ -552,9 +603,6 @@ export default function PDFCanvasViewer({
                 if (el) canvasRefs.current.set(targetPage, el);
                 else canvasRefs.current.delete(targetPage);
               }}
-              style={{
-                filter: clarityBoost ? "contrast(1.1) brightness(1.04) saturate(1.03)" : "none",
-              }}
               className="block w-full h-auto select-none"
             />
             {/* Watermark overlay directly on canvas */}
@@ -635,9 +683,6 @@ export default function PDFCanvasViewer({
                   ref={(el) => {
                     if (el) canvasRefs.current.set(pageNum, el);
                     else canvasRefs.current.delete(pageNum);
-                  }}
-                  style={{
-                    filter: clarityBoost ? "contrast(1.1) brightness(1.04) saturate(1.03)" : "none",
                   }}
                   className="block w-full h-auto select-none"
                 />
