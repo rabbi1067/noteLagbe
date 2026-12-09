@@ -305,14 +305,14 @@ function fitTrimmedEdgeLine(
   // 3. Outer envelope intercept (rejects thumbs/shadows indented inward toward page center)
   const residuals = samples.map((s) => s.val - medianSlope * s.pos).sort((a, b) => a - b);
   const envIntercept = keepOuterHigh
-    ? residuals[Math.min(residuals.length - 1, Math.floor(residuals.length * 0.86))]
-    : residuals[Math.max(0, Math.floor(residuals.length * 0.14))];
+    ? residuals[Math.min(residuals.length - 1, Math.floor(residuals.length * 0.90))]
+    : residuals[Math.max(0, Math.floor(residuals.length * 0.10))];
 
-  // 4. Refit least-squares on clean outer edge inliers within +/- 3.5px of envelope
+  // 4. Refit least-squares on clean outer edge inliers within +/- 6px of outer envelope
   const inliers = samples.filter((s) => {
     const pred = medianSlope * s.pos + envIntercept;
     const diff = s.val - pred;
-    return keepOuterHigh ? diff >= -3.5 && diff <= 5 : diff <= 3.5 && diff >= -5;
+    return keepOuterHigh ? diff >= -6 && diff <= 6 : diff <= 6 && diff >= -6;
   });
   const fitPts = inliers.length >= 8 ? inliers : samples;
 
@@ -473,18 +473,38 @@ export function detectDocumentQuad(canvas: HTMLCanvasElement): DocumentQuad | nu
 
     // Match outer edge background ONLY if genuinely darker/colored than paper (prevents paper shadows from matching!)
     let matchesDetectedEdge = false;
-    if (lum < centerMedian * 0.76) {
+    if (lum < centerMedian * 0.78) {
       for (const er of edgeRefs) {
-        if (Math.abs(r - er.r) + Math.abs(g - er.g) + Math.abs(b - er.b) <= 44) {
+        if (Math.abs(r - er.r) + Math.abs(g - er.g) + Math.abs(b - er.b) <= 46) {
           matchesDetectedEdge = true;
           break;
         }
       }
     }
-    if (lum < centerMedian * 0.65 || (sat > 26 && lum < center85 * 0.88) || matchesDetectedEdge) {
+    if (lum < centerMedian * 0.65 || (sat > 24 && lum < center85 * 0.94) || matchesDetectedEdge) {
       isBgCandidate[p] = 1;
     }
   }
+
+  // Majority-neighbor closing pass bridges small bright floral highlights inside patterned bedsheets
+  const closedBg = new Uint8Array(isBgCandidate);
+  for (let y = by0 + 1; y < by1; y++) {
+    for (let x = bx0 + 1; x < bx1; x++) {
+      const p = y * sw + x;
+      if (isBgCandidate[p]) continue;
+      let bgNeighbors = 0;
+      if (isBgCandidate[p - 1]) bgNeighbors++;
+      if (isBgCandidate[p + 1]) bgNeighbors++;
+      if (isBgCandidate[p - sw]) bgNeighbors++;
+      if (isBgCandidate[p + sw]) bgNeighbors++;
+      if (isBgCandidate[p - sw - 1]) bgNeighbors++;
+      if (isBgCandidate[p - sw + 1]) bgNeighbors++;
+      if (isBgCandidate[p + sw - 1]) bgNeighbors++;
+      if (isBgCandidate[p + sw + 1]) bgNeighbors++;
+      if (bgNeighbors >= 5) closedBg[p] = 1;
+    }
+  }
+  isBgCandidate.set(closedBg);
 
   // BFS Flood-fill strictly from outer content perimeter so black ink/logos INSIDE paper stay untouched!
   const outerBg = new Uint8Array(totalPx);
@@ -662,18 +682,19 @@ export function detectDocumentQuad(canvas: HTMLCanvasElement): DocumentQuad | nu
       const idx = p * 4;
       const lum = 0.299 * img[idx] + 0.587 * img[idx + 1] + 0.114 * img[idx + 2];
       if (lum < centerMedian * 0.55) {
-        // Check 2px neighborhood for bright paper -> indicates text/table lines on white paper!
-        const nIdx1 = (p - 2) * 4;
-        const nIdx2 = (p + 2) * 4;
-        const nIdx3 = (p - 2 * sw) * 4;
-        const nIdx4 = (p + 2 * sw) * 4;
-        const maxNeighborLum = Math.max(
-          0.299 * img[nIdx1] + 0.587 * img[nIdx1 + 1] + 0.114 * img[nIdx1 + 2],
-          0.299 * img[nIdx2] + 0.587 * img[nIdx2 + 1] + 0.114 * img[nIdx2 + 2],
-          0.299 * img[nIdx3] + 0.587 * img[nIdx3 + 1] + 0.114 * img[nIdx3 + 2],
-          0.299 * img[nIdx4] + 0.587 * img[nIdx4 + 1] + 0.114 * img[nIdx4 + 2]
-        );
-        if (maxNeighborLum > center85 * 0.85) {
+        // Check 2px neighborhood for NEUTRAL bright paper -> indicates text/table lines on white paper (ignores colored bedsheet flowers!)
+        const checkNeutralBright = (nIdx: number) => {
+          const r = img[nIdx], g = img[nIdx + 1], b = img[nIdx + 2];
+          const nLum = 0.299 * r + 0.587 * g + 0.114 * b;
+          const nSat = Math.max(r, g, b) - Math.min(r, g, b);
+          return nLum > center85 * 0.85 && nSat < 22;
+        };
+        if (
+          checkNeutralBright((p - 2) * 4) ||
+          checkNeutralBright((p + 2) * 4) ||
+          checkNeutralBright((p - 2 * sw) * 4) ||
+          checkNeutralBright((p + 2 * sw) * 4)
+        ) {
           discardedInkOnPaper++;
         }
       }
@@ -887,8 +908,8 @@ export function enhanceDocumentCanvas(
     return;
   }
 
-  // 16x16 local paper white estimation
-  const GRID = 16;
+  // Fine adaptive local paper white estimation (~40x40 grid tracks sharp fold creases cleanly!)
+  const GRID = Math.min(44, Math.max(20, Math.floor(Math.min(width, height) / 36)));
   const cellW = width / GRID;
   const cellH = height / GRID;
   const bgR = new Float32Array(GRID * GRID);
@@ -902,8 +923,8 @@ export function enhanceDocumentCanvas(
       const x0 = Math.floor(gx * cellW);
       const x1 = Math.min(width, Math.floor((gx + 1) * cellW));
       const samples: { lum: number; r: number; g: number; b: number }[] = [];
-      const stepY = Math.max(1, Math.floor((y1 - y0) / 12));
-      const stepX = Math.max(1, Math.floor((x1 - x0) / 12));
+      const stepY = Math.max(1, Math.floor((y1 - y0) / 8));
+      const stepX = Math.max(1, Math.floor((x1 - x0) / 8));
       for (let y = y0; y < y1; y += stepY) {
         for (let x = x0; x < x1; x += stepX) {
           const i = (y * width + x) * 4;
@@ -918,7 +939,7 @@ export function enhanceDocumentCanvas(
         bgB[gIdx] = 240;
       } else {
         samples.sort((a, b) => a.lum - b.lum);
-        const target = samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.88))];
+        const target = samples[Math.min(samples.length - 1, Math.floor(samples.length * 0.85))];
         bgR[gIdx] = Math.max(108, target.r);
         bgG[gIdx] = Math.max(108, target.g);
         bgB[gIdx] = Math.max(108, target.b);
@@ -926,7 +947,7 @@ export function enhanceDocumentCanvas(
     }
   }
 
-  // Morphological max + smooth pass so dense ink blocks don't pull paper white floor downward
+  // Smooth local illumination map (0.55 mean + 0.45 max so fold creases stay tracked & dense text stays safe)
   const smoothR = new Float32Array(GRID * GRID);
   const smoothG = new Float32Array(GRID * GRID);
   const smoothB = new Float32Array(GRID * GRID);
@@ -951,9 +972,9 @@ export function enhanceDocumentCanvas(
         }
       }
       const outIdx = gy * GRID + gx;
-      smoothR[outIdx] = (sr / cnt) * 0.5 + maxR * 0.5;
-      smoothG[outIdx] = (sg / cnt) * 0.5 + maxG * 0.5;
-      smoothB[outIdx] = (sb / cnt) * 0.5 + maxB * 0.5;
+      smoothR[outIdx] = (sr / cnt) * 0.55 + maxR * 0.45;
+      smoothG[outIdx] = (sg / cnt) * 0.55 + maxG * 0.45;
+      smoothB[outIdx] = (sb / cnt) * 0.55 + maxB * 0.45;
     }
   }
 
