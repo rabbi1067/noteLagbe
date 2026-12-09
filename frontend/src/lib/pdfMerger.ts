@@ -471,16 +471,17 @@ export function detectDocumentQuad(canvas: HTMLCanvasElement): DocumentQuad | nu
     const sat = maxC - minC;
     const lum = 0.299 * r + 0.587 * g + 0.114 * b;
 
+    // Match outer edge background ONLY if genuinely darker/colored than paper (prevents paper shadows from matching!)
     let matchesDetectedEdge = false;
-    if (lum < center85 * 0.86) {
+    if (lum < centerMedian * 0.76) {
       for (const er of edgeRefs) {
-        if (Math.abs(r - er.r) + Math.abs(g - er.g) + Math.abs(b - er.b) <= 68) {
+        if (Math.abs(r - er.r) + Math.abs(g - er.g) + Math.abs(b - er.b) <= 44) {
           matchesDetectedEdge = true;
           break;
         }
       }
     }
-    if (lum < center85 * 0.74 || (sat > 22 && lum < center85 * 0.92) || matchesDetectedEdge) {
+    if (lum < centerMedian * 0.65 || (sat > 26 && lum < center85 * 0.88) || matchesDetectedEdge) {
       isBgCandidate[p] = 1;
     }
   }
@@ -571,6 +572,26 @@ export function detectDocumentQuad(canvas: HTMLCanvasElement): DocumentQuad | nu
   const rightLine = fitTrimmedEdgeLine(rightSamples, true, sw - 1);
   if (!topLine || !bottomLine || !leftLine || !rightLine) return null;
 
+  // Full-frame & perspective geometry sanity checks:
+  // 1. If 2+ edges already reach the photo boundary, the document fills the frame — never chop corners/text.
+  const pinnedCount =
+    (topLine.pinned ? 1 : 0) +
+    (bottomLine.pinned ? 1 : 0) +
+    (leftLine.pinned ? 1 : 0) +
+    (rightLine.pinned ? 1 : 0);
+  if (pinnedCount >= 2) return null;
+
+  // 2. If one edge is pinned flat while its opposite edge is tilted, reject to avoid slicing across tilted text.
+  if (topLine.pinned !== bottomLine.pinned && Math.abs(topLine.m - bottomLine.m) > 0.06) return null;
+  if (leftLine.pinned !== rightLine.pinned && Math.abs(leftLine.m - rightLine.m) > 0.06) return null;
+
+  // 3. Opposite edges of a real sheet in perspective must stay roughly parallel & orthogonal.
+  if (Math.abs(topLine.m - bottomLine.m) > 0.16) return null;
+  if (Math.abs(leftLine.m - rightLine.m) > 0.16) return null;
+  const avgH = (topLine.m + bottomLine.m) * 0.5;
+  const avgV = (leftLine.m + rightLine.m) * 0.5;
+  if (Math.abs(avgH + avgV) > 0.22) return null;
+
   // Intersect horizontal line (y = mh*x + ch) with vertical line (x = mv*y + cv)
   const intersect = (
     hLine: { m: number; c: number; pinned: boolean },
@@ -617,6 +638,50 @@ export function detectDocumentQuad(canvas: HTMLCanvasElement): DocumentQuad | nu
   const leftH = Math.hypot(q.bl.x - q.tl.x, q.bl.y - q.tl.y);
   const rightH = Math.hypot(q.br.x - q.tr.x, q.br.y - q.tr.y);
   if (Math.min(topW, botW) < 0.45 || Math.min(leftH, rightH) < 0.45) return null;
+
+  // 4. Zero-Text-Clip Safety Guard:
+  // Check pixels inside [bx0..bx1, by0..by1] that fall OUTSIDE the proposed quad.
+  // If that discarded border contains high-contrast ink next to bright paper (printed questions!), abort crop!
+  const isPointInsideQuad = (nx: number, ny: number): boolean => {
+    const cross = (ax: number, ay: number, bx: number, by: number, px: number, py: number) =>
+      (bx - ax) * (py - ay) - (by - ay) * (px - ax);
+    return (
+      cross(q.tl.x, q.tl.y, q.tr.x, q.tr.y, nx, ny) >= 0 &&
+      cross(q.tr.x, q.tr.y, q.br.x, q.br.y, nx, ny) >= 0 &&
+      cross(q.br.x, q.br.y, q.bl.x, q.bl.y, nx, ny) >= 0 &&
+      cross(q.bl.x, q.bl.y, q.tl.x, q.tl.y, nx, ny) >= 0
+    );
+  };
+  let discardedContentSamples = 0;
+  let discardedInkOnPaper = 0;
+  for (let y = by0 + 2; y <= by1 - 2; y += 2) {
+    for (let x = bx0 + 2; x <= bx1 - 2; x += 2) {
+      if (isPointInsideQuad(x / sw, y / sh)) continue;
+      discardedContentSamples++;
+      const p = y * sw + x;
+      const idx = p * 4;
+      const lum = 0.299 * img[idx] + 0.587 * img[idx + 1] + 0.114 * img[idx + 2];
+      if (lum < centerMedian * 0.55) {
+        // Check 2px neighborhood for bright paper -> indicates text/table lines on white paper!
+        const nIdx1 = (p - 2) * 4;
+        const nIdx2 = (p + 2) * 4;
+        const nIdx3 = (p - 2 * sw) * 4;
+        const nIdx4 = (p + 2 * sw) * 4;
+        const maxNeighborLum = Math.max(
+          0.299 * img[nIdx1] + 0.587 * img[nIdx1 + 1] + 0.114 * img[nIdx1 + 2],
+          0.299 * img[nIdx2] + 0.587 * img[nIdx2 + 1] + 0.114 * img[nIdx2 + 2],
+          0.299 * img[nIdx3] + 0.587 * img[nIdx3 + 1] + 0.114 * img[nIdx3 + 2],
+          0.299 * img[nIdx4] + 0.587 * img[nIdx4 + 1] + 0.114 * img[nIdx4 + 2]
+        );
+        if (maxNeighborLum > center85 * 0.85) {
+          discardedInkOnPaper++;
+        }
+      }
+    }
+  }
+  if (discardedContentSamples > 30 && discardedInkOnPaper / discardedContentSamples > 0.015) {
+    return null;
+  }
 
   return q;
 }
@@ -892,11 +957,12 @@ export function enhanceDocumentCanvas(
     }
   }
 
-  const baseGamma = isAlreadyBrightUniformPaper ? 1.32 : 1.72;
-  const inkGamma = baseGamma * Math.max(0.85, Math.min(1.4, userC));
-  const basePaperThreshold = isAlreadyBrightUniformPaper ? 0.90 : 0.85;
-  const paperThreshold = Math.max(0.78, Math.min(0.92, basePaperThreshold / Math.max(0.9, userB)));
-  const boundaryLevel = isAlreadyBrightUniformPaper ? 0.92 : 0.90; // Continuous C1 transition value so thin strokes never crack
+  const blackPoint = isAlreadyBrightUniformPaper ? 0.12 : 0.22;
+  const baseGamma = isAlreadyBrightUniformPaper ? 1.45 : 2.10;
+  const inkGamma = baseGamma * Math.max(0.85, Math.min(1.35, userC));
+  const basePaperThreshold = isAlreadyBrightUniformPaper ? 0.90 : 0.88;
+  const paperThreshold = Math.max(0.80, Math.min(0.93, basePaperThreshold / Math.max(0.9, userB)));
+  const boundaryLevel = isAlreadyBrightUniformPaper ? 0.91 : 0.895; // Continuous C1 join without washing out thin ink!
 
   for (let y = 0; y < height; y++) {
     const fy = Math.max(0, Math.min(GRID - 1.0001, (y + 0.5) / cellH - 0.5));
@@ -937,22 +1003,22 @@ export function enhanceDocumentCanvas(
       let outR: number, outG: number, outB: number;
 
       if (ratio >= paperThreshold) {
-        // PAPER ZONE: smoothly ramps from boundaryLevel (0.90 = 230) up to clean bright paper (~253)
+        // PAPER ZONE: smoothly ramps from boundaryLevel (~228) up to clean bright paper (~253)
         const paperT = Math.min(1, (ratio - paperThreshold) / (1 - paperThreshold + 0.04));
         const smoothT = paperT * paperT * (3 - 2 * paperT); // smoothstep C1 curve
-        const targetPaper = (boundaryLevel + smoothT * (0.995 - boundaryLevel)) * 255;
+        const targetPaper = (boundaryLevel + smoothT * (0.992 - boundaryLevel)) * 255;
         outR = Math.min(255, targetPaper * 0.92 + Math.min(255, nr * 255) * 0.08);
         outG = Math.min(255, targetPaper * 0.92 + Math.min(255, ng * 255) * 0.08);
         outB = Math.min(255, targetPaper * 0.92 + Math.min(255, nb * 255) * 0.08);
       } else {
-        // INK / ANTI-ALIASED EDGE / LOGO ZONE: continuous join at boundaryLevel (no edge cracking!)
-        const norm = Math.max(0, (ratio - 0.08) / (paperThreshold - 0.08));
+        // INK / ANTI-ALIASED EDGE ZONE: deepens mid-gray ink & keeps smooth unbroken strokes!
+        const norm = Math.max(0, (ratio - blackPoint) / (paperThreshold - blackPoint));
         const targetNormLum = Math.pow(norm, inkGamma) * boundaryLevel;
         const rawNormLum = Math.max(0.01, 0.299 * nr + 0.587 * ng + 0.114 * nb);
         const scale = targetNormLum / rawNormLum;
 
         const meanN = (nr + ng + nb) / 3;
-        const cBoost = 1.12;
+        const cBoost = 1.1;
         const cr = (meanN + (nr - meanN) * cBoost) * scale * 255;
         const cg = (meanN + (ng - meanN) * cBoost) * scale * 255;
         const cb = (meanN + (nb - meanN) * cBoost) * scale * 255;
@@ -968,15 +1034,15 @@ export function enhanceDocumentCanvas(
     }
   }
 
-  // Gentle anti-halo unsharp sharpening so printed text is crisp without jagged noise/cracking
+  // Gentle anti-halo clarity (high gate so character stems & curves never crack or speck!)
   const lumCopy = new Uint8Array(width * height);
   for (let p = 0; p < width * height; p++) {
     const i = p * 4;
     lumCopy[p] = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
   }
 
-  const sharpAmount = isAlreadyBrightUniformPaper ? 0.22 : 0.16;
-  const sharpGate = isAlreadyBrightUniformPaper ? 8 : 10;
+  const sharpAmount = 0.12;
+  const sharpGate = 14;
   for (let y = 1; y < height - 1; y++) {
     const rowOff = y * width;
     for (let x = 1; x < width - 1; x++) {
@@ -986,7 +1052,7 @@ export function enhanceDocumentCanvas(
         (lumCopy[p - 1] + lumCopy[p + 1] + lumCopy[p - width] + lumCopy[p + width]) * 0.25;
       const detail = center - avgNeighbor;
       if (Math.abs(detail) > sharpGate) {
-        const delta = Math.max(-20, Math.min(20, Math.round(detail * sharpAmount)));
+        const delta = Math.max(-12, Math.min(12, Math.round(detail * sharpAmount)));
         const i = p * 4;
         data[i] = Math.max(0, Math.min(255, data[i] + delta));
         data[i + 1] = Math.max(0, Math.min(255, data[i + 1] + delta));

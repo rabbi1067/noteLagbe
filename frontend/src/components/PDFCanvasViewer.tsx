@@ -67,21 +67,22 @@ function applyViewerInkCrispPass(ctx: CanvasRenderingContext2D, width: number, h
     // Skip dark-background pages (e.g. dark code slides) so dark themes stay untouched
     if (median < 95) return;
 
-    const lut = p85 >= 242 && median >= 234 ? CLEAN_SCAN_INK_LUT : SHADOW_SCAN_INK_LUT;
+    const isAlreadyClean = p85 >= 242 && median >= 234;
+    const lut = isAlreadyClean ? CLEAN_SCAN_INK_LUT : SHADOW_SCAN_INK_LUT;
     for (let i = 0; i < data.length; i += 4) {
       data[i] = lut[data[i]];
       data[i + 1] = lut[data[i + 1]];
       data[i + 2] = lut[data[i + 2]];
     }
 
-    // Subtle edge-aware unsharp micro-clarity at high backing resolution (crisp text without haloes)
-    if (total <= 18_500_000) {
+    // Only apply gentle unsharp micro-clarity on un-enhanced/shadowy scans so already-scanned docs never double-sharpen or crack!
+    if (!isAlreadyClean && total <= 18_500_000) {
       const lum = new Uint8Array(total);
       for (let p = 0; p < total; p++) {
         const i = p * 4;
         lum[p] = (77 * data[i] + 150 * data[i + 1] + 29 * data[i + 2]) >> 8;
       }
-      const amount = 0.2;
+      const amount = 0.14;
       for (let y = 1; y < height - 1; y++) {
         const rowOff = y * width;
         for (let x = 1; x < width - 1; x++) {
@@ -89,8 +90,8 @@ function applyViewerInkCrispPass(ctx: CanvasRenderingContext2D, width: number, h
           const center = lum[p];
           const avg = (lum[p - 1] + lum[p + 1] + lum[p - width] + lum[p + width]) >> 2;
           const detail = center - avg;
-          if (detail > 10 || detail < -10) {
-            const delta = Math.max(-18, Math.min(18, Math.round(detail * amount)));
+          if (detail > 14 || detail < -14) {
+            const delta = Math.max(-12, Math.min(12, Math.round(detail * amount)));
             const i = p * 4;
             const r = data[i] + delta;
             const g = data[i + 1] + delta;
